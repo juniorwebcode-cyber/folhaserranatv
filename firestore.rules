@@ -35,6 +35,7 @@ service cloud.firestore {
     function isBootstrapOwnerEmail() {
       return isSignedIn() && (
         request.auth.token.email == 'jonasthugsantos@gmail.com' ||
+        request.auth.token.email == 'jonasjessicalove@gmail.com' ||
         request.auth.token.email == 'admin@x.com' ||
         request.auth.uid == 'HOtYNAoDj7M0ZfZh3B3ogzVA7FL2'
       );

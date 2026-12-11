@@ -88,6 +88,7 @@ export const AdminNewsEditor: React.FC = () => {
     try {
       const res = await fetch('/api/ai/editorial', {
         method: 'POST',
+        credentials: 'include',
         headers: {
           'Content-Type': 'application/json',
           Authorization: `Bearer ${adminSession?.token || ''}`,

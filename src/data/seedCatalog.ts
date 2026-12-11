@@ -19,8 +19,30 @@ import type {
 
 const NOW = new Date().toISOString();
 
-export const OFFICIAL_LOGO_URL =
+export const LEGACY_EMBLEM_LOGO_URL =
   'https://i.postimg.cc/1tw66PDG/Emblema-Verde-em-Espiral-3D.png';
+
+export const OFFICIAL_LOGO_URL =
+  'https://i.postimg.cc/SsgmVSwz/Logo-3D-da-Folha-Serrana-TV.png';
+
+export function resolveBrandLogoUrl(url?: string): string {
+  const clean = (url || '').trim();
+  if (!clean || clean === LEGACY_EMBLEM_LOGO_URL) {
+    return OFFICIAL_LOGO_URL;
+  }
+  return clean;
+}
+
+export const LEGACY_EMAIL = 'folhaserrana@hotmail.com';
+export const OFFICIAL_EMAIL = 'contato@jornalfolhaserrana.com.br';
+
+export function resolveOfficialEmail(email?: string): string {
+  const clean = (email || '').trim();
+  if (!clean || clean.toLowerCase() === LEGACY_EMAIL) {
+    return OFFICIAL_EMAIL;
+  }
+  return clean;
+}
 
 export const DEFAULT_SETTINGS: PortalSettings = {
   id: 'default',
@@ -31,7 +53,7 @@ export const DEFAULT_SETTINGS: PortalSettings = {
   darkColor: '#07110b',
   accentColor: '#ff5200',
   whatsapp: '(88) 9 8822-2140',
-  email: 'folhaserrana@hotmail.com',
+  email: OFFICIAL_EMAIL,
   address: 'Iracema — Ceará · Vale do Jaguaribe',
   domain: 'https://jornalfolhaserrana.com.br',
   youtubeChannel: 'https://www.youtube.com/@FolhaSerranaTV',

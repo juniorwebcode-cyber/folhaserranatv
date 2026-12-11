@@ -53,6 +53,13 @@ const PortalRouter: React.FC = () => {
     typeof window !== 'undefined' ? normalizePath(window.location.pathname) : '/'
   );
   const [selectedArticle, setSelectedArticle] = useState<NewsArticle | null>(null);
+  const [gmpQuotaExceeded, setGmpQuotaExceeded] = useState(false);
+
+  useEffect(() => {
+    const handler = () => setGmpQuotaExceeded(true);
+    window.addEventListener('gmp-quota-exceeded', handler);
+    return () => window.removeEventListener('gmp-quota-exceeded', handler);
+  }, []);
 
   const navigate = useCallback((to: string) => {
     const target = normalizePath(to);
@@ -188,14 +195,6 @@ const PortalRouter: React.FC = () => {
 
     return <HomePage onNavigate={navigate} onOpenArticle={openArticle} />;
   };
-
-  const [gmpQuotaExceeded, setGmpQuotaExceeded] = useState(false);
-
-  useEffect(() => {
-    const handler = () => setGmpQuotaExceeded(true);
-    window.addEventListener('gmp-quota-exceeded', handler);
-    return () => window.removeEventListener('gmp-quota-exceeded', handler);
-  }, []);
 
   return (
     <>

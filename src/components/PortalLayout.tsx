@@ -12,7 +12,7 @@ import {
 } from 'lucide-react';
 import { usePortal } from '../context/PortalContext';
 import { useRadio } from '../context/RadioContext';
-import { OFFICIAL_LOGO_URL } from '../data/seedCatalog';
+import { resolveBrandLogoUrl, resolveOfficialEmail } from '../data/seedCatalog';
 import { FloatingPortalActions } from './FloatingPortalActions';
 import {
   OfflineIndicator,
@@ -103,8 +103,8 @@ export const PortalLayout: React.FC<PortalLayoutProps> = ({
     <div className="min-h-screen flex flex-col bg-[#F7F7F7] text-[#222222] pb-14 max-w-full overflow-x-clip">
       {/* Strict 3-Zone Top Bar */}
       <header className="sticky top-0 z-40 bg-white/95 backdrop-blur-md border-b border-stone-200">
-        <div className="max-w-[1320px] mx-auto px-3 sm:px-4 md:px-6 h-14 sm:h-16 flex items-center justify-between gap-2 sm:gap-4 lg:gap-8">
-          {/* Zone 1: Menu Toggle + Transparent 3D Emblem + Wordmark */}
+        <div className="max-w-[1320px] mx-auto px-3 sm:px-4 md:px-6 h-16 sm:h-[74px] flex items-center justify-between gap-2 sm:gap-4 lg:gap-8">
+          {/* Zone 1: Menu Toggle + Complete Transparent 3D Logo */}
           <div className="flex items-center gap-2 sm:gap-3 min-w-0">
             <button
               type="button"
@@ -117,19 +117,16 @@ export const PortalLayout: React.FC<PortalLayoutProps> = ({
             <button
               type="button"
               onClick={() => handleLink('/')}
-              className="inline-flex items-center gap-2 min-w-0 hover:opacity-90 transition-opacity"
+              aria-label={state.settings.siteName || 'Folha Serrana TV — Página inicial'}
+              className="inline-flex items-center min-w-0 hover:opacity-95 transition-opacity bg-transparent shrink-0"
             >
               <img
-                src={state.settings.logoUrl || OFFICIAL_LOGO_URL}
-                alt=""
-                aria-hidden="true"
+                src={resolveBrandLogoUrl(state.settings.logoUrl)}
+                alt={state.settings.siteName || 'Folha Serrana TV'}
                 referrerPolicy="no-referrer"
                 decoding="async"
-                className="h-8 sm:h-10 w-auto object-contain bg-transparent shrink-0 select-none"
+                className="h-11 sm:h-14 md:h-[58px] w-auto max-w-[190px] sm:max-w-[250px] object-contain bg-transparent shrink-0 select-none"
               />
-              <span className="text-base sm:text-xl font-extrabold tracking-tight text-[#006a4f] font-editorial truncate">
-                {state.settings.siteName || 'Folha Serrana TV'}
-              </span>
             </button>
           </div>
 
@@ -219,17 +216,14 @@ export const PortalLayout: React.FC<PortalLayoutProps> = ({
               className="relative z-10 w-80 max-w-[90vw] bg-[#F7F7F7] h-full overflow-y-auto border-r border-stone-200 p-6 flex flex-col shadow-2xl"
             >
               <div className="flex items-center justify-between pb-4 border-b border-stone-200">
-                <div className="flex items-center gap-2">
+                <div className="flex flex-col">
                   <img
-                    src={state.settings.logoUrl || OFFICIAL_LOGO_URL}
-                    alt=""
-                    aria-hidden="true"
+                    src={resolveBrandLogoUrl(state.settings.logoUrl)}
+                    alt={state.settings.siteName || 'Folha Serrana TV'}
                     referrerPolicy="no-referrer"
-                    className="h-7 w-auto object-contain bg-transparent shrink-0"
+                    className="h-10 w-auto max-w-[190px] object-contain bg-transparent shrink-0 select-none"
                   />
-                  <span className="font-editorial font-bold text-base text-[#006a4f]">
-                    Seções do Portal
-                  </span>
+                  <span className="sr-only">Seções do Portal</span>
                 </div>
                 <button
                   type="button"
@@ -283,29 +277,32 @@ export const PortalLayout: React.FC<PortalLayoutProps> = ({
         <div className="max-w-[1320px] mx-auto px-4 md:px-6 py-12">
           <div className="grid grid-cols-1 md:grid-cols-12 gap-8 pb-10 border-b border-emerald-900">
             <div className="md:col-span-5 space-y-4">
-              <div className="flex items-center gap-3">
+              <div className="space-y-2.5">
                 <img
-                  src={state.settings.logoUrl || OFFICIAL_LOGO_URL}
+                  src={resolveBrandLogoUrl(state.settings.logoUrl)}
                   alt={state.settings.siteName || 'Folha Serrana TV'}
                   referrerPolicy="no-referrer"
                   loading="lazy"
                   decoding="async"
-                  className="h-12 w-auto object-contain bg-transparent shrink-0"
+                  className="h-14 sm:h-16 w-auto max-w-[260px] object-contain bg-transparent select-none"
                 />
-                <div>
-                  <h2 className="font-editorial text-2xl font-bold tracking-tight leading-none">
-                    {state.settings.siteName || 'Folha Serrana TV'}
-                  </h2>
-                  <p className="text-[11px] font-bold uppercase tracking-widest text-[#00df72] mt-1.5">
-                    {state.settings.slogan || 'UM CANAL A SERVIÇO DO POVO!'}
-                  </p>
-                </div>
+                <p className="text-[11px] font-bold uppercase tracking-widest text-[#00df72]">
+                  {state.settings.slogan || 'UM CANAL A SERVIÇO DO POVO!'}
+                </p>
               </div>
               <p className="text-sm text-white max-w-md leading-relaxed">
                 Este portal é administrado de forma independente e voluntária, com o compromisso de informar, apoiar e valorizar o município de Iracema – CE. Responsável: Repórter Francisco Filho.
               </p>
               <div className="pt-1 text-xs text-emerald-100 font-medium space-y-1">
-                <p>WhatsApp da Redação: {state.settings.whatsapp || '(88) 9 8822-2140'} · E-mail: {state.settings.email || 'folhaserrana@hotmail.com'}</p>
+                <p>
+                  WhatsApp da Redação: {state.settings.whatsapp || '(88) 9 8822-2140'} · E-mail:{' '}
+                  <a
+                    href={`mailto:${resolveOfficialEmail(state.settings.email)}`}
+                    className="hover:text-[#00df72] hover:underline"
+                  >
+                    {resolveOfficialEmail(state.settings.email)}
+                  </a>
+                </p>
                 <p>Iracema — Ceará · Vale do Jaguaribe</p>
               </div>
             </div>

@@ -76,7 +76,7 @@ const ADMIN_MENU_ITEMS = [
 ];
 
 export const AdminShell: React.FC<{ onExitToPortal: () => void }> = ({ onExitToPortal }) => {
-  const { adminSession, firebaseUser, logoutAll } = usePortal();
+  const { adminSession, firebaseUser, logoutAll, signInWithGoogleAdmin } = usePortal();
   const [activeId, setActiveId] = useState('dashboard');
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
 
@@ -96,19 +96,16 @@ export const AdminShell: React.FC<{ onExitToPortal: () => void }> = ({ onExitToP
     <div className="min-h-screen bg-[#F3F6F4] flex">
       {/* Desktop Sidebar */}
       <aside className="hidden lg:flex w-64 bg-[#006a4f] text-white flex-col shrink-0 no-print">
-        <div className="p-5 border-b border-emerald-800/70 flex items-center gap-3">
+        <div className="p-5 border-b border-emerald-800/70 space-y-2">
           <img
             src={OFFICIAL_LOGO_URL}
             alt="Folha Serrana TV"
             referrerPolicy="no-referrer"
-            className="h-9 w-auto object-contain bg-transparent shrink-0"
+            className="h-11 w-auto max-w-[200px] object-contain bg-transparent select-none"
           />
-          <div className="min-w-0">
-            <p className="text-[10px] uppercase tracking-widest text-emerald-300 font-semibold">
-              Painel Admin
-            </p>
-            <p className="font-editorial text-base font-bold truncate">Folha Serrana TV</p>
-          </div>
+          <p className="text-[10px] uppercase tracking-widest text-emerald-300 font-semibold">
+            Painel Administrativo
+          </p>
         </div>
 
         <nav className="flex-1 overflow-y-auto p-3 space-y-0.5">
@@ -208,7 +205,23 @@ export const AdminShell: React.FC<{ onExitToPortal: () => void }> = ({ onExitToP
             </span>
           </div>
 
-          <div className="flex items-center gap-3 text-xs">
+          <div className="flex items-center gap-2.5 text-xs">
+            {firebaseUser ? (
+              <span className="hidden md:inline-flex items-center gap-1.5 px-2.5 py-1 rounded-md bg-emerald-50 text-[#006a4f] border border-emerald-200 font-semibold">
+                <span className="w-2 h-2 rounded-full bg-emerald-500 animate-pulse" />
+                Nuvem em Tempo Real
+              </span>
+            ) : (
+              <button
+                type="button"
+                onClick={() => void signInWithGoogleAdmin().catch(() => {})}
+                className="hidden md:inline-flex items-center gap-1.5 px-2.5 py-1 rounded-md bg-amber-50 hover:bg-amber-100 text-amber-900 border border-amber-200 font-semibold transition-colors"
+                title="Conecte sua conta Google proprietária para publicar alterações na nuvem para todos os dispositivos"
+              >
+                <span className="w-2 h-2 rounded-full bg-amber-500" />
+                Sincronizar Nuvem (Google)
+              </button>
+            )}
             <span className="hidden sm:inline text-stone-600">{actorEmail}</span>
             <button
               type="button"

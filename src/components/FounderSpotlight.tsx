@@ -1,9 +1,10 @@
 import React, { useState } from 'react';
 import { ArrowLeft, ArrowRight, Mail, MessageCircle } from 'lucide-react';
 import { usePortal } from '../context/PortalContext';
+import { OFFICIAL_EMAIL, resolveOfficialEmail } from '../data/seedCatalog';
 
 export const FOUNDER_PHOTO_URL = 'https://i.postimg.cc/pTswxN6P/11110.jpg';
-export const FOUNDER_EMAIL = 'folhaserrana@hotmail.com';
+export const FOUNDER_EMAIL = OFFICIAL_EMAIL;
 export const FOUNDER_WHATSAPP_DISPLAY = '(88) 9 8822-2140';
 export const FOUNDER_WHATSAPP_URL = 'https://wa.me/5588988222140';
 
@@ -54,6 +55,7 @@ export const FounderHomeSection: React.FC<{ onNavigate: (path: string) => void }
   onNavigate,
 }) => {
   const { state } = usePortal();
+  const officialEmail = resolveOfficialEmail(state.settings.email);
   const instagramUrl =
     state.socialLinks.find((s) => s.platform === 'instagram' && s.active)?.url ||
     'https://www.instagram.com/folhaserranatv/';
@@ -130,12 +132,12 @@ export const FounderHomeSection: React.FC<{ onNavigate: (path: string) => void }
                 </span>
               </a>
               <a
-                href={`mailto:${FOUNDER_EMAIL}`}
+                href={`mailto:${officialEmail}`}
                 className="flex items-center gap-2.5 p-2.5 border border-stone-200 hover:border-[#205d39] transition-colors"
               >
                 <Mail className="w-4 h-4 text-[#ff5200] shrink-0" />
                 <span className="truncate">
-                  <strong className="text-[#222222]">E-mail:</strong> {FOUNDER_EMAIL}
+                  <strong className="text-[#222222]">E-mail:</strong> {officialEmail}
                 </span>
               </a>
             </div>
@@ -183,6 +185,7 @@ export const FounderHomeSection: React.FC<{ onNavigate: (path: string) => void }
 
 export const FounderFullPage: React.FC<{ onBack: () => void }> = ({ onBack }) => {
   const { state } = usePortal();
+  const officialEmail = resolveOfficialEmail(state.settings.email);
   const instagramUrl =
     state.socialLinks.find((s) => s.platform === 'instagram' && s.active)?.url ||
     'https://www.instagram.com/folhaserranatv/';
@@ -258,8 +261,8 @@ export const FounderFullPage: React.FC<{ onBack: () => void }> = ({ onBack }) =>
               <div className="py-3 flex items-center justify-between gap-3">
                 <dt className="text-zinc-700 font-semibold">E-mail</dt>
                 <dd className="font-semibold text-[#1A1A1A] text-right break-all">
-                  <a href={`mailto:${FOUNDER_EMAIL}`} className="hover:text-[#006a4f] hover:underline">
-                    {FOUNDER_EMAIL}
+                  <a href={`mailto:${officialEmail}`} className="hover:text-[#006a4f] hover:underline">
+                    {officialEmail}
                   </a>
                 </dd>
               </div>

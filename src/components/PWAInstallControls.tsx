@@ -83,7 +83,7 @@ export const PWAInstallNotification: React.FC = () => {
               src={OFFICIAL_LOGO_URL}
               alt="Folha Serrana TV"
               referrerPolicy="no-referrer"
-              className="w-10 h-10 object-contain bg-transparent shrink-0 mt-0.5"
+              className="h-11 w-auto max-w-[120px] object-contain bg-transparent shrink-0 mt-0.5"
             />
 
             <div className="min-w-0 flex-1 space-y-1">

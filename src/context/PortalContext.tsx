@@ -6,6 +6,7 @@ import {
   doc,
   getDocs,
   limit,
+  onSnapshot,
   query,
   setDoc,
   where,
@@ -28,6 +29,8 @@ import {
   DEFAULT_SOCIAL_LINKS,
   DEFAULT_TOURISM,
   DEFAULT_VIDEOS,
+  resolveBrandLogoUrl,
+  resolveOfficialEmail,
 } from '../data/seedCatalog';
 import { auth, db, googleProvider, handleFirestoreError, OperationType } from '../lib/firebase';
 import type {
@@ -104,17 +107,23 @@ export interface PortalState {
 }
 
 const LOCAL_STATE_KEY = 'fstv_portal_local_overrides_v1';
+const LOCAL_PENDING_SYNC_KEY = 'fstv_pending_firestore_sync_v1';
+const SYNC_CHANNEL_NAME = 'fstv_portal_sync';
+
+function readLocalOverridesMap(): Partial<PortalState> {
+  try {
+    if (typeof window === 'undefined') return {};
+    const raw = localStorage.getItem(LOCAL_STATE_KEY);
+    if (!raw) return {};
+    return (JSON.parse(raw) as Partial<PortalState>) || {};
+  } catch {
+    return {};
+  }
+}
 
 function readLocalOverride<K extends keyof PortalState>(key: K): PortalState[K] | null {
-  try {
-    if (typeof window === 'undefined') return null;
-    const raw = localStorage.getItem(LOCAL_STATE_KEY);
-    if (!raw) return null;
-    const map = JSON.parse(raw) as Partial<PortalState>;
-    return key in map ? (map[key] as PortalState[K]) : null;
-  } catch {
-    return null;
-  }
+  const map = readLocalOverridesMap();
+  return key in map ? (map[key] as PortalState[K]) : null;
 }
 
 function writeLocalOverride<K extends keyof PortalState>(key: K, value: PortalState[K]): void {
@@ -127,6 +136,70 @@ function writeLocalOverride<K extends keyof PortalState>(key: K, value: PortalSt
   } catch {
     // ignore storage quota errors
   }
+}
+
+function readPendingSyncKeys(): Set<string> {
+  try {
+    if (typeof window === 'undefined') return new Set();
+    const raw = localStorage.getItem(LOCAL_PENDING_SYNC_KEY);
+    const parsed = raw ? (JSON.parse(raw) as string[]) : [];
+    return new Set(Array.isArray(parsed) ? parsed : []);
+  } catch {
+    return new Set();
+  }
+}
+
+function markPendingSyncKey(key: keyof PortalState): void {
+  try {
+    if (typeof window === 'undefined') return;
+    const current = readPendingSyncKeys();
+    current.add(String(key));
+    localStorage.setItem(LOCAL_PENDING_SYNC_KEY, JSON.stringify(Array.from(current)));
+  } catch {
+    // ignore storage quota errors
+  }
+}
+
+function clearPendingSyncKeys(): void {
+  try {
+    if (typeof window === 'undefined') return;
+    localStorage.removeItem(LOCAL_PENDING_SYNC_KEY);
+  } catch {
+    // ignore storage errors
+  }
+}
+
+function broadcastSliceUpdate(key: keyof PortalState, value: unknown): void {
+  try {
+    if (typeof window !== 'undefined' && 'BroadcastChannel' in window) {
+      const ch = new BroadcastChannel(SYNC_CHANNEL_NAME);
+      ch.postMessage({ type: 'slice_update', key, value });
+      ch.close();
+    }
+  } catch {
+    // ignore BroadcastChannel errors
+  }
+}
+
+function sanitizeFirestorePayload(data: Record<string, unknown>): Record<string, unknown> {
+  const clean: Record<string, unknown> = {};
+  for (const [k, v] of Object.entries(data)) {
+    if (k === 'id' || v === undefined) continue;
+    if (Array.isArray(v)) {
+      clean[k] = v
+        .map((item) =>
+          item && typeof item === 'object' && !Array.isArray(item)
+            ? sanitizeFirestorePayload(item as Record<string, unknown>)
+            : item
+        )
+        .filter((item) => item !== undefined);
+    } else if (v && typeof v === 'object' && !(v instanceof Date)) {
+      clean[k] = sanitizeFirestorePayload(v as Record<string, unknown>);
+    } else {
+      clean[k] = v;
+    }
+  }
+  return clean;
 }
 
 const INITIAL_PORTAL_STATE: PortalState = {
@@ -180,7 +253,14 @@ const INITIAL_PORTAL_STATE: PortalState = {
   commercialLeads: readLocalOverride('commercialLeads') ?? [],
   comments: readLocalOverride('comments') ?? [],
   publicServices: readLocalOverride('publicServices') ?? DEFAULT_PUBLIC_SERVICES,
-  settings: readLocalOverride('settings') ?? DEFAULT_SETTINGS,
+  settings: (() => {
+    const raw = readLocalOverride('settings') ?? DEFAULT_SETTINGS;
+    return {
+      ...raw,
+      logoUrl: resolveBrandLogoUrl(raw.logoUrl),
+      email: resolveOfficialEmail(raw.email),
+    };
+  })(),
   users: [],
   roles: [],
   permissions: [],
@@ -243,29 +323,13 @@ export const PortalProvider: React.FC<{ children: React.ReactNode }> = ({ childr
   const [state, setState] = useState<PortalState>(INITIAL_PORTAL_STATE);
   const [authReady, setAuthReady] = useState(false);
   const [firebaseUser, setFirebaseUser] = useState<User | null>(null);
-  const [adminSession, setAdminSessionState] = useState<AdminSessionUser | null>(() => {
-    try {
-      const saved = sessionStorage.getItem('fstv_admin_session');
-      return saved ? (JSON.parse(saved) as AdminSessionUser) : null;
-    } catch {
-      return null;
-    }
-  });
+  const [adminSession, setAdminSessionState] = useState<AdminSessionUser | null>(null);
   const [loadingData, setLoadingData] = useState(true);
   const [firestoreSeeded, setFirestoreSeeded] = useState(false);
   const { setSettings: setRadioContextSettings, registerTracker } = useRadio();
 
   const setAdminSession = useCallback((session: AdminSessionUser | null) => {
     setAdminSessionState(session);
-    try {
-      if (session) {
-        sessionStorage.setItem('fstv_admin_session', JSON.stringify(session));
-      } else {
-        sessionStorage.removeItem('fstv_admin_session');
-      }
-    } catch {
-      // ignore storage errors
-    }
   }, []);
 
   const isAdminAuthenticated = Boolean(adminSession || firebaseUser);
@@ -277,13 +341,96 @@ export const PortalProvider: React.FC<{ children: React.ReactNode }> = ({ childr
         const snap = await getDocs(q);
         return snap.docs.map((d) => ({ id: d.id, ...(d.data() as Record<string, unknown>) }) as T);
       } catch (err) {
-        // Only surface permission errors loudly for authenticated staff queries; public fallbacks handle empty DBs cleanly
         console.warn(`Leitura Firestore em ${path}:`, err instanceof Error ? err.message : err);
         return [];
       }
     },
     []
   );
+
+  const pushServerSyncSlice = useCallback(
+    async (key: keyof PortalState, value: unknown) => {
+      try {
+        const headers: Record<string, string> = { 'Content-Type': 'application/json' };
+        if (adminSession?.token) {
+          headers.Authorization = `Bearer ${adminSession.token}`;
+        }
+        await fetch('/api/portal-sync', {
+          method: 'POST',
+          credentials: 'include',
+          headers,
+          body: JSON.stringify({ slices: { [key]: value } }),
+        });
+      } catch {
+        // ignore network errors during background sync
+      }
+    },
+    [adminSession?.token]
+  );
+
+  const flushPendingOverridesToFirestore = useCallback(async () => {
+    if (!auth.currentUser) return;
+    const pending = readPendingSyncKeys();
+    if (pending.size === 0) return;
+
+    const overrides = readLocalOverridesMap();
+    const mapping: Partial<Record<keyof PortalState, string>> = {
+      news: 'news',
+      categories: 'categories',
+      media: 'media',
+      videos: 'videos',
+      radioPrograms: 'radio_programs',
+      socialLinks: 'social_links',
+      companies: 'companies',
+      advertisements: 'advertisements',
+      plans: 'plans',
+      jobs: 'job_vacancies',
+      tourism: 'tourism',
+      restaurants: 'restaurants',
+      menus: 'menus',
+      classifieds: 'classifieds',
+      banners: 'banners',
+      publicServices: 'public_services',
+      comments: 'comments',
+    };
+
+    try {
+      const batch = writeBatch(db);
+      let ops = 0;
+
+      for (const keyStr of pending) {
+        const key = keyStr as keyof PortalState;
+        if (key === 'settings' && overrides.settings) {
+          const clean = sanitizeFirestorePayload(overrides.settings as unknown as Record<string, unknown>);
+          batch.set(doc(db, 'settings', 'default'), clean, { merge: true });
+          ops++;
+        } else if (key === 'radioSettings' && overrides.radioSettings) {
+          const clean = sanitizeFirestorePayload(overrides.radioSettings as unknown as Record<string, unknown>);
+          batch.set(doc(db, 'radio_settings', 'default'), clean, { merge: true });
+          ops++;
+        } else {
+          const colName = mapping[key];
+          const list = overrides[key];
+          if (colName && Array.isArray(list)) {
+            for (const entry of list.slice(0, 60)) {
+              const item = entry as { id?: string };
+              if (!item?.id) continue;
+              const clean = sanitizeFirestorePayload(item as unknown as Record<string, unknown>);
+              batch.set(doc(db, colName, item.id), clean, { merge: true });
+              ops++;
+            }
+          }
+        }
+      }
+
+      if (ops > 0) {
+        await batch.commit();
+      }
+      clearPendingSyncKeys();
+    } catch (err) {
+      console.warn('Sincronização pendente Firestore:', err instanceof Error ? err.message : err);
+    }
+  }, []);
 
   const refreshPublicData = useCallback(async () => {
     setLoadingData(true);
@@ -328,34 +475,44 @@ export const PortalProvider: React.FC<{ children: React.ReactNode }> = ({ childr
         fetchCollectionSafe<CommentItem>('comments', [where('status', '==', 'approved'), limit(100)]),
       ]);
 
+      const pendingKeys = readPendingSyncKeys();
       const hasFirestoreContent =
         newsDocs.length > 0 || catDocs.length > 0 || settingsDocs.length > 0;
       setFirestoreSeeded(hasFirestoreContent);
 
       const resolvedRadio =
-        radioSetDocs[0] || readLocalOverride('radioSettings') || DEFAULT_RADIO_SETTINGS;
+        !pendingKeys.has('radioSettings') && radioSetDocs[0]
+          ? radioSetDocs[0]
+          : readLocalOverride('radioSettings') || radioSetDocs[0] || DEFAULT_RADIO_SETTINGS;
       setRadioContextSettings(resolvedRadio);
 
       setState((prev) => ({
         ...prev,
-        news: newsDocs.length > 0 ? newsDocs : prev.news,
-        categories: catDocs.length > 0 ? catDocs : prev.categories,
-        videos: vidDocs.length > 0 ? vidDocs : prev.videos,
+        news: !pendingKeys.has('news') && newsDocs.length > 0 ? newsDocs : prev.news,
+        categories: !pendingKeys.has('categories') && catDocs.length > 0 ? catDocs : prev.categories,
+        videos: !pendingKeys.has('videos') && vidDocs.length > 0 ? vidDocs : prev.videos,
         radioSettings: resolvedRadio,
-        radioPrograms: radioProgDocs.length > 0 ? radioProgDocs : prev.radioPrograms,
-        socialLinks: socialDocs.length > 0 ? socialDocs : prev.socialLinks,
-        companies: compDocs.length > 0 ? compDocs : prev.companies,
-        advertisements: adDocs.length > 0 ? adDocs : prev.advertisements,
-        plans: planDocs.length > 0 ? planDocs : prev.plans,
-        jobs: jobDocs.length > 0 ? jobDocs : prev.jobs,
-        tourism: tourDocs.length > 0 ? tourDocs : prev.tourism,
-        restaurants: restDocs.length > 0 ? restDocs : prev.restaurants,
-        menus: menuDocs.length > 0 ? menuDocs : prev.menus,
-        classifieds: classDocs.length > 0 ? classDocs : prev.classifieds,
-        banners: bannerDocs.length > 0 ? bannerDocs : prev.banners,
-        publicServices: srvDocs.length > 0 ? srvDocs : prev.publicServices,
-        settings: settingsDocs[0] || prev.settings,
-        comments: commentDocs.length > 0 ? commentDocs : prev.comments,
+        radioPrograms: !pendingKeys.has('radioPrograms') && radioProgDocs.length > 0 ? radioProgDocs : prev.radioPrograms,
+        socialLinks: !pendingKeys.has('socialLinks') && socialDocs.length > 0 ? socialDocs : prev.socialLinks,
+        companies: !pendingKeys.has('companies') && compDocs.length > 0 ? compDocs : prev.companies,
+        advertisements: !pendingKeys.has('advertisements') && adDocs.length > 0 ? adDocs : prev.advertisements,
+        plans: !pendingKeys.has('plans') && planDocs.length > 0 ? planDocs : prev.plans,
+        jobs: !pendingKeys.has('jobs') && jobDocs.length > 0 ? jobDocs : prev.jobs,
+        tourism: !pendingKeys.has('tourism') && tourDocs.length > 0 ? tourDocs : prev.tourism,
+        restaurants: !pendingKeys.has('restaurants') && restDocs.length > 0 ? restDocs : prev.restaurants,
+        menus: !pendingKeys.has('menus') && menuDocs.length > 0 ? menuDocs : prev.menus,
+        classifieds: !pendingKeys.has('classifieds') && classDocs.length > 0 ? classDocs : prev.classifieds,
+        banners: !pendingKeys.has('banners') && bannerDocs.length > 0 ? bannerDocs : prev.banners,
+        publicServices: !pendingKeys.has('publicServices') && srvDocs.length > 0 ? srvDocs : prev.publicServices,
+        settings:
+          !pendingKeys.has('settings') && settingsDocs[0]
+            ? {
+                ...settingsDocs[0],
+                logoUrl: resolveBrandLogoUrl(settingsDocs[0].logoUrl),
+                email: resolveOfficialEmail(settingsDocs[0].email),
+              }
+            : prev.settings,
+        comments: !pendingKeys.has('comments') && commentDocs.length > 0 ? commentDocs : prev.comments,
       }));
     } finally {
       setLoadingData(false);
@@ -428,6 +585,151 @@ export const PortalProvider: React.FC<{ children: React.ReactNode }> = ({ childr
     }
   }, [fetchCollectionSafe]);
 
+  // Restore server cookie session on reload without storing raw tokens in web storage
+  useEffect(() => {
+    let active = true;
+    fetch('/api/admin/auth/me', { credentials: 'include' })
+      .then((r) => (r.ok ? r.json() : null))
+      .then((data) => {
+        if (!active || !data?.user) return;
+        setAdminSessionState((prev) =>
+          prev || {
+            email: data.user.email,
+            role: data.user.role || 'SUPERADMINISTRADOR',
+            token: data.token || '',
+            mode: 'server',
+          }
+        );
+      })
+      .catch(() => {});
+
+    // Also pull shared server/Vercel-Blob sync snapshot if present
+    fetch('/api/portal-sync')
+      .then((r) => (r.ok ? r.json() : null))
+      .then((data) => {
+        if (!active || !data?.slices || typeof data.slices !== 'object') return;
+        const slices = data.slices as Partial<PortalState>;
+        if (Object.keys(slices).length === 0) return;
+        setState((prev) => ({ ...prev, ...slices }));
+        if (slices.radioSettings) {
+          setRadioContextSettings(slices.radioSettings);
+        }
+      })
+      .catch(() => {});
+
+    return () => {
+      active = false;
+    };
+  }, [setRadioContextSettings]);
+
+  // Real-time cross-tab sync (BroadcastChannel + localStorage event)
+  useEffect(() => {
+    if (typeof window === 'undefined') return;
+    let channel: BroadcastChannel | null = null;
+
+    if ('BroadcastChannel' in window) {
+      channel = new BroadcastChannel(SYNC_CHANNEL_NAME);
+      channel.onmessage = (evt) => {
+        const msg = evt.data as { type?: string; key?: keyof PortalState; value?: unknown };
+        if (msg?.type === 'slice_update' && msg.key) {
+          setState((prev) => ({ ...prev, [msg.key!]: msg.value }));
+          if (msg.key === 'radioSettings' && msg.value) {
+            setRadioContextSettings(msg.value as RadioSettings);
+          }
+        }
+      };
+    }
+
+    const onStorage = (evt: StorageEvent) => {
+      if (evt.key !== LOCAL_STATE_KEY || !evt.newValue) return;
+      try {
+        const parsed = JSON.parse(evt.newValue) as Partial<PortalState>;
+        setState((prev) => ({ ...prev, ...parsed }));
+        if (parsed.radioSettings) {
+          setRadioContextSettings(parsed.radioSettings);
+        }
+      } catch {
+        // ignore parse errors
+      }
+    };
+
+    window.addEventListener('storage', onStorage);
+    return () => {
+      channel?.close();
+      window.removeEventListener('storage', onStorage);
+    };
+  }, [setRadioContextSettings]);
+
+  // Real-time Firestore onSnapshot subscriptions for live portal updates across all visitors
+  useEffect(() => {
+    const subscriptions: Array<{
+      key: keyof PortalState;
+      col: string;
+      constraints: any[];
+      single?: boolean;
+    }> = [
+      { key: 'news', col: 'news', constraints: [where('status', '==', 'published'), limit(80)] },
+      { key: 'categories', col: 'categories', constraints: [where('active', '==', true), limit(50)] },
+      { key: 'videos', col: 'videos', constraints: [where('status', '==', 'published'), limit(40)] },
+      { key: 'radioSettings', col: 'radio_settings', constraints: [limit(5)], single: true },
+      { key: 'radioPrograms', col: 'radio_programs', constraints: [where('active', '==', true), limit(30)] },
+      { key: 'socialLinks', col: 'social_links', constraints: [where('active', '==', true), limit(15)] },
+      { key: 'companies', col: 'companies', constraints: [where('status', '==', 'active'), limit(100)] },
+      { key: 'advertisements', col: 'advertisements', constraints: [where('status', '==', 'active'), limit(40)] },
+      { key: 'plans', col: 'plans', constraints: [where('active', '==', true), limit(20)] },
+      { key: 'jobs', col: 'job_vacancies', constraints: [where('status', '==', 'active'), limit(60)] },
+      { key: 'tourism', col: 'tourism', constraints: [where('status', '==', 'active'), limit(40)] },
+      { key: 'restaurants', col: 'restaurants', constraints: [where('status', '==', 'active'), limit(50)] },
+      { key: 'menus', col: 'menus', constraints: [where('available', '==', true), limit(150)] },
+      { key: 'classifieds', col: 'classifieds', constraints: [where('status', '==', 'active'), limit(80)] },
+      { key: 'banners', col: 'banners', constraints: [where('active', '==', true), limit(30)] },
+      { key: 'publicServices', col: 'public_services', constraints: [where('active', '==', true), limit(60)] },
+      { key: 'settings', col: 'settings', constraints: [limit(5)], single: true },
+      { key: 'comments', col: 'comments', constraints: [where('status', '==', 'approved'), limit(100)] },
+    ];
+
+    const unsubscribers = subscriptions.map(({ key, col, constraints, single }) => {
+      const q = query(collection(db, col), ...constraints);
+      return onSnapshot(
+        q,
+        (snap) => {
+          const pending = readPendingSyncKeys();
+          if (pending.has(String(key))) return;
+          const docs = snap.docs.map((d) => ({ id: d.id, ...(d.data() as Record<string, unknown>) }));
+          if (docs.length === 0) return;
+
+          if (key === 'news' || key === 'categories' || key === 'settings') {
+            setFirestoreSeeded(true);
+          }
+
+          if (single) {
+            const first =
+              key === 'settings'
+                ? {
+                    ...(docs[0] as PortalSettings),
+                    logoUrl: resolveBrandLogoUrl((docs[0] as PortalSettings).logoUrl),
+                    email: resolveOfficialEmail((docs[0] as PortalSettings).email),
+                  }
+                : (docs[0] as any);
+            setState((prev) => ({ ...prev, [key]: first }));
+            if (key === 'radioSettings') {
+              setRadioContextSettings(first as RadioSettings);
+            }
+          } else {
+            setState((prev) => ({ ...prev, [key]: docs as any }));
+          }
+        },
+        (err) => {
+          console.warn(`Realtime Firestore em ${col}:`, err.message);
+        }
+      );
+    });
+
+    return () => {
+      unsubscribers.forEach((unsub) => unsub());
+    };
+  }, [setRadioContextSettings]);
+
   useEffect(() => {
     const unsub = onAuthStateChanged(auth, async (user) => {
       setFirebaseUser(user);
@@ -444,9 +746,10 @@ export const PortalProvider: React.FC<{ children: React.ReactNode }> = ({ childr
           if (
             user.email === 'admin@x.com' ||
             user.email === 'jonasthugsantos@gmail.com' ||
+            user.email === 'jonasjessicalove@gmail.com' ||
             user.uid === 'HOtYNAoDj7M0ZfZh3B3ogzVA7FL2'
           ) {
-            void setDoc(
+            await setDoc(
               doc(db, 'admins', user.uid),
               {
                 uid: user.uid,
@@ -458,6 +761,7 @@ export const PortalProvider: React.FC<{ children: React.ReactNode }> = ({ childr
               { merge: true }
             ).catch(() => {});
           }
+          await flushPendingOverridesToFirestore();
         } catch {
           // ignore token fetch error
         }
@@ -466,7 +770,7 @@ export const PortalProvider: React.FC<{ children: React.ReactNode }> = ({ childr
     });
     void refreshPublicData();
     return unsub;
-  }, [refreshAdminData, refreshPublicData, setAdminSession]);
+  }, [flushPendingOverridesToFirestore, refreshAdminData, refreshPublicData, setAdminSession]);
 
   const trackEvent = useCallback(
     (eventType: AnalyticsEvent['eventType'], path: string, targetId?: string) => {
@@ -481,7 +785,7 @@ export const PortalProvider: React.FC<{ children: React.ReactNode }> = ({ childr
         id: `evt-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`,
         eventType,
         path: path.slice(0, 300),
-        targetId,
+        ...(targetId ? { targetId } : {}),
         device,
         source: typeof document !== 'undefined' && document.referrer ? document.referrer.slice(0, 120) : 'direto',
         sessionId: getSessionId(),
@@ -494,10 +798,13 @@ export const PortalProvider: React.FC<{ children: React.ReactNode }> = ({ childr
       }));
 
       if (auth.currentUser) {
-        const ref = doc(db, 'analytics_events', event.id!);
-        const payload: Record<string, unknown> = { ...event };
-        delete payload.id;
-        void setDoc(ref, payload).catch(() => {});
+        try {
+          const ref = doc(db, 'analytics_events', event.id!);
+          const payload = sanitizeFirestorePayload(event as unknown as Record<string, unknown>);
+          void setDoc(ref, payload).catch(() => {});
+        } catch {
+          // never crash UI rendering on background analytics write
+        }
       }
     },
     []
@@ -535,8 +842,7 @@ export const PortalProvider: React.FC<{ children: React.ReactNode }> = ({ childr
 
       if (auth.currentUser) {
         try {
-          const payload: Record<string, unknown> = { ...entry };
-          delete payload.id;
+          const payload = sanitizeFirestorePayload(entry as unknown as Record<string, unknown>);
           await setDoc(doc(db, 'audit_logs', id), payload);
         } catch (err) {
           console.warn('Audit log Firestore skip:', err);
@@ -555,6 +861,7 @@ export const PortalProvider: React.FC<{ children: React.ReactNode }> = ({ childr
     ): Promise<T> => {
       const id = item.id || `${collectionName}-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`;
       const withId = { ...item, id };
+      let nextListForSync: unknown = null;
 
       setState((prev) => {
         const list = prev[stateKey];
@@ -563,7 +870,9 @@ export const PortalProvider: React.FC<{ children: React.ReactNode }> = ({ childr
           const updated = exists
             ? list.map((x: any) => (x.id === id ? withId : x))
             : [withId, ...list];
+          nextListForSync = updated;
           writeLocalOverride(stateKey, updated as PortalState[typeof stateKey]);
+          broadcastSliceUpdate(stateKey, updated);
           if (stateKey === 'plans') {
             try {
               localStorage.setItem('fstv_plans_local', JSON.stringify(updated));
@@ -585,14 +894,15 @@ export const PortalProvider: React.FC<{ children: React.ReactNode }> = ({ childr
 
       if (auth.currentUser) {
         try {
-          const payload: Record<string, unknown> = { ...withId };
-          delete payload.id;
-          Object.keys(payload).forEach((k) => {
-            if (payload[k] === undefined) delete payload[k];
-          });
+          const payload = sanitizeFirestorePayload(withId as unknown as Record<string, unknown>);
           await setDoc(doc(db, collectionName, id), payload, { merge: true });
         } catch (err) {
           handleFirestoreError(err, OperationType.WRITE, `${collectionName}/${id}`);
+        }
+      } else {
+        markPendingSyncKey(stateKey);
+        if (nextListForSync !== null) {
+          void pushServerSyncSlice(stateKey, nextListForSync);
         }
       }
 
@@ -601,7 +911,7 @@ export const PortalProvider: React.FC<{ children: React.ReactNode }> = ({ childr
       }
       return withId;
     },
-    [logAudit]
+    [logAudit, pushServerSyncSlice]
   );
 
   const deleteItem = useCallback(
@@ -611,11 +921,14 @@ export const PortalProvider: React.FC<{ children: React.ReactNode }> = ({ childr
       id: string,
       auditAction?: string
     ) => {
+      let nextListForSync: unknown = null;
       setState((prev) => {
         const list = prev[stateKey];
         if (Array.isArray(list)) {
           const updated = list.filter((x: any) => x.id !== id);
+          nextListForSync = updated;
           writeLocalOverride(stateKey, updated as PortalState[typeof stateKey]);
+          broadcastSliceUpdate(stateKey, updated);
           if (stateKey === 'plans') {
             try {
               localStorage.setItem('fstv_plans_local', JSON.stringify(updated));
@@ -641,54 +954,65 @@ export const PortalProvider: React.FC<{ children: React.ReactNode }> = ({ childr
         } catch (err) {
           handleFirestoreError(err, OperationType.DELETE, `${collectionName}/${id}`);
         }
+      } else {
+        markPendingSyncKey(stateKey);
+        if (nextListForSync !== null) {
+          void pushServerSyncSlice(stateKey, nextListForSync);
+        }
       }
 
       if (auditAction) {
         void logAudit(auditAction, collectionName, `Registro ${id} removido.`, 'warning');
       }
     },
-    [logAudit]
+    [logAudit, pushServerSyncSlice]
   );
 
   const saveSettings = useCallback(
     async (next: PortalSettings) => {
       const updated = { ...next, id: 'default', updatedAt: new Date().toISOString() };
       writeLocalOverride('settings', updated);
+      broadcastSliceUpdate('settings', updated);
       setState((prev) => ({ ...prev, settings: updated }));
 
       if (auth.currentUser) {
         try {
-          const payload: Record<string, unknown> = { ...updated };
-          delete payload.id;
+          const payload = sanitizeFirestorePayload(updated as unknown as Record<string, unknown>);
           await setDoc(doc(db, 'settings', 'default'), payload, { merge: true });
         } catch (err) {
           handleFirestoreError(err, OperationType.WRITE, 'settings/default');
         }
+      } else {
+        markPendingSyncKey('settings');
+        void pushServerSyncSlice('settings', updated);
       }
       void logAudit('Atualizar configurações gerais', 'settings', 'Configurações do portal atualizadas.');
     },
-    [logAudit]
+    [logAudit, pushServerSyncSlice]
   );
 
   const saveRadioSettings = useCallback(
     async (next: RadioSettings) => {
       const updated = { ...next, id: 'default', updatedAt: new Date().toISOString() };
       writeLocalOverride('radioSettings', updated);
+      broadcastSliceUpdate('radioSettings', updated);
       setState((prev) => ({ ...prev, radioSettings: updated }));
       setRadioContextSettings(updated);
 
       if (auth.currentUser) {
         try {
-          const payload: Record<string, unknown> = { ...updated };
-          delete payload.id;
+          const payload = sanitizeFirestorePayload(updated as unknown as Record<string, unknown>);
           await setDoc(doc(db, 'radio_settings', 'default'), payload, { merge: true });
         } catch (err) {
           handleFirestoreError(err, OperationType.WRITE, 'radio_settings/default');
         }
+      } else {
+        markPendingSyncKey('radioSettings');
+        void pushServerSyncSlice('radioSettings', updated);
       }
       void logAudit('Atualizar Rádio Web', 'radio_settings', `Streaming: ${updated.streamUrl}`);
     },
-    [logAudit, setRadioContextSettings]
+    [logAudit, pushServerSyncSlice, setRadioContextSettings]
   );
 
   const seedInitialFirestore = useCallback(async (): Promise<{ ok: boolean; message: string }> => {
@@ -702,11 +1026,7 @@ export const PortalProvider: React.FC<{ children: React.ReactNode }> = ({ childr
     try {
       const batch = writeBatch(db);
       const addDocToBatch = (col: string, id: string, data: Record<string, unknown>) => {
-        const clean: Record<string, unknown> = { ...data };
-        delete clean.id;
-        Object.keys(clean).forEach((k) => {
-          if (clean[k] === undefined) delete clean[k];
-        });
+        const clean = sanitizeFirestorePayload(data);
         batch.set(doc(db, col, id), clean, { merge: true });
       };
 
@@ -743,14 +1063,19 @@ export const PortalProvider: React.FC<{ children: React.ReactNode }> = ({ childr
     });
     void logAudit('Login Google Firebase', 'security', `Acesso administrativo por ${u.email}`, 'security');
     return u;
-  }, [logAudit]);
+  }, [logAudit, setAdminSession]);
 
   const logoutAll = useCallback(async () => {
     setAdminSession(null);
+    try {
+      await fetch('/api/admin/auth/logout', { method: 'POST', credentials: 'include' });
+    } catch {
+      // ignore network errors
+    }
     if (auth.currentUser) {
       await signOut(auth);
     }
-  }, []);
+  }, [setAdminSession]);
 
   return (
     <PortalContext.Provider

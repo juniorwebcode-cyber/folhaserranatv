@@ -12,6 +12,7 @@ import {
   Tag,
 } from 'lucide-react';
 import { usePortal } from '../../context/PortalContext';
+import { resolveOfficialEmail } from '../../data/seedCatalog';
 import { exportResumeToPdf } from '../../lib/exportReports';
 import type { CommercialLead, ContactMessage, Resume } from '../../types/portal';
 
@@ -580,7 +581,14 @@ export const AdvertiseContactLegalPage: React.FC<{
             Dados informados no Gerador Gratuito de Currículos ou formulários de contato são utilizados exclusivamente para a finalidade solicitada pelo titular e jamais são comercializados com terceiros.
           </p>
           <p>
-            Para solicitações de exclusão ou atualização de dados pessoais, entre em contato pelo WhatsApp oficial (88) 9 8822-2140 ou pelo e-mail institucional do portal.
+            Para solicitações de exclusão ou atualização de dados pessoais, entre em contato pelo WhatsApp oficial {state.settings.whatsapp || '(88) 9 8822-2140'} ou pelo e-mail{' '}
+            <a
+              href={`mailto:${resolveOfficialEmail(state.settings.email)}`}
+              className="font-semibold text-[#006a4f] hover:underline"
+            >
+              {resolveOfficialEmail(state.settings.email)}
+            </a>
+            .
           </p>
         </div>
       </div>
@@ -620,6 +628,15 @@ export const AdvertiseContactLegalPage: React.FC<{
             <div className="space-y-2 text-sm text-stone-700 pt-2">
               <p>
                 <strong>WhatsApp:</strong> {state.settings.whatsapp || '(88) 9 8822-2140'}
+              </p>
+              <p>
+                <strong>E-mail oficial:</strong>{' '}
+                <a
+                  href={`mailto:${resolveOfficialEmail(state.settings.email)}`}
+                  className="text-[#006a4f] font-semibold hover:underline break-all"
+                >
+                  {resolveOfficialEmail(state.settings.email)}
+                </a>
               </p>
               <p>
                 <strong>Localização:</strong> Iracema — Ceará · Vale do Jaguaribe

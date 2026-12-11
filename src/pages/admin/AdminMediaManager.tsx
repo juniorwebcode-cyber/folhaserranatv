@@ -46,10 +46,10 @@ export const AdminMediaManager: React.FC<{ storageOnly?: boolean }> = ({ storage
   } | null>(null);
 
   const loadBlobUsage = async () => {
-    if (!adminSession?.token) return;
     try {
       const res = await fetch('/api/blob/usage', {
-        headers: { Authorization: `Bearer ${adminSession.token}` },
+        credentials: 'include',
+        headers: adminSession?.token ? { Authorization: `Bearer ${adminSession.token}` } : {},
       });
       if (res.ok) {
         const data = await res.json();
@@ -125,6 +125,7 @@ export const AdminMediaManager: React.FC<{ storageOnly?: boolean }> = ({ storage
     try {
       await fetch('/api/blob/delete', {
         method: 'POST',
+        credentials: 'include',
         headers: {
           'Content-Type': 'application/json',
           Authorization: `Bearer ${adminSession?.token || ''}`,

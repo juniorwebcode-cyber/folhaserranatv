@@ -1,5 +1,9 @@
 import React, { useEffect, useState } from 'react';
-import { sendPasswordResetEmail, signInWithEmailAndPassword } from 'firebase/auth';
+import {
+  createUserWithEmailAndPassword,
+  sendPasswordResetEmail,
+  signInWithEmailAndPassword,
+} from 'firebase/auth';
 import { ArrowLeft, Eye, EyeOff, KeyRound, Loader2, Lock, Mail } from 'lucide-react';
 import { usePortal } from '../../context/PortalContext';
 import { OFFICIAL_LOGO_URL } from '../../data/seedCatalog';
@@ -8,6 +12,21 @@ import { auth } from '../../lib/firebase';
 interface AdminLoginPageProps {
   onSuccess: () => void;
   onBackPortal: () => void;
+}
+
+async function parseJsonSafe(res: Response): Promise<Record<string, any>> {
+  const raw = await res.text();
+  if (!raw) return {};
+  try {
+    return JSON.parse(raw) as Record<string, any>;
+  } catch {
+    return {
+      error:
+        res.status >= 500
+          ? `Erro no servidor (${res.status}). Tente novamente em alguns segundos.`
+          : 'Resposta inesperada do servidor de autenticação.',
+    };
+  }
 }
 
 export const AdminLoginPage: React.FC<AdminLoginPageProps> = ({ onSuccess, onBackPortal }) => {
@@ -21,8 +40,8 @@ export const AdminLoginPage: React.FC<AdminLoginPageProps> = ({ onSuccess, onBac
   const [serverConfigured, setServerConfigured] = useState<boolean | null>(null);
 
   useEffect(() => {
-    fetch('/api/admin/auth/status')
-      .then((r) => (r.ok ? r.json() : null))
+    fetch('/api/admin/auth/status', { credentials: 'include' })
+      .then((r) => (r.ok ? parseJsonSafe(r) : null))
       .then((data) => {
         if (data) {
           setServerConfigured(Boolean(data.configured));
@@ -64,23 +83,30 @@ export const AdminLoginPage: React.FC<AdminLoginPageProps> = ({ onSuccess, onBac
 
       let res = await fetch(endpoint, {
         method: 'POST',
+        credentials: 'include',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ email: normalizedEmail, password }),
       });
-      let data = await res.json();
+      let data = await parseJsonSafe(res);
 
       if (res.status === 409 && data.code === 'NEEDS_BOOTSTRAP') {
         setServerConfigured(false);
         res = await fetch('/api/admin/auth/bootstrap', {
           method: 'POST',
+          credentials: 'include',
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify({ email: normalizedEmail, password }),
         });
-        data = await res.json();
+        data = await parseJsonSafe(res);
       }
 
       if (!res.ok) {
         throw new Error(data.error || 'E-mail ou senha inválidos.');
+      }
+
+      // Optional non-blocking sync with Firebase Email/Password if enabled in Firebase Console
+      if (!auth.currentUser) {
+        void createUserWithEmailAndPassword(auth, normalizedEmail, password).catch(() => {});
       }
 
       setAdminSession({
@@ -129,16 +155,13 @@ export const AdminLoginPage: React.FC<AdminLoginPageProps> = ({ onSuccess, onBac
     <div className="min-h-screen bg-[#F3F6F4] flex flex-col items-center justify-center p-4">
       <div className="w-full max-w-md bg-white border border-stone-200 rounded-2xl p-8 shadow-sm space-y-6">
         <div className="text-center space-y-1.5">
-          <div className="inline-flex items-center justify-center gap-2.5 mb-1">
+          <div className="flex justify-center mb-2">
             <img
               src={OFFICIAL_LOGO_URL}
               alt="Folha Serrana TV"
               referrerPolicy="no-referrer"
-              className="h-9 w-auto object-contain bg-transparent shrink-0"
+              className="h-14 sm:h-16 w-auto max-w-[240px] object-contain bg-transparent select-none"
             />
-            <span className="font-editorial text-lg font-bold tracking-tight text-[#006a4f]">
-              Folha Serrana TV
-            </span>
           </div>
           <h1 className="font-editorial text-2xl font-bold text-[#111111]">Administração</h1>
           <p className="text-xs font-medium text-zinc-800">

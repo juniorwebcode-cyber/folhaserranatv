@@ -2590,6 +2590,7 @@ export const AdminModules: React.FC<{ sectionId: string }> = ({ sectionId }) => 
       try {
         const res = await fetch('/api/ai/editorial', {
           method: 'POST',
+          credentials: 'include',
           headers: {
             'Content-Type': 'application/json',
             Authorization: `Bearer ${adminSession?.token || ''}`,
@@ -2755,6 +2756,13 @@ export const AdminModules: React.FC<{ sectionId: string }> = ({ sectionId }) => 
             className="px-3 py-2 text-sm border border-stone-200 rounded-lg"
           />
           <input
+            type="email"
+            placeholder="E-mail oficial"
+            value={settingsForm.email || ''}
+            onChange={(e) => setSettingsForm({ ...settingsForm, email: e.target.value })}
+            className="px-3 py-2 text-sm border border-stone-200 rounded-lg"
+          />
+          <input
             type="number"
             placeholder="Cota Vercel Blob (MB)"
             value={settingsForm.blobQuotaMb || 1024}
@@ -2837,6 +2845,7 @@ export const AdminModules: React.FC<{ sectionId: string }> = ({ sectionId }) => 
             onClick={async () => {
               const res = await fetch('/api/admin/auth/change-password', {
                 method: 'POST',
+                credentials: 'include',
                 headers: {
                   'Content-Type': 'application/json',
                   Authorization: `Bearer ${adminSession?.token || ''}`,
