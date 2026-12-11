@@ -1,8 +1,12 @@
 import React, { useState } from 'react';
 import {
   Check,
+  Compass,
   Download,
+  ExternalLink,
   Loader2,
+  MapPin,
+  Navigation,
   Plus,
   Save,
   Shield,
@@ -78,8 +82,14 @@ export const AdminModules: React.FC<{ sectionId: string }> = ({ sectionId }) => 
   const [companyForm, setCompanyForm] = useState<Partial<Company>>({
     name: '',
     category: BUSINESS_CATEGORIES[0],
-    address: 'Iracema — CE',
+    address: '',
+    neighborhood: '',
     city: 'Iracema — CE',
+    zipCode: '62980-000',
+    reference: '',
+    latitude: -5.8118,
+    longitude: -38.3072,
+    googleMapsUrl: '',
     phone: '',
     whatsapp: '',
     instagram: '',
@@ -99,8 +109,14 @@ export const AdminModules: React.FC<{ sectionId: string }> = ({ sectionId }) => 
     setCompanyForm({
       name: '',
       category: BUSINESS_CATEGORIES[0],
-      address: 'Iracema — CE',
+      address: '',
+      neighborhood: '',
       city: 'Iracema — CE',
+      zipCode: '62980-000',
+      reference: '',
+      latitude: -5.8118,
+      longitude: -38.3072,
+      googleMapsUrl: '',
       phone: '',
       whatsapp: '',
       instagram: '',
@@ -121,8 +137,14 @@ export const AdminModules: React.FC<{ sectionId: string }> = ({ sectionId }) => 
     setCompanyForm({
       name: company.name || '',
       category: company.category || BUSINESS_CATEGORIES[0],
-      address: company.address || 'Iracema — CE',
+      address: company.address || '',
+      neighborhood: company.neighborhood || '',
       city: company.city || 'Iracema — CE',
+      zipCode: company.zipCode || '62980-000',
+      reference: company.reference || '',
+      latitude: company.latitude ?? -5.8118,
+      longitude: company.longitude ?? -38.3072,
+      googleMapsUrl: company.googleMapsUrl || '',
       phone: company.phone || '',
       whatsapp: company.whatsapp || '',
       instagram: company.instagram || '',
@@ -646,6 +668,33 @@ export const AdminModules: React.FC<{ sectionId: string }> = ({ sectionId }) => 
       const cleanName = companyForm.name.trim();
       const nowIso = new Date().toISOString();
 
+      const parsedLat =
+        typeof companyForm.latitude === 'number'
+          ? companyForm.latitude
+          : parseFloat(String(companyForm.latitude || '-5.8118'));
+      const parsedLng =
+        typeof companyForm.longitude === 'number'
+          ? companyForm.longitude
+          : parseFloat(String(companyForm.longitude || '-38.3072'));
+
+      const cleanAddress = companyForm.address?.trim() || '';
+      const cleanNeighborhood = companyForm.neighborhood?.trim() || '';
+      const cleanCity = companyForm.city?.trim() || 'Iracema — CE';
+      const cleanZip = companyForm.zipCode?.trim() || '';
+      const cleanReference = companyForm.reference?.trim() || '';
+
+      const fullAddressQuery = [cleanAddress, cleanNeighborhood, cleanCity, cleanZip]
+        .filter(Boolean)
+        .join(', ');
+
+      const computedGoogleMapsUrl =
+        companyForm.googleMapsUrl?.trim() ||
+        (fullAddressQuery
+          ? `https://www.google.com/maps/dir/?api=1&destination=${encodeURIComponent(
+              `${cleanName}, ${fullAddressQuery}`
+            )}`
+          : `https://www.google.com/maps/dir/?api=1&destination=${isNaN(parsedLat) ? -5.8118 : parsedLat},${isNaN(parsedLng) ? -38.3072 : parsedLng}`);
+
       await saveItem<Company>(
         'companies',
         'companies',
@@ -657,8 +706,14 @@ export const AdminModules: React.FC<{ sectionId: string }> = ({ sectionId }) => 
             slugify(cleanName) ||
             `empresa-${Date.now()}`,
           category: companyForm.category || 'Serviços',
-          address: companyForm.address?.trim() || '',
-          city: companyForm.city?.trim() || 'Iracema — CE',
+          address: cleanAddress,
+          neighborhood: cleanNeighborhood,
+          city: cleanCity,
+          zipCode: cleanZip,
+          reference: cleanReference,
+          latitude: isNaN(parsedLat) ? -5.8118 : parsedLat,
+          longitude: isNaN(parsedLng) ? -38.3072 : parsedLng,
+          googleMapsUrl: computedGoogleMapsUrl,
           phone: companyForm.phone?.trim() || '',
           whatsapp: companyForm.whatsapp?.trim() || '',
           instagram: companyForm.instagram?.trim() || '',
@@ -761,26 +816,178 @@ export const AdminModules: React.FC<{ sectionId: string }> = ({ sectionId }) => 
               </select>
             </div>
 
-            <div>
-              <label className="text-xs font-semibold text-stone-700">Endereço</label>
-              <input
-                type="text"
-                placeholder="Rua, número e bairro"
-                value={companyForm.address || ''}
-                onChange={(e) => setCompanyForm({ ...companyForm, address: e.target.value })}
-                className="w-full mt-1 px-3 py-2 text-sm border border-stone-200 rounded-lg"
-              />
-            </div>
+            {/* Endereço Completo & Localização Google Maps */}
+            <div className="md:col-span-2 lg:col-span-3 border border-stone-200 rounded-xl p-4 bg-stone-50/70 space-y-4">
+              <div className="flex flex-wrap items-center justify-between gap-2 border-b border-stone-200 pb-3">
+                <div className="flex items-center gap-2">
+                  <div className="w-8 h-8 rounded-lg bg-orange-100 flex items-center justify-center text-[#ff5200]">
+                    <MapPin className="w-4 h-4" />
+                  </div>
+                  <div>
+                    <h3 className="text-sm font-bold text-[#111111]">
+                      Endereço Completo & Localização no Google Maps
+                    </h3>
+                    <p className="text-xs text-stone-600">
+                      Exibido no modal do anunciante com mapa interativo e botão direto de "Traçar Rota no Google Maps".
+                    </p>
+                  </div>
+                </div>
+                <button
+                  type="button"
+                  onClick={() =>
+                    setCompanyForm((prev) => ({
+                      ...prev,
+                      city: prev.city || 'Iracema — CE',
+                      neighborhood: prev.neighborhood || 'Centro',
+                      zipCode: prev.zipCode || '62980-000',
+                      latitude: -5.8118,
+                      longitude: -38.3072,
+                    }))
+                  }
+                  className="inline-flex items-center gap-1.5 px-3 py-1.5 bg-white border border-stone-300 hover:border-[#ff5200] hover:text-[#ff5200] text-xs font-semibold rounded-lg text-stone-700 transition-colors shadow-sm"
+                >
+                  <Compass className="w-3.5 h-3.5" />
+                  Coordenadas Padrão de Iracema (-5.8118, -38.3072)
+                </button>
+              </div>
 
-            <div>
-              <label className="text-xs font-semibold text-stone-700">Cidade</label>
-              <input
-                type="text"
-                placeholder="Iracema — CE"
-                value={companyForm.city || ''}
-                onChange={(e) => setCompanyForm({ ...companyForm, city: e.target.value })}
-                className="w-full mt-1 px-3 py-2 text-sm border border-stone-200 rounded-lg"
-              />
+              <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-3.5">
+                <div className="md:col-span-2">
+                  <label className="text-xs font-semibold text-stone-700">
+                    Logradouro / Rua e Número *
+                  </label>
+                  <input
+                    type="text"
+                    placeholder="Ex: Rua Raimundo Firmino de Queiroz, 120"
+                    value={companyForm.address || ''}
+                    onChange={(e) => setCompanyForm({ ...companyForm, address: e.target.value })}
+                    className="w-full mt-1 px-3 py-2 text-sm bg-white border border-stone-200 rounded-lg"
+                  />
+                </div>
+
+                <div>
+                  <label className="text-xs font-semibold text-stone-700">
+                    Bairro / Distrito
+                  </label>
+                  <input
+                    type="text"
+                    placeholder="Ex: Centro, Bairro Novo, Bastiões"
+                    value={companyForm.neighborhood || ''}
+                    onChange={(e) => setCompanyForm({ ...companyForm, neighborhood: e.target.value })}
+                    className="w-full mt-1 px-3 py-2 text-sm bg-white border border-stone-200 rounded-lg"
+                  />
+                </div>
+
+                <div>
+                  <label className="text-xs font-semibold text-stone-700">
+                    Cidade — Estado
+                  </label>
+                  <input
+                    type="text"
+                    placeholder="Ex: Iracema — CE"
+                    value={companyForm.city || 'Iracema — CE'}
+                    onChange={(e) => setCompanyForm({ ...companyForm, city: e.target.value })}
+                    className="w-full mt-1 px-3 py-2 text-sm bg-white border border-stone-200 rounded-lg"
+                  />
+                </div>
+
+                <div>
+                  <label className="text-xs font-semibold text-stone-700">
+                    CEP
+                  </label>
+                  <input
+                    type="text"
+                    placeholder="62980-000"
+                    value={companyForm.zipCode || ''}
+                    onChange={(e) => setCompanyForm({ ...companyForm, zipCode: e.target.value })}
+                    className="w-full mt-1 px-3 py-2 text-sm bg-white border border-stone-200 rounded-lg"
+                  />
+                </div>
+
+                <div className="md:col-span-3">
+                  <label className="text-xs font-semibold text-stone-700">
+                    Ponto de Referência
+                  </label>
+                  <input
+                    type="text"
+                    placeholder="Ex: Próximo à Praça da Matriz, ao lado da Farmácia Santana"
+                    value={companyForm.reference || ''}
+                    onChange={(e) => setCompanyForm({ ...companyForm, reference: e.target.value })}
+                    className="w-full mt-1 px-3 py-2 text-sm bg-white border border-stone-200 rounded-lg"
+                  />
+                </div>
+              </div>
+
+              <div className="pt-3 border-t border-stone-200 grid grid-cols-1 md:grid-cols-3 gap-3.5">
+                <div>
+                  <label className="text-xs font-semibold text-stone-700 flex items-center justify-between">
+                    <span>Latitude GPS</span>
+                    <span className="text-[10px] text-stone-500 font-mono">Padrão: -5.8118</span>
+                  </label>
+                  <input
+                    type="number"
+                    step="any"
+                    placeholder="-5.8118"
+                    value={companyForm.latitude ?? ''}
+                    onChange={(e) =>
+                      setCompanyForm({
+                        ...companyForm,
+                        latitude: e.target.value ? parseFloat(e.target.value) : undefined,
+                      })
+                    }
+                    className="w-full mt-1 px-3 py-2 text-sm bg-white border border-stone-200 rounded-lg font-mono"
+                  />
+                </div>
+
+                <div>
+                  <label className="text-xs font-semibold text-stone-700 flex items-center justify-between">
+                    <span>Longitude GPS</span>
+                    <span className="text-[10px] text-stone-500 font-mono">Padrão: -38.3072</span>
+                  </label>
+                  <input
+                    type="number"
+                    step="any"
+                    placeholder="-38.3072"
+                    value={companyForm.longitude ?? ''}
+                    onChange={(e) =>
+                      setCompanyForm({
+                        ...companyForm,
+                        longitude: e.target.value ? parseFloat(e.target.value) : undefined,
+                      })
+                    }
+                    className="w-full mt-1 px-3 py-2 text-sm bg-white border border-stone-200 rounded-lg font-mono"
+                  />
+                </div>
+
+                <div>
+                  <label className="text-xs font-semibold text-stone-700 flex items-center justify-between">
+                    <span>Link Direto de Rota Google Maps</span>
+                    <span className="text-[10px] text-stone-500 font-normal">Opcional</span>
+                  </label>
+                  <div className="mt-1 flex items-center gap-1.5">
+                    <input
+                      type="url"
+                      placeholder="https://maps.google.com/?q=..."
+                      value={companyForm.googleMapsUrl || ''}
+                      onChange={(e) =>
+                        setCompanyForm({ ...companyForm, googleMapsUrl: e.target.value })
+                      }
+                      className="w-full px-3 py-2 text-xs bg-white border border-stone-200 rounded-lg"
+                    />
+                    {companyForm.googleMapsUrl && (
+                      <a
+                        href={companyForm.googleMapsUrl}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        className="p-2 border border-stone-200 rounded-lg bg-white hover:bg-stone-50 text-stone-700 shrink-0"
+                        title="Testar rota no Google Maps"
+                      >
+                        <ExternalLink className="w-4 h-4" />
+                      </a>
+                    )}
+                  </div>
+                </div>
+              </div>
             </div>
 
             <div>

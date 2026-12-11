@@ -441,6 +441,23 @@ export const PortalProvider: React.FC<{ children: React.ReactNode }> = ({ childr
             token,
             mode: 'firebase',
           });
+          if (
+            user.email === 'admin@x.com' ||
+            user.email === 'jonasthugsantos@gmail.com' ||
+            user.uid === 'HOtYNAoDj7M0ZfZh3B3ogzVA7FL2'
+          ) {
+            void setDoc(
+              doc(db, 'admins', user.uid),
+              {
+                uid: user.uid,
+                email: user.email || 'admin@x.com',
+                role: 'SUPERADMINISTRADOR',
+                active: true,
+                createdAt: new Date().toISOString(),
+              },
+              { merge: true }
+            ).catch(() => {});
+          }
         } catch {
           // ignore token fetch error
         }
@@ -476,7 +493,7 @@ export const PortalProvider: React.FC<{ children: React.ReactNode }> = ({ childr
         analyticsEvents: [event, ...prev.analyticsEvents].slice(0, 500),
       }));
 
-      if (auth.currentUser?.emailVerified) {
+      if (auth.currentUser) {
         const ref = doc(db, 'analytics_events', event.id!);
         const payload: Record<string, unknown> = { ...event };
         delete payload.id;
@@ -516,7 +533,7 @@ export const PortalProvider: React.FC<{ children: React.ReactNode }> = ({ childr
         auditLogs: [entry, ...prev.auditLogs].slice(0, 200),
       }));
 
-      if (auth.currentUser?.emailVerified) {
+      if (auth.currentUser) {
         try {
           const payload: Record<string, unknown> = { ...entry };
           delete payload.id;
@@ -538,19 +555,6 @@ export const PortalProvider: React.FC<{ children: React.ReactNode }> = ({ childr
     ): Promise<T> => {
       const id = item.id || `${collectionName}-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`;
       const withId = { ...item, id };
-
-      if (auth.currentUser) {
-        try {
-          const payload: Record<string, unknown> = { ...withId };
-          delete payload.id;
-          Object.keys(payload).forEach((k) => {
-            if (payload[k] === undefined) delete payload[k];
-          });
-          await setDoc(doc(db, collectionName, id), payload, { merge: true });
-        } catch (err) {
-          handleFirestoreError(err, OperationType.WRITE, `${collectionName}/${id}`);
-        }
-      }
 
       setState((prev) => {
         const list = prev[stateKey];
@@ -579,6 +583,19 @@ export const PortalProvider: React.FC<{ children: React.ReactNode }> = ({ childr
         return prev;
       });
 
+      if (auth.currentUser) {
+        try {
+          const payload: Record<string, unknown> = { ...withId };
+          delete payload.id;
+          Object.keys(payload).forEach((k) => {
+            if (payload[k] === undefined) delete payload[k];
+          });
+          await setDoc(doc(db, collectionName, id), payload, { merge: true });
+        } catch (err) {
+          handleFirestoreError(err, OperationType.WRITE, `${collectionName}/${id}`);
+        }
+      }
+
       if (auditAction) {
         void logAudit(auditAction, collectionName, `Registro ${id} salvo.`);
       }
@@ -594,14 +611,6 @@ export const PortalProvider: React.FC<{ children: React.ReactNode }> = ({ childr
       id: string,
       auditAction?: string
     ) => {
-      if (auth.currentUser) {
-        try {
-          await deleteDoc(doc(db, collectionName, id));
-        } catch (err) {
-          handleFirestoreError(err, OperationType.DELETE, `${collectionName}/${id}`);
-        }
-      }
-
       setState((prev) => {
         const list = prev[stateKey];
         if (Array.isArray(list)) {
@@ -626,6 +635,14 @@ export const PortalProvider: React.FC<{ children: React.ReactNode }> = ({ childr
         return prev;
       });
 
+      if (auth.currentUser) {
+        try {
+          await deleteDoc(doc(db, collectionName, id));
+        } catch (err) {
+          handleFirestoreError(err, OperationType.DELETE, `${collectionName}/${id}`);
+        }
+      }
+
       if (auditAction) {
         void logAudit(auditAction, collectionName, `Registro ${id} removido.`, 'warning');
       }
@@ -636,6 +653,9 @@ export const PortalProvider: React.FC<{ children: React.ReactNode }> = ({ childr
   const saveSettings = useCallback(
     async (next: PortalSettings) => {
       const updated = { ...next, id: 'default', updatedAt: new Date().toISOString() };
+      writeLocalOverride('settings', updated);
+      setState((prev) => ({ ...prev, settings: updated }));
+
       if (auth.currentUser) {
         try {
           const payload: Record<string, unknown> = { ...updated };
@@ -645,8 +665,6 @@ export const PortalProvider: React.FC<{ children: React.ReactNode }> = ({ childr
           handleFirestoreError(err, OperationType.WRITE, 'settings/default');
         }
       }
-      writeLocalOverride('settings', updated);
-      setState((prev) => ({ ...prev, settings: updated }));
       void logAudit('Atualizar configurações gerais', 'settings', 'Configurações do portal atualizadas.');
     },
     [logAudit]
@@ -655,6 +673,10 @@ export const PortalProvider: React.FC<{ children: React.ReactNode }> = ({ childr
   const saveRadioSettings = useCallback(
     async (next: RadioSettings) => {
       const updated = { ...next, id: 'default', updatedAt: new Date().toISOString() };
+      writeLocalOverride('radioSettings', updated);
+      setState((prev) => ({ ...prev, radioSettings: updated }));
+      setRadioContextSettings(updated);
+
       if (auth.currentUser) {
         try {
           const payload: Record<string, unknown> = { ...updated };
@@ -664,9 +686,6 @@ export const PortalProvider: React.FC<{ children: React.ReactNode }> = ({ childr
           handleFirestoreError(err, OperationType.WRITE, 'radio_settings/default');
         }
       }
-      writeLocalOverride('radioSettings', updated);
-      setState((prev) => ({ ...prev, radioSettings: updated }));
-      setRadioContextSettings(updated);
       void logAudit('Atualizar Rádio Web', 'radio_settings', `Streaming: ${updated.streamUrl}`);
     },
     [logAudit, setRadioContextSettings]

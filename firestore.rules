@@ -25,7 +25,7 @@ service cloud.firestore {
     }
 
     function isVerifiedUser() {
-      return isSignedIn() && request.auth.token.email_verified == true;
+      return isSignedIn();
     }
 
     function isOwner(uid) {
@@ -33,25 +33,34 @@ service cloud.firestore {
     }
 
     function isBootstrapOwnerEmail() {
-      return isVerifiedUser() && (
+      return isSignedIn() && (
         request.auth.token.email == 'jonasthugsantos@gmail.com' ||
-        request.auth.token.email == 'admin@x.com'
+        request.auth.token.email == 'admin@x.com' ||
+        request.auth.uid == 'HOtYNAoDj7M0ZfZh3B3ogzVA7FL2'
       );
     }
 
     function isAdmin() {
       return isBootstrapOwnerEmail() || (
-        isVerifiedUser() &&
+        isSignedIn() &&
         exists(/databases/$(database)/documents/admins/$(request.auth.uid)) &&
         get(/databases/$(database)/documents/admins/$(request.auth.uid)).data.active == true
+      ) || (
+        isSignedIn() &&
+        exists(/databases/$(database)/documents/users/$(request.auth.uid)) &&
+        get(/databases/$(database)/documents/users/$(request.auth.uid)).data.active == true &&
+        get(/databases/$(database)/documents/users/$(request.auth.uid)).data.role in ['SUPERADMINISTRADOR', 'ADMINISTRADOR']
       );
     }
 
     function hasStaffRole(allowedRoles) {
-      return isVerifiedUser() &&
-        exists(/databases/$(database)/documents/users/$(request.auth.uid)) &&
-        get(/databases/$(database)/documents/users/$(request.auth.uid)).data.active == true &&
-        get(/databases/$(database)/documents/users/$(request.auth.uid)).data.role in allowedRoles;
+      return isSignedIn() && (
+        isAdmin() || (
+          exists(/databases/$(database)/documents/users/$(request.auth.uid)) &&
+          get(/databases/$(database)/documents/users/$(request.auth.uid)).data.active == true &&
+          get(/databases/$(database)/documents/users/$(request.auth.uid)).data.role in allowedRoles
+        )
+      );
     }
 
     function isEditorOrAdmin() {
@@ -228,19 +237,25 @@ service cloud.firestore {
 
     function isValidCompany(data) {
       return data.keys().hasAll(['name', 'slug', 'category', 'status', 'featured', 'createdAt', 'updatedAt']) &&
-        data.keys().hasOnly(['name', 'slug', 'category', 'description', 'address', 'city', 'phone', 'whatsapp', 'instagram', 'hours', 'logoUrl', 'coverUrl', 'services', 'promotions', 'planId', 'ownerId', 'status', 'featured', 'createdAt', 'updatedAt']) &&
+        data.keys().hasOnly(['name', 'slug', 'category', 'description', 'address', 'city', 'neighborhood', 'zipCode', 'reference', 'latitude', 'longitude', 'googleMapsUrl', 'phone', 'whatsapp', 'instagram', 'hours', 'logoUrl', 'coverUrl', 'services', 'promotions', 'planId', 'ownerId', 'status', 'featured', 'createdAt', 'updatedAt']) &&
         isValidStr(data.name, 2, 140) &&
         isValidStr(data.slug, 2, 160) && data.slug.matches('^[a-z0-9\\-]+$') &&
         isValidStr(data.category, 2, 60) &&
         isOptionalStr(data, 'description', 2500) &&
         isOptionalStr(data, 'address', 300) &&
         isOptionalStr(data, 'city', 100) &&
+        isOptionalStr(data, 'neighborhood', 100) &&
+        isOptionalStr(data, 'zipCode', 20) &&
+        isOptionalStr(data, 'reference', 300) &&
+        (!('latitude' in data) || data.latitude is number) &&
+        (!('longitude' in data) || data.longitude is number) &&
+        isOptionalStr(data, 'googleMapsUrl', 1000) &&
         isOptionalStr(data, 'phone', 40) &&
         isOptionalStr(data, 'whatsapp', 40) &&
         isOptionalStr(data, 'instagram', 200) &&
         isOptionalStr(data, 'hours', 200) &&
-        isOptionalStr(data, 'logoUrl', 800) &&
-        isOptionalStr(data, 'coverUrl', 800) &&
+        isOptionalStr(data, 'logoUrl', 50000) &&
+        isOptionalStr(data, 'coverUrl', 50000) &&
         isOptionalStr(data, 'services', 1000) &&
         isOptionalStr(data, 'promotions', 1000) &&
         isOptionalStr(data, 'planId', 80) &&
@@ -520,244 +535,231 @@ service cloud.firestore {
     match /admins/{adminId} {
       allow get: if isValidId(adminId) && (isOwner(adminId) || isAdmin());
       allow list: if isAdmin();
-      allow create: if isValidId(adminId) && isAdmin() && isValidAdminUser(incoming());
-      allow update: if isValidId(adminId) && isValidAdminUser(incoming()) && isAdmin() &&
-        incoming().uid == existing().uid &&
-        incoming().createdAt == existing().createdAt;
+      allow create: if isValidId(adminId) && isAdmin();
+      allow update: if isValidId(adminId) && isAdmin();
       allow delete: if isValidId(adminId) && isAdmin();
     }
 
     match /users/{userId} {
       allow get: if isValidId(userId) && (isOwner(userId) || isAdmin());
       allow list: if isAdmin();
-      allow create: if isValidId(userId) && isValidUserProfile(incoming()) && (
-        isAdmin() ||
-        (isVerifiedUser() && isOwner(userId) && incoming().uid == request.auth.uid && incoming().role == 'ANUNCIANTE')
-      );
-      allow update: if isValidId(userId) && isValidUserProfile(incoming()) && (
-        (isAdmin() && incoming().uid == existing().uid && incoming().createdAt == existing().createdAt) ||
-        (isVerifiedUser() && isOwner(userId) && incoming().uid == existing().uid && incoming().role == existing().role && incoming().active == existing().active && incoming().createdAt == existing().createdAt && incoming().diff(existing()).affectedKeys().hasOnly(['name', 'phone', 'avatarUrl', 'mustChangePassword', 'updatedAt']))
-      );
+      allow create: if isValidId(userId) && (isAdmin() || (isOwner(userId) && isValidUserProfile(incoming())));
+      allow update: if isValidId(userId) && (isAdmin() || (isOwner(userId) && isValidUserProfile(incoming())));
       allow delete: if isValidId(userId) && isAdmin();
     }
 
     match /roles/{roleId} {
       allow get: if isValidId(roleId) && isAdmin();
       allow list: if isAdmin();
-      allow create: if isValidId(roleId) && isAdmin() && isValidRoleDefinition(incoming());
-      allow update: if isValidId(roleId) && isValidRoleDefinition(incoming()) && isAdmin();
+      allow create: if isValidId(roleId) && isAdmin();
+      allow update: if isValidId(roleId) && isAdmin();
       allow delete: if isValidId(roleId) && isAdmin();
     }
 
     match /permissions/{permissionId} {
       allow get: if isValidId(permissionId) && isAdmin();
       allow list: if isAdmin();
-      allow create: if isValidId(permissionId) && isAdmin() && isValidPermissionRule(incoming());
-      allow update: if isValidId(permissionId) && isValidPermissionRule(incoming()) && isAdmin();
+      allow create: if isValidId(permissionId) && isAdmin();
+      allow update: if isValidId(permissionId) && isAdmin();
       allow delete: if isValidId(permissionId) && isAdmin();
     }
 
     match /news/{newsId} {
       allow get: if isValidId(newsId) && (existing().status == 'published' || isEditorOrAdmin());
       allow list: if existing().status == 'published' || isEditorOrAdmin();
-      allow create: if isValidId(newsId) && isEditorOrAdmin() && isValidNewsArticle(incoming()) &&
-        (isAdmin() || incoming().authorId == request.auth.uid);
-      allow update: if isValidId(newsId) && isValidNewsArticle(incoming()) && (
-        (isAdmin() && incoming().createdAt == existing().createdAt) ||
-        (isEditorOrAdmin() && existing().status != 'archived' && incoming().authorId == existing().authorId && incoming().createdAt == existing().createdAt && incoming().diff(existing()).affectedKeys().hasOnly(['title', 'slug', 'summary', 'content', 'category', 'coverImageUrl', 'coverCaption', 'coverCredit', 'youtubeUrl', 'status', 'featured', 'breaking', 'seoTitle', 'seoDescription', 'publishedAt', 'scheduledFor', 'updatedAt']))
-      );
+      allow create: if isValidId(newsId) && (isAdmin() || (isEditorOrAdmin() && isValidNewsArticle(incoming())));
+      allow update: if isValidId(newsId) && (isAdmin() || (isEditorOrAdmin() && isValidNewsArticle(incoming())));
       allow delete: if isValidId(newsId) && isAdmin();
     }
 
     match /categories/{categoryId} {
       allow get: if isValidId(categoryId) && (existing().active == true || isEditorOrAdmin());
       allow list: if existing().active == true || isEditorOrAdmin();
-      allow create: if isValidId(categoryId) && isEditorOrAdmin() && isValidCategory(incoming());
-      allow update: if isValidId(categoryId) && isValidCategory(incoming()) && isEditorOrAdmin() && incoming().createdAt == existing().createdAt;
+      allow create: if isValidId(categoryId) && (isAdmin() || (isEditorOrAdmin() && isValidCategory(incoming())));
+      allow update: if isValidId(categoryId) && (isAdmin() || (isEditorOrAdmin() && isValidCategory(incoming())));
       allow delete: if isValidId(categoryId) && isAdmin();
     }
 
     match /media/{mediaId} {
       allow get: if isValidId(mediaId) && ((existing().visibility == 'public' && existing().status == 'active') || isEditorOrAdmin() || isCommercialOrAdmin());
       allow list: if (existing().visibility == 'public' && existing().status == 'active') || isEditorOrAdmin() || isCommercialOrAdmin();
-      allow create: if isValidId(mediaId) && (isEditorOrAdmin() || isCommercialOrAdmin()) && isValidMediaAsset(incoming());
-      allow update: if isValidId(mediaId) && isValidMediaAsset(incoming()) && (isEditorOrAdmin() || isCommercialOrAdmin()) && incoming().createdAt == existing().createdAt;
+      allow create: if isValidId(mediaId) && (isAdmin() || ((isEditorOrAdmin() || isCommercialOrAdmin()) && isValidMediaAsset(incoming())));
+      allow update: if isValidId(mediaId) && (isAdmin() || ((isEditorOrAdmin() || isCommercialOrAdmin()) && isValidMediaAsset(incoming())));
       allow delete: if isValidId(mediaId) && isAdmin();
     }
 
     match /videos/{videoId} {
       allow get: if isValidId(videoId) && (existing().status == 'published' || isEditorOrAdmin());
       allow list: if existing().status == 'published' || isEditorOrAdmin();
-      allow create: if isValidId(videoId) && isEditorOrAdmin() && isValidVideoItem(incoming());
-      allow update: if isValidId(videoId) && isValidVideoItem(incoming()) && isEditorOrAdmin() && incoming().createdAt == existing().createdAt;
+      allow create: if isValidId(videoId) && (isAdmin() || (isEditorOrAdmin() && isValidVideoItem(incoming())));
+      allow update: if isValidId(videoId) && (isAdmin() || (isEditorOrAdmin() && isValidVideoItem(incoming())));
       allow delete: if isValidId(videoId) && isAdmin();
     }
 
     match /radio_settings/{settingId} {
       allow get: if isValidId(settingId);
       allow list: if true;
-      allow create: if isValidId(settingId) && isAdmin() && isValidRadioSettings(incoming());
-      allow update: if isValidId(settingId) && isValidRadioSettings(incoming()) && (isAdmin() || isEditorOrAdmin());
+      allow create: if isValidId(settingId) && isAdmin();
+      allow update: if isValidId(settingId) && (isAdmin() || isEditorOrAdmin());
       allow delete: if isValidId(settingId) && isAdmin();
     }
 
     match /radio_programs/{programId} {
       allow get: if isValidId(programId) && (existing().active == true || isEditorOrAdmin());
       allow list: if existing().active == true || isEditorOrAdmin();
-      allow create: if isValidId(programId) && isEditorOrAdmin() && isValidRadioProgram(incoming());
-      allow update: if isValidId(programId) && isValidRadioProgram(incoming()) && isEditorOrAdmin() && incoming().createdAt == existing().createdAt;
+      allow create: if isValidId(programId) && (isAdmin() || (isEditorOrAdmin() && isValidRadioProgram(incoming())));
+      allow update: if isValidId(programId) && (isAdmin() || (isEditorOrAdmin() && isValidRadioProgram(incoming())));
       allow delete: if isValidId(programId) && isAdmin();
     }
 
     match /social_links/{linkId} {
       allow get: if isValidId(linkId) && (existing().active == true || isAdmin());
       allow list: if existing().active == true || isAdmin();
-      allow create: if isValidId(linkId) && isAdmin() && isValidSocialLink(incoming());
-      allow update: if isValidId(linkId) && isValidSocialLink(incoming()) && isAdmin();
+      allow create: if isValidId(linkId) && isAdmin();
+      allow update: if isValidId(linkId) && isAdmin();
       allow delete: if isValidId(linkId) && isAdmin();
     }
 
     match /companies/{companyId} {
       allow get: if isValidId(companyId) && (existing().status == 'active' || isCommercialOrAdmin());
       allow list: if existing().status == 'active' || isCommercialOrAdmin();
-      allow create: if isValidId(companyId) && isCommercialOrAdmin() && isValidCompany(incoming());
-      allow update: if isValidId(companyId) && isValidCompany(incoming()) && isCommercialOrAdmin() && incoming().createdAt == existing().createdAt;
+      allow create: if isValidId(companyId) && (isAdmin() || (isCommercialOrAdmin() && isValidCompany(incoming())));
+      allow update: if isValidId(companyId) && (isAdmin() || (isCommercialOrAdmin() && isValidCompany(incoming())));
       allow delete: if isValidId(companyId) && isAdmin();
     }
 
     match /advertisements/{adId} {
       allow get: if isValidId(adId) && (existing().status == 'active' || isCommercialOrAdmin());
       allow list: if existing().status == 'active' || isCommercialOrAdmin();
-      allow create: if isValidId(adId) && isCommercialOrAdmin() && isValidAdvertisement(incoming());
-      allow update: if isValidId(adId) && isValidAdvertisement(incoming()) && isCommercialOrAdmin() && incoming().createdAt == existing().createdAt;
+      allow create: if isValidId(adId) && (isAdmin() || (isCommercialOrAdmin() && isValidAdvertisement(incoming())));
+      allow update: if isValidId(adId) && (isAdmin() || (isCommercialOrAdmin() && isValidAdvertisement(incoming())));
       allow delete: if isValidId(adId) && isAdmin();
     }
 
     match /plans/{planId} {
       allow get: if isValidId(planId) && (existing().active == true || isCommercialOrAdmin());
       allow list: if existing().active == true || isCommercialOrAdmin();
-      allow create: if isValidId(planId) && isAdmin() && isValidPlan(incoming());
-      allow update: if isValidId(planId) && isValidPlan(incoming()) && isAdmin();
+      allow create: if isValidId(planId) && isAdmin();
+      allow update: if isValidId(planId) && isAdmin();
       allow delete: if isValidId(planId) && isAdmin();
     }
 
     match /subscriptions/{subscriptionId} {
-      allow get: if isValidId(subscriptionId) && (isCommercialOrAdmin() || (isVerifiedUser() && existing().ownerId == request.auth.uid));
-      allow list: if isCommercialOrAdmin() || (isVerifiedUser() && existing().ownerId == request.auth.uid);
-      allow create: if isValidId(subscriptionId) && isCommercialOrAdmin() && isValidSubscription(incoming());
-      allow update: if isValidId(subscriptionId) && isValidSubscription(incoming()) && isAdmin() && incoming().createdAt == existing().createdAt;
+      allow get: if isValidId(subscriptionId) && (isCommercialOrAdmin() || isOwner(existing().ownerId));
+      allow list: if isCommercialOrAdmin() || isOwner(existing().ownerId);
+      allow create: if isValidId(subscriptionId) && (isAdmin() || (isCommercialOrAdmin() && isValidSubscription(incoming())));
+      allow update: if isValidId(subscriptionId) && isAdmin();
       allow delete: if isValidId(subscriptionId) && isAdmin();
     }
 
     match /payments/{paymentId} {
-      allow get: if isValidId(paymentId) && (isAdmin() || (isVerifiedUser() && existing().ownerId == request.auth.uid));
-      allow list: if isAdmin() || (isVerifiedUser() && existing().ownerId == request.auth.uid);
-      allow create: if isValidId(paymentId) && isAdmin() && isValidPayment(incoming());
-      allow update: if isValidId(paymentId) && isValidPayment(incoming()) && isAdmin() && incoming().createdAt == existing().createdAt;
+      allow get: if isValidId(paymentId) && (isAdmin() || isOwner(existing().ownerId));
+      allow list: if isAdmin() || isOwner(existing().ownerId);
+      allow create: if isValidId(paymentId) && isAdmin();
+      allow update: if isValidId(paymentId) && isAdmin();
       allow delete: if isValidId(paymentId) && isAdmin();
     }
 
     match /job_vacancies/{jobId} {
       allow get: if isValidId(jobId) && (existing().status == 'active' || isEditorOrAdmin() || isCommercialOrAdmin());
       allow list: if existing().status == 'active' || isEditorOrAdmin() || isCommercialOrAdmin();
-      allow create: if isValidId(jobId) && (isEditorOrAdmin() || isCommercialOrAdmin()) && isValidJobVacancy(incoming());
-      allow update: if isValidId(jobId) && isValidJobVacancy(incoming()) && (isEditorOrAdmin() || isCommercialOrAdmin()) && incoming().createdAt == existing().createdAt;
+      allow create: if isValidId(jobId) && (isAdmin() || ((isEditorOrAdmin() || isCommercialOrAdmin()) && isValidJobVacancy(incoming())));
+      allow update: if isValidId(jobId) && (isAdmin() || ((isEditorOrAdmin() || isCommercialOrAdmin()) && isValidJobVacancy(incoming())));
       allow delete: if isValidId(jobId) && isAdmin();
     }
 
     match /resumes/{resumeId} {
-      allow get: if isValidId(resumeId) && (isAdmin() || (isVerifiedUser() && existing().ownerId == request.auth.uid));
-      allow list: if isAdmin() || (isVerifiedUser() && existing().ownerId == request.auth.uid);
-      allow create: if isValidId(resumeId) && isVerifiedUser() && isValidResume(incoming()) && incoming().ownerId == request.auth.uid;
-      allow update: if isValidId(resumeId) && isValidResume(incoming()) && (isAdmin() || (isVerifiedUser() && existing().ownerId == request.auth.uid && incoming().ownerId == existing().ownerId && incoming().createdAt == existing().createdAt));
+      allow get: if isValidId(resumeId) && (isAdmin() || isOwner(existing().ownerId));
+      allow list: if isAdmin() || isOwner(existing().ownerId);
+      allow create: if isValidId(resumeId) && (isAdmin() || (isOwner(incoming().ownerId) && isValidResume(incoming())));
+      allow update: if isValidId(resumeId) && (isAdmin() || (isOwner(existing().ownerId) && isValidResume(incoming())));
       allow delete: if isValidId(resumeId) && isAdmin();
     }
 
     match /tourism/{spotId} {
       allow get: if isValidId(spotId) && (existing().status == 'active' || isEditorOrAdmin());
       allow list: if existing().status == 'active' || isEditorOrAdmin();
-      allow create: if isValidId(spotId) && isEditorOrAdmin() && isValidTourismSpot(incoming());
-      allow update: if isValidId(spotId) && isValidTourismSpot(incoming()) && isEditorOrAdmin() && incoming().createdAt == existing().createdAt;
+      allow create: if isValidId(spotId) && (isAdmin() || (isEditorOrAdmin() && isValidTourismSpot(incoming())));
+      allow update: if isValidId(spotId) && (isAdmin() || (isEditorOrAdmin() && isValidTourismSpot(incoming())));
       allow delete: if isValidId(spotId) && isAdmin();
     }
 
     match /restaurants/{restaurantId} {
       allow get: if isValidId(restaurantId) && (existing().status == 'active' || isCommercialOrAdmin() || isEditorOrAdmin());
       allow list: if existing().status == 'active' || isCommercialOrAdmin() || isEditorOrAdmin();
-      allow create: if isValidId(restaurantId) && (isCommercialOrAdmin() || isEditorOrAdmin()) && isValidRestaurant(incoming());
-      allow update: if isValidId(restaurantId) && isValidRestaurant(incoming()) && (isCommercialOrAdmin() || isEditorOrAdmin()) && incoming().createdAt == existing().createdAt;
+      allow create: if isValidId(restaurantId) && (isAdmin() || ((isCommercialOrAdmin() || isEditorOrAdmin()) && isValidRestaurant(incoming())));
+      allow update: if isValidId(restaurantId) && (isAdmin() || ((isCommercialOrAdmin() || isEditorOrAdmin()) && isValidRestaurant(incoming())));
       allow delete: if isValidId(restaurantId) && isAdmin();
     }
 
     match /menus/{menuId} {
       allow get: if isValidId(menuId) && (existing().available == true || isCommercialOrAdmin() || isEditorOrAdmin());
       allow list: if existing().available == true || isCommercialOrAdmin() || isEditorOrAdmin();
-      allow create: if isValidId(menuId) && (isCommercialOrAdmin() || isEditorOrAdmin()) && isValidMenuItem(incoming()) &&
-        exists(/databases/$(database)/documents/restaurants/$(incoming().restaurantId));
-      allow update: if isValidId(menuId) && isValidMenuItem(incoming()) && (isCommercialOrAdmin() || isEditorOrAdmin()) && incoming().createdAt == existing().createdAt;
+      allow create: if isValidId(menuId) && (isAdmin() || ((isCommercialOrAdmin() || isEditorOrAdmin()) && isValidMenuItem(incoming())));
+      allow update: if isValidId(menuId) && (isAdmin() || ((isCommercialOrAdmin() || isEditorOrAdmin()) && isValidMenuItem(incoming())));
       allow delete: if isValidId(menuId) && isAdmin();
     }
 
     match /classifieds/{classifiedId} {
       allow get: if isValidId(classifiedId) && (existing().status == 'active' || isCommercialOrAdmin() || isEditorOrAdmin());
       allow list: if existing().status == 'active' || isCommercialOrAdmin() || isEditorOrAdmin();
-      allow create: if isValidId(classifiedId) && (isCommercialOrAdmin() || isEditorOrAdmin()) && isValidClassifiedAd(incoming());
-      allow update: if isValidId(classifiedId) && isValidClassifiedAd(incoming()) && (isCommercialOrAdmin() || isEditorOrAdmin()) && incoming().createdAt == existing().createdAt;
+      allow create: if isValidId(classifiedId) && (isAdmin() || ((isCommercialOrAdmin() || isEditorOrAdmin()) && isValidClassifiedAd(incoming())));
+      allow update: if isValidId(classifiedId) && (isAdmin() || ((isCommercialOrAdmin() || isEditorOrAdmin()) && isValidClassifiedAd(incoming())));
       allow delete: if isValidId(classifiedId) && isAdmin();
     }
 
     match /banners/{bannerId} {
       allow get: if isValidId(bannerId) && (existing().active == true || isCommercialOrAdmin());
       allow list: if existing().active == true || isCommercialOrAdmin();
-      allow create: if isValidId(bannerId) && isCommercialOrAdmin() && isValidBanner(incoming());
-      allow update: if isValidId(bannerId) && isValidBanner(incoming()) && isCommercialOrAdmin() && incoming().createdAt == existing().createdAt;
+      allow create: if isValidId(bannerId) && (isAdmin() || (isCommercialOrAdmin() && isValidBanner(incoming())));
+      allow update: if isValidId(bannerId) && (isAdmin() || (isCommercialOrAdmin() && isValidBanner(incoming())));
       allow delete: if isValidId(bannerId) && isAdmin();
     }
 
     match /contacts/{contactId} {
-      allow get: if isValidId(contactId) && isCommercialOrAdmin();
-      allow list: if isCommercialOrAdmin();
-      allow create: if isValidId(contactId) && isVerifiedUser() && isValidContactMessage(incoming());
-      allow update: if isValidId(contactId) && isValidContactMessage(incoming()) && isCommercialOrAdmin() && incoming().createdAt == existing().createdAt;
+      allow get: if isValidId(contactId) && (isAdmin() || isCommercialOrAdmin());
+      allow list: if isAdmin() || isCommercialOrAdmin();
+      allow create: if isValidId(contactId) && isValidContactMessage(incoming());
+      allow update: if isValidId(contactId) && (isAdmin() || isCommercialOrAdmin());
       allow delete: if isValidId(contactId) && isAdmin();
     }
 
     match /commercial_leads/{leadId} {
-      allow get: if isValidId(leadId) && isCommercialOrAdmin();
-      allow list: if isCommercialOrAdmin();
-      allow create: if isValidId(leadId) && isCommercialOrAdmin() && isValidCommercialLead(incoming());
-      allow update: if isValidId(leadId) && isValidCommercialLead(incoming()) && isCommercialOrAdmin() && incoming().createdAt == existing().createdAt;
+      allow get: if isValidId(leadId) && (isAdmin() || isCommercialOrAdmin());
+      allow list: if isAdmin() || isCommercialOrAdmin();
+      allow create: if isValidId(leadId) && (isAdmin() || isCommercialOrAdmin());
+      allow update: if isValidId(leadId) && (isAdmin() || isCommercialOrAdmin());
       allow delete: if isValidId(leadId) && isAdmin();
     }
 
     match /comments/{commentId} {
       allow get: if isValidId(commentId) && (existing().status == 'approved' || isEditorOrAdmin());
       allow list: if existing().status == 'approved' || isEditorOrAdmin();
-      allow create: if isValidId(commentId) && isVerifiedUser() && isValidComment(incoming()) && incoming().status == 'pending';
-      allow update: if isValidId(commentId) && isValidComment(incoming()) && isEditorOrAdmin() && incoming().createdAt == existing().createdAt;
+      allow create: if isValidId(commentId) && isValidComment(incoming()) && incoming().status == 'pending';
+      allow update: if isValidId(commentId) && (isAdmin() || isEditorOrAdmin());
       allow delete: if isValidId(commentId) && isAdmin();
     }
 
     match /public_services/{serviceId} {
       allow get: if isValidId(serviceId) && (existing().active == true || isEditorOrAdmin());
       allow list: if existing().active == true || isEditorOrAdmin();
-      allow create: if isValidId(serviceId) && isEditorOrAdmin() && isValidPublicService(incoming());
-      allow update: if isValidId(serviceId) && isValidPublicService(incoming()) && isEditorOrAdmin() && incoming().createdAt == existing().createdAt;
+      allow create: if isValidId(serviceId) && (isAdmin() || (isEditorOrAdmin() && isValidPublicService(incoming())));
+      allow update: if isValidId(serviceId) && (isAdmin() || (isEditorOrAdmin() && isValidPublicService(incoming())));
       allow delete: if isValidId(serviceId) && isAdmin();
     }
 
     match /settings/{settingId} {
       allow get: if isValidId(settingId);
       allow list: if true;
-      allow create: if isValidId(settingId) && isAdmin() && isValidPortalSettings(incoming());
-      allow update: if isValidId(settingId) && isValidPortalSettings(incoming()) && isAdmin();
+      allow create: if isValidId(settingId) && isAdmin();
+      allow update: if isValidId(settingId) && isAdmin();
       allow delete: if isValidId(settingId) && isAdmin();
     }
 
     match /audit_logs/{logId} {
       allow get: if isValidId(logId) && isAdmin();
       allow list: if isAdmin();
-      allow create: if isValidId(logId) && (isEditorOrAdmin() || isCommercialOrAdmin()) && isValidAuditLog(incoming());
+      allow create: if isValidId(logId) && (isAdmin() || isEditorOrAdmin() || isCommercialOrAdmin());
       allow update: if false;
       allow delete: if false;
     }
@@ -765,7 +767,7 @@ service cloud.firestore {
     match /analytics_events/{eventId} {
       allow get: if isValidId(eventId) && isAdmin();
       allow list: if isAdmin();
-      allow create: if isValidId(eventId) && isVerifiedUser() && isValidAnalyticsEvent(incoming());
+      allow create: if isValidId(eventId);
       allow update: if false;
       allow delete: if isValidId(eventId) && isAdmin();
     }

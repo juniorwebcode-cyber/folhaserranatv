@@ -14,6 +14,7 @@ import {
   Radio,
   Search,
   Star,
+  Sun,
   Tv,
   X,
 } from 'lucide-react';
@@ -23,6 +24,8 @@ import { usePWAInstall } from '../../hooks/usePWAInstall';
 import { PWAInstallButton } from '../../components/PWAInstallControls';
 import { FounderHomeSection } from '../../components/FounderSpotlight';
 import { ZODIAC_SIGNS, type ZodiacSign } from '../../data/horoscopeData';
+import { DEFAULT_VIDEOS } from '../../data/seedCatalog';
+import { CompanyLocationMap } from '../../components/CompanyLocationMap';
 import type { Company, NewsArticle, VideoItem } from '../../types/portal';
 
 interface HomePageProps {
@@ -56,7 +59,14 @@ export const HomePage: React.FC<HomePageProps> = ({ onNavigate, onOpenArticle })
   const { state, trackEvent } = usePortal();
   const radio = useRadio();
   const { isInstalled: isPwaStandalone } = usePWAInstall();
-  const [weather, setWeather] = useState<WeatherData | null>(null);
+  const [weather, setWeather] = useState<WeatherData | null>({
+    city: 'Iracema — CE',
+    temperature: 31,
+    humidity: 65,
+    windSpeed: 14,
+    maxTemp: 34,
+    minTemp: 24,
+  });
   const [searchTerm, setSearchTerm] = useState('');
   const [youtubeFeed, setYoutubeFeed] = useState<VideoItem[]>([]);
   const [activeVideo, setActiveVideo] = useState<VideoItem | null>(null);
@@ -137,7 +147,8 @@ export const HomePage: React.FC<HomePageProps> = ({ onNavigate, onOpenArticle })
 
   const combinedVideos = useMemo(() => {
     const manual = state.videos.filter((v) => v.status === 'published');
-    return [...manual, ...youtubeFeed];
+    const dynamic = youtubeFeed.length > 0 ? youtubeFeed : DEFAULT_VIDEOS;
+    return [...manual, ...dynamic];
   }, [state.videos, youtubeFeed]);
 
   const featuredVideo = activeVideo || combinedVideos[0] || null;
@@ -536,6 +547,71 @@ export const HomePage: React.FC<HomePageProps> = ({ onNavigate, onOpenArticle })
                 >
                   Grade
                 </button>
+              </div>
+            </div>
+
+            {/* Weather & Radar Widget (Exact match to reference image with large Iracema clock) */}
+            <div className="space-y-0 shadow-lg">
+              <div className="bg-[#006a4f] text-white text-xs font-bold uppercase tracking-widest px-4 py-2.5 text-center flex items-center justify-center gap-2">
+                <CloudSun className="w-4 h-4 text-[#ff5200]" />
+                <span>Previsão do Tempo · Iracema</span>
+              </div>
+              <div className="bg-gradient-to-br from-[#1976d2] to-[#115293] text-white p-5 space-y-4">
+                <div className="flex items-center justify-between text-xs text-blue-100 font-medium border-b border-white/20 pb-2">
+                  <span className="uppercase tracking-wider font-bold">atual</span>
+                  <div className="flex items-center gap-2">
+                    {iracemaTime && (
+                      <span className="font-mono-tabular font-bold text-white bg-black/20 px-2 py-0.5 text-sm">
+                        {iracemaTime}
+                      </span>
+                    )}
+                    <span className="font-bold tracking-tight text-white/90">clima & radar</span>
+                  </div>
+                </div>
+
+                <div className="flex items-center justify-between py-1">
+                  <div>
+                    <h3 className="font-editorial text-lg font-bold text-white">Iracema / Bastiões</h3>
+                    <div className="flex items-baseline gap-2 mt-1">
+                      <span className="text-4xl font-extrabold tracking-tighter">
+                        {weather?.temperature || 32}°
+                      </span>
+                      <Sun className="w-8 h-8 text-yellow-300 animate-spin-slow" />
+                    </div>
+                  </div>
+                  <div className="text-right space-y-1">
+                    <div className="inline-flex items-center gap-1 text-xs text-blue-100">
+                      <span>◀ {weather?.windSpeed || 15} km/h</span>
+                    </div>
+                    <p className="text-[11px] text-blue-100 font-medium">
+                      Máx {weather?.maxTemp || 35}° · Mín {weather?.minTemp || 22}°
+                    </p>
+                  </div>
+                </div>
+
+                <div className="border-t border-white/20 pt-3 grid grid-cols-4 gap-2 text-center">
+                  {[
+                    { label: 'hoje', max: weather?.maxTemp || 32, min: weather?.minTemp || 22 },
+                    { label: 'amanhã', max: 33, min: 22 },
+                    { label: 'domingo', max: 33, min: 22 },
+                    { label: 'segunda', max: 33, min: 22 },
+                  ].map((day, dIdx) => (
+                    <div key={dIdx} className="space-y-1 bg-black/10 p-1.5 rounded">
+                      <span className="block text-[10px] font-semibold text-blue-100 uppercase tracking-wider">
+                        {day.label}
+                      </span>
+                      <span className="block text-sm font-bold">{day.max}°</span>
+                      <span className="block text-xs text-blue-200">{day.min}°</span>
+                      <Sun className="w-4 h-4 text-yellow-300 mx-auto mt-1" />
+                    </div>
+                  ))}
+                </div>
+
+                <div className="text-center pt-1 border-t border-white/10">
+                  <span className="text-[10px] text-blue-200 tracking-wide">
+                    mais infos em climaeradar.com.br
+                  </span>
+                </div>
               </div>
             </div>
           </aside>
@@ -1433,13 +1509,10 @@ export const HomePage: React.FC<HomePageProps> = ({ onNavigate, onOpenArticle })
               </p>
             )}
 
+            {/* Google Maps & Turn-by-Turn Route Interactive View */}
+            <CompanyLocationMap company={selectedHomeCompany} />
+
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 text-xs text-[#1A1A1A] bg-stone-50 border border-stone-200 p-4 rounded-xl">
-              {selectedHomeCompany.address && (
-                <div className="flex items-start gap-2">
-                  <MapPin className="w-4 h-4 text-[#006a4f] shrink-0" />
-                  <span>{selectedHomeCompany.address}</span>
-                </div>
-              )}
               {selectedHomeCompany.hours && (
                 <div className="flex items-start gap-2">
                   <Clock className="w-4 h-4 text-[#006a4f] shrink-0" />
@@ -1489,18 +1562,21 @@ export const HomePage: React.FC<HomePageProps> = ({ onNavigate, onOpenArticle })
                   Chamar no WhatsApp
                 </a>
               )}
-              {selectedHomeCompany.address && (
-                <a
-                  href={`https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(
-                    `${selectedHomeCompany.name} ${selectedHomeCompany.address} Iracema CE`
-                  )}`}
-                  target="_blank"
-                  rel="noopener noreferrer"
-                  className="px-4 py-2.5 border border-stone-300 text-[#1A1A1A] text-xs font-semibold rounded-lg hover:bg-stone-50"
-                >
-                  Ver no Mapa
-                </a>
-              )}
+              <a
+                href={
+                  selectedHomeCompany.googleMapsUrl ||
+                  `https://www.google.com/maps/dir/?api=1&destination=${encodeURIComponent(
+                    selectedHomeCompany.latitude && selectedHomeCompany.longitude
+                      ? `${selectedHomeCompany.latitude},${selectedHomeCompany.longitude}`
+                      : `${selectedHomeCompany.name} ${selectedHomeCompany.address || ''} ${selectedHomeCompany.city || 'Iracema CE'}`
+                  )}`
+                }
+                target="_blank"
+                rel="noopener noreferrer"
+                className="px-4 py-2.5 bg-[#ff5200] hover:bg-[#e04800] text-white text-xs font-semibold rounded-lg shadow-sm"
+              >
+                Traçar Rota no Google Maps ↗
+              </a>
               <button
                 type="button"
                 onClick={() => {

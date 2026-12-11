@@ -11,6 +11,7 @@ import {
 } from 'lucide-react';
 import { usePortal } from '../../context/PortalContext';
 import { BUSINESS_CATEGORIES } from '../../data/seedCatalog';
+import { CompanyLocationMap } from '../../components/CompanyLocationMap';
 import type { Company } from '../../types/portal';
 
 export const CommercialGuidePage: React.FC<{ onNavigate: (path: string) => void }> = ({
@@ -238,13 +239,10 @@ export const CommercialGuidePage: React.FC<{ onNavigate: (path: string) => void 
               {selectedCompany.description}
             </p>
 
+            {/* Google Maps & Turn-by-Turn Route Interactive View */}
+            <CompanyLocationMap company={selectedCompany} />
+
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 text-xs text-stone-700 bg-stone-50 p-4 rounded-xl">
-              {selectedCompany.address && (
-                <div className="flex items-start gap-2">
-                  <MapPin className="w-4 h-4 text-[#205d39] shrink-0" />
-                  <span>{selectedCompany.address}</span>
-                </div>
-              )}
               {selectedCompany.hours && (
                 <div className="flex items-start gap-2">
                   <Clock className="w-4 h-4 text-[#205d39] shrink-0" />
@@ -283,23 +281,26 @@ export const CommercialGuidePage: React.FC<{ onNavigate: (path: string) => void 
                   href={`https://wa.me/${selectedCompany.whatsapp.replace(/\D/g, '')}`}
                   target="_blank"
                   rel="noopener noreferrer"
-                  className="px-4 py-2 bg-[#205d39] text-white text-xs font-semibold rounded-lg hover:bg-[#006a4f]"
+                  className="px-4 py-2.5 bg-[#006a4f] hover:bg-[#205d39] text-white text-xs font-semibold rounded-lg"
                 >
                   Chamar no WhatsApp
                 </a>
               )}
-              {selectedCompany.address && (
-                <a
-                  href={`https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(
-                    `${selectedCompany.name} ${selectedCompany.address} Iracema CE`
-                  )}`}
-                  target="_blank"
-                  rel="noopener noreferrer"
-                  className="px-4 py-2 border border-stone-200 text-stone-700 text-xs font-semibold rounded-lg hover:bg-stone-50"
-                >
-                  Ver no Mapa
-                </a>
-              )}
+              <a
+                href={
+                  selectedCompany.googleMapsUrl ||
+                  `https://www.google.com/maps/dir/?api=1&destination=${encodeURIComponent(
+                    selectedCompany.latitude && selectedCompany.longitude
+                      ? `${selectedCompany.latitude},${selectedCompany.longitude}`
+                      : `${selectedCompany.name} ${selectedCompany.address || ''} ${selectedCompany.city || 'Iracema CE'}`
+                  )}`
+                }
+                target="_blank"
+                rel="noopener noreferrer"
+                className="px-4 py-2.5 bg-[#ff5200] hover:bg-[#e04800] text-white text-xs font-semibold rounded-lg shadow-sm"
+              >
+                Traçar Rota no Google Maps ↗
+              </a>
             </div>
           </div>
         </div>

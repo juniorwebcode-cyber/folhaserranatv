@@ -177,6 +177,12 @@ export interface Company {
   description?: string;
   address?: string;
   city?: string;
+  neighborhood?: string;
+  zipCode?: string;
+  reference?: string;
+  latitude?: number;
+  longitude?: number;
+  googleMapsUrl?: string;
   phone?: string;
   whatsapp?: string;
   instagram?: string;
