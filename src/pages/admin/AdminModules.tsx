@@ -1,0 +1,2258 @@
+import React, { useState } from 'react';
+import {
+  Check,
+  Download,
+  Loader2,
+  Plus,
+  Save,
+  Shield,
+  Sparkles,
+  Trash2,
+} from 'lucide-react';
+import { DeviceUploadField } from '../../components/DeviceUploadField';
+import { usePortal } from '../../context/PortalContext';
+import { BUSINESS_CATEGORIES } from '../../data/seedCatalog';
+import type {
+  Banner,
+  Category,
+  ClassifiedAd,
+  CommercialLead,
+  Company,
+  JobVacancy,
+  MenuItem,
+  Plan,
+  PublicService,
+  RadioProgram,
+  Restaurant,
+  SocialLink,
+  TourismSpot,
+  UserProfile,
+  UserRole,
+  VideoItem,
+} from '../../types/portal';
+
+function slugify(text: string): string {
+  return text
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, '-')
+    .replace(/^-|-$/g, '');
+}
+
+export const AdminModules: React.FC<{ sectionId: string }> = ({ sectionId }) => {
+  const {
+    state,
+    adminSession,
+    saveItem,
+    deleteItem,
+    saveSettings,
+    saveRadioSettings,
+    logAudit,
+  } = usePortal();
+
+  const [notice, setNotice] = useState<string | null>(null);
+
+  // Local forms per module
+  const [catName, setCatName] = useState('');
+  const [catType, setCatType] = useState<Category['type']>('news');
+
+  const [radioForm, setRadioForm] = useState(state.radioSettings);
+  const [progForm, setProgForm] = useState<Partial<RadioProgram>>({
+    title: '',
+    host: '',
+    days: 'Segunda a Sexta',
+    startTime: '08:00',
+    endTime: '10:00',
+  });
+
+  const [videoForm, setVideoForm] = useState<Partial<VideoItem>>({
+    title: '',
+    youtubeUrl: '',
+    category: 'reportagens',
+    description: '',
+  });
+
+  const [companyForm, setCompanyForm] = useState<Partial<Company>>({
+    name: '',
+    category: BUSINESS_CATEGORIES[0],
+    address: 'Iracema — CE',
+    whatsapp: '',
+    hours: '08:00 às 18:00',
+    description: '',
+    services: '',
+    promotions: '',
+    logoUrl: '',
+    coverUrl: '',
+  });
+
+  const [tourForm, setTourForm] = useState<Partial<TourismSpot>>({
+    name: '',
+    category: 'Serra',
+    location: 'Iracema — CE',
+    description: '',
+    imageUrl: '',
+  });
+
+  const [restForm, setRestForm] = useState<Partial<Restaurant>>({
+    name: '',
+    type: 'Restaurante',
+    cuisine: '',
+    address: '',
+    whatsapp: '',
+    hours: '',
+    imageUrl: '',
+    description: '',
+  });
+
+  const [menuForm, setMenuForm] = useState<Partial<MenuItem>>({
+    restaurantId: state.restaurants[0]?.id || '',
+    name: '',
+    price: 0,
+    description: '',
+    isCombo: false,
+    imageUrl: '',
+  });
+
+  const [jobForm, setJobForm] = useState<Partial<JobVacancy>>({
+    title: '',
+    company: '',
+    city: 'Iracema — CE',
+    type: 'CLT',
+    salary: '',
+    description: '',
+    requirements: '',
+    contact: '',
+    deadline: '',
+  });
+
+  const [classForm, setClassForm] = useState<Partial<ClassifiedAd>>({
+    title: '',
+    category: 'Produtos',
+    price: '',
+    city: 'Iracema — CE',
+    description: '',
+    contact: '',
+    imageUrl: '',
+  });
+
+  const [bannerForm, setBannerForm] = useState<Partial<Banner>>({
+    title: '',
+    slot: 'topo',
+    advertiser: '',
+    targetUrl: '',
+    imageUrl: '',
+  });
+
+  const [serviceForm, setServiceForm] = useState<Partial<PublicService>>({
+    name: '',
+    category: 'Órgão Público',
+    phone: '',
+    address: '',
+    hours: '',
+    notes: '',
+  });
+
+  const [leadForm, setLeadForm] = useState<Partial<CommercialLead>>({
+    companyName: '',
+    contactName: '',
+    phone: '',
+    email: '',
+    interestedPlan: 'Destaque',
+    stage: 'prospeccao',
+    estimatedValue: 199,
+    notes: '',
+  });
+
+  const [userForm, setUserForm] = useState({
+    name: '',
+    email: '',
+    role: 'JORNALISTA' as UserRole,
+  });
+
+  const [settingsForm, setSettingsForm] = useState(state.settings);
+
+  // Commercial Plans Editor state
+  const [editingPlanId, setEditingPlanId] = useState<string | null>(null);
+  const [planForm, setPlanForm] = useState<{
+    name: string;
+    price: string;
+    billingCycle: Plan['billingCycle'];
+    order: string;
+    description: string;
+    featuresText: string;
+    highlighted: boolean;
+    active: boolean;
+  }>({
+    name: '',
+    price: '99',
+    billingCycle: 'monthly',
+    order: String(state.plans.length + 1),
+    description: '',
+    featuresText: '',
+    highlighted: false,
+    active: true,
+  });
+
+  // AI Central state
+  const [aiTask, setAiTask] = useState<
+    'draft_article' | 'correct' | 'rewrite' | 'seo' | 'video_desc' | 'commercial_copy' | 'crm_message'
+  >('commercial_copy');
+  const [aiInput, setAiInput] = useState('');
+  const [aiOutput, setAiOutput] = useState('');
+  const [aiBusy, setAiBusy] = useState(false);
+
+  // Security password change state
+  const [pwForm, setPwForm] = useState({ currentPassword: '', newPassword: '' });
+
+  const flash = (msg: string) => {
+    setNotice(msg);
+    setTimeout(() => setNotice(null), 4000);
+  };
+
+  // =========================================================================
+  // 4. CATEGORIAS
+  // =========================================================================
+  if (sectionId === 'categorias') {
+    return (
+      <div className="space-y-6">
+        <div className="bg-white border border-stone-200 rounded-xl p-5 space-y-4">
+          <h1 className="font-editorial text-2xl font-bold">Categorias do Portal</h1>
+          <div className="flex flex-wrap gap-3">
+            <input
+              type="text"
+              placeholder="Nome da categoria"
+              value={catName}
+              onChange={(e) => setCatName(e.target.value)}
+              className="px-3 py-2 text-sm border border-stone-200 rounded-lg flex-1 min-w-[200px]"
+            />
+            <select
+              value={catType}
+              onChange={(e) => setCatType(e.target.value as Category['type'])}
+              className="px-3 py-2 text-sm border border-stone-200 rounded-lg"
+            >
+              <option value="news">Notícias</option>
+              <option value="business">Guia Comercial</option>
+              <option value="classified">Classificados</option>
+              <option value="tourism">Turismo</option>
+            </select>
+            <button
+              type="button"
+              onClick={async () => {
+                if (!catName.trim()) return;
+                await saveItem<Category>(
+                  'categories',
+                  'categories',
+                  {
+                    name: catName.trim(),
+                    slug: slugify(catName) || `cat-${Date.now()}`,
+                    type: catType,
+                    active: true,
+                    order: state.categories.length + 1,
+                    createdAt: new Date().toISOString(),
+                  },
+                  `Categoria criada: ${catName}`
+                );
+                setCatName('');
+                flash('Categoria salva!');
+              }}
+              className="px-4 py-2 bg-[#0C3B24] text-white text-xs font-semibold rounded-lg"
+            >
+              Adicionar Categoria
+            </button>
+          </div>
+          {notice && <p className="text-xs text-[#146C3E] font-semibold">{notice}</p>}
+        </div>
+
+        <div className="bg-white border border-stone-200 rounded-xl divide-y divide-stone-100">
+          {state.categories.map((cat) => (
+            <div key={cat.id} className="p-4 flex items-center justify-between text-xs">
+              <div>
+                <span className="font-bold text-stone-900">{cat.name}</span>
+                <span className="text-stone-500 ml-2">
+                  ({cat.type}) · /{cat.slug}
+                </span>
+              </div>
+              <button
+                type="button"
+                onClick={() => cat.id && void deleteItem('categories', 'categories', cat.id)}
+                className="p-1.5 text-red-600 hover:bg-red-50 rounded"
+              >
+                <Trash2 className="w-4 h-4" />
+              </button>
+            </div>
+          ))}
+        </div>
+      </div>
+    );
+  }
+
+  // =========================================================================
+  // 6. WEB RÁDIO
+  // =========================================================================
+  if (sectionId === 'radio') {
+    return (
+      <div className="space-y-6">
+        <div className="bg-white border border-stone-200 rounded-xl p-6 space-y-4">
+          <h1 className="font-editorial text-2xl font-bold">Configuração da Rádio Web</h1>
+          <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+            <div>
+              <label className="text-xs font-semibold text-stone-600">Nome da Emissora</label>
+              <input
+                type="text"
+                value={radioForm.stationName}
+                onChange={(e) => setRadioForm({ ...radioForm, stationName: e.target.value })}
+                className="w-full mt-1 px-3 py-2 text-sm border border-stone-200 rounded-lg"
+              />
+            </div>
+            <div>
+              <label className="text-xs font-semibold text-stone-600">Endereço do Streaming</label>
+              <input
+                type="url"
+                value={radioForm.streamUrl}
+                onChange={(e) => setRadioForm({ ...radioForm, streamUrl: e.target.value })}
+                className="w-full mt-1 px-3 py-2 text-sm border border-stone-200 rounded-lg font-mono"
+              />
+            </div>
+            <div>
+              <label className="text-xs font-semibold text-stone-600">Programa Atual</label>
+              <input
+                type="text"
+                value={radioForm.currentProgram || ''}
+                onChange={(e) => setRadioForm({ ...radioForm, currentProgram: e.target.value })}
+                className="w-full mt-1 px-3 py-2 text-sm border border-stone-200 rounded-lg"
+              />
+            </div>
+            <div>
+              <label className="text-xs font-semibold text-stone-600">Apresentador</label>
+              <input
+                type="text"
+                value={radioForm.currentHost || ''}
+                onChange={(e) => setRadioForm({ ...radioForm, currentHost: e.target.value })}
+                className="w-full mt-1 px-3 py-2 text-sm border border-stone-200 rounded-lg"
+              />
+            </div>
+          </div>
+          {notice && <p className="text-xs text-[#146C3E] font-semibold">{notice}</p>}
+          <button
+            type="button"
+            onClick={async () => {
+              await saveRadioSettings(radioForm);
+              flash('Configurações da Rádio Web atualizadas no player!');
+            }}
+            className="inline-flex items-center gap-2 px-5 py-2.5 bg-[#0C3B24] text-white text-xs font-semibold rounded-lg"
+          >
+            <Save className="w-4 h-4" />
+            Salvar Streaming & Emissora
+          </button>
+        </div>
+
+        <div className="bg-white border border-stone-200 rounded-xl p-6 space-y-4">
+          <h2 className="font-editorial text-lg font-bold">Adicionar Programa à Grade</h2>
+          <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+            <input
+              type="text"
+              placeholder="Nome do Programa"
+              value={progForm.title || ''}
+              onChange={(e) => setProgForm({ ...progForm, title: e.target.value })}
+              className="px-3 py-2 text-sm border border-stone-200 rounded-lg"
+            />
+            <input
+              type="text"
+              placeholder="Apresentador"
+              value={progForm.host || ''}
+              onChange={(e) => setProgForm({ ...progForm, host: e.target.value })}
+              className="px-3 py-2 text-sm border border-stone-200 rounded-lg"
+            />
+            <input
+              type="text"
+              placeholder="Dias (ex: Seg a Sex)"
+              value={progForm.days || ''}
+              onChange={(e) => setProgForm({ ...progForm, days: e.target.value })}
+              className="px-3 py-2 text-sm border border-stone-200 rounded-lg"
+            />
+            <input
+              type="text"
+              placeholder="Início (08:00)"
+              value={progForm.startTime || ''}
+              onChange={(e) => setProgForm({ ...progForm, startTime: e.target.value })}
+              className="px-3 py-2 text-sm border border-stone-200 rounded-lg"
+            />
+            <input
+              type="text"
+              placeholder="Fim (10:00)"
+              value={progForm.endTime || ''}
+              onChange={(e) => setProgForm({ ...progForm, endTime: e.target.value })}
+              className="px-3 py-2 text-sm border border-stone-200 rounded-lg"
+            />
+            <button
+              type="button"
+              onClick={async () => {
+                if (!progForm.title || !progForm.host) return;
+                await saveItem<RadioProgram>(
+                  'radio_programs',
+                  'radioPrograms',
+                  {
+                    title: progForm.title,
+                    host: progForm.host,
+                    days: progForm.days || 'Segunda a Sexta',
+                    startTime: progForm.startTime || '08:00',
+                    endTime: progForm.endTime || '10:00',
+                    active: true,
+                    createdAt: new Date().toISOString(),
+                  },
+                  `Programa adicionado: ${progForm.title}`
+                );
+                setProgForm({ title: '', host: '', days: 'Segunda a Sexta', startTime: '08:00', endTime: '10:00' });
+                flash('Programa adicionado!');
+              }}
+              className="px-4 py-2 bg-[#146C3E] text-white text-xs font-semibold rounded-lg"
+            >
+              Salvar Programa
+            </button>
+          </div>
+          <div className="divide-y divide-stone-100 pt-2">
+            {state.radioPrograms.map((p) => (
+              <div key={p.id} className="py-2.5 flex justify-between items-center text-xs">
+                <span>
+                  <strong>{p.title}</strong> · {p.host} ({p.days} {p.startTime}-{p.endTime})
+                </span>
+                <button
+                  type="button"
+                  onClick={() => p.id && void deleteItem('radio_programs', 'radioPrograms', p.id)}
+                  className="text-red-600"
+                >
+                  Remover
+                </button>
+              </div>
+            ))}
+          </div>
+        </div>
+      </div>
+    );
+  }
+
+  // =========================================================================
+  // 7. WEB TV
+  // =========================================================================
+  if (sectionId === 'tv') {
+    return (
+      <div className="space-y-6">
+        <div className="bg-white border border-stone-200 rounded-xl p-6 space-y-4">
+          <h1 className="font-editorial text-2xl font-bold">Web TV — Cadastrar Vídeo</h1>
+          <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+            <input
+              type="text"
+              placeholder="Título do vídeo / reportagem *"
+              value={videoForm.title || ''}
+              onChange={(e) => setVideoForm({ ...videoForm, title: e.target.value })}
+              className="px-3 py-2 text-sm border border-stone-200 rounded-lg"
+            />
+            <select
+              value={videoForm.category}
+              onChange={(e) => setVideoForm({ ...videoForm, category: e.target.value as any })}
+              className="px-3 py-2 text-sm border border-stone-200 rounded-lg"
+            >
+              <option value="recentes">Vídeos Recentes</option>
+              <option value="reportagens">Reportagens</option>
+              <option value="entrevistas">Entrevistas</option>
+              <option value="programas">Programas</option>
+              <option value="ao_vivo">Ao Vivo</option>
+              <option value="playlists">Playlists</option>
+            </select>
+            <input
+              type="url"
+              placeholder="Link do YouTube (@FolhaSerranaTV)"
+              value={videoForm.youtubeUrl || ''}
+              onChange={(e) => setVideoForm({ ...videoForm, youtubeUrl: e.target.value })}
+              className="md:col-span-2 px-3 py-2 text-sm border border-stone-200 rounded-lg"
+            />
+            <textarea
+              rows={3}
+              placeholder="Descrição do vídeo..."
+              value={videoForm.description || ''}
+              onChange={(e) => setVideoForm({ ...videoForm, description: e.target.value })}
+              className="md:col-span-2 px-3 py-2 text-sm border border-stone-200 rounded-lg"
+            />
+          </div>
+          <DeviceUploadField
+            label="Ou enviar vídeo MP4/WebM direto do dispositivo"
+            category="videos"
+            accept="video/mp4,video/webm"
+            currentUrl={videoForm.videoUrl}
+            onUploaded={(url) => setVideoForm({ ...videoForm, videoUrl: url })}
+          />
+          {notice && <p className="text-xs text-[#146C3E] font-semibold">{notice}</p>}
+          <button
+            type="button"
+            onClick={async () => {
+              if (!videoForm.title) return;
+              await saveItem<VideoItem>(
+                'videos',
+                'videos',
+                {
+                  title: videoForm.title,
+                  description: videoForm.description || '',
+                  youtubeUrl: videoForm.youtubeUrl || '',
+                  videoUrl: videoForm.videoUrl || '',
+                  category: videoForm.category || 'recentes',
+                  featured: false,
+                  isLive: videoForm.category === 'ao_vivo',
+                  views: 0,
+                  status: 'published',
+                  createdAt: new Date().toISOString(),
+                },
+                `Vídeo publicado: ${videoForm.title}`
+              );
+              setVideoForm({ title: '', youtubeUrl: '', category: 'reportagens', description: '' });
+              flash('Vídeo publicado na Web TV!');
+            }}
+            className="px-5 py-2.5 bg-[#0C3B24] text-white text-xs font-semibold rounded-lg"
+          >
+            Publicar na Web TV
+          </button>
+        </div>
+
+        <div className="bg-white border border-stone-200 rounded-xl divide-y divide-stone-100">
+          {state.videos.map((v) => (
+            <div key={v.id} className="p-4 flex justify-between items-center text-xs">
+              <div>
+                <p className="font-bold text-stone-900">{v.title}</p>
+                <p className="text-stone-500">{v.category} · {v.youtubeUrl || v.videoUrl}</p>
+              </div>
+              <button
+                type="button"
+                onClick={() => v.id && void deleteItem('videos', 'videos', v.id)}
+                className="text-red-600"
+              >
+                Excluir
+              </button>
+            </div>
+          ))}
+        </div>
+      </div>
+    );
+  }
+
+  // =========================================================================
+  // 8. REDES SOCIAIS
+  // =========================================================================
+  if (sectionId === 'redes') {
+    return (
+      <div className="bg-white border border-stone-200 rounded-xl p-6 space-y-5">
+        <h1 className="font-editorial text-2xl font-bold">Canais Oficiais & Redes Sociais</h1>
+        <div className="space-y-4">
+          {state.socialLinks.map((s) => (
+            <div key={s.id} className="grid grid-cols-1 md:grid-cols-3 gap-3 p-4 border border-stone-200 rounded-xl">
+              <input
+                type="text"
+                defaultValue={s.label}
+                onBlur={(e) =>
+                  void saveItem<SocialLink>('social_links', 'socialLinks', {
+                    ...s,
+                    label: e.target.value,
+                    updatedAt: new Date().toISOString(),
+                  })
+                }
+                className="px-3 py-2 text-xs font-semibold border border-stone-200 rounded-lg"
+              />
+              <input
+                type="url"
+                defaultValue={s.url}
+                onBlur={(e) =>
+                  void saveItem<SocialLink>('social_links', 'socialLinks', {
+                    ...s,
+                    url: e.target.value,
+                    updatedAt: new Date().toISOString(),
+                  })
+                }
+                className="md:col-span-2 px-3 py-2 text-xs border border-stone-200 rounded-lg font-mono"
+              />
+            </div>
+          ))}
+        </div>
+      </div>
+    );
+  }
+
+  // =========================================================================
+  // 9 & 10. EMPRESAS & GUIA COMERCIAL
+  // =========================================================================
+  if (sectionId === 'empresas' || sectionId === 'guia') {
+    return (
+      <div className="space-y-6">
+        <div className="bg-white border border-stone-200 rounded-xl p-6 space-y-4">
+          <h1 className="font-editorial text-2xl font-bold">Empresas & Guia Comercial</h1>
+          <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+            <input
+              type="text"
+              placeholder="Nome da Empresa *"
+              value={companyForm.name || ''}
+              onChange={(e) => setCompanyForm({ ...companyForm, name: e.target.value })}
+              className="px-3 py-2 text-sm border border-stone-200 rounded-lg"
+            />
+            <select
+              value={companyForm.category}
+              onChange={(e) => setCompanyForm({ ...companyForm, category: e.target.value })}
+              className="px-3 py-2 text-sm border border-stone-200 rounded-lg"
+            >
+              {BUSINESS_CATEGORIES.map((c) => (
+                <option key={c} value={c}>
+                  {c}
+                </option>
+              ))}
+            </select>
+            <input
+              type="text"
+              placeholder="Endereço"
+              value={companyForm.address || ''}
+              onChange={(e) => setCompanyForm({ ...companyForm, address: e.target.value })}
+              className="px-3 py-2 text-sm border border-stone-200 rounded-lg"
+            />
+            <input
+              type="text"
+              placeholder="WhatsApp (ex: 5588988222140)"
+              value={companyForm.whatsapp || ''}
+              onChange={(e) => setCompanyForm({ ...companyForm, whatsapp: e.target.value })}
+              className="px-3 py-2 text-sm border border-stone-200 rounded-lg"
+            />
+            <textarea
+              rows={3}
+              placeholder="Descrição, serviços e diferenciais..."
+              value={companyForm.description || ''}
+              onChange={(e) => setCompanyForm({ ...companyForm, description: e.target.value })}
+              className="md:col-span-2 px-3 py-2 text-sm border border-stone-200 rounded-lg"
+            />
+          </div>
+          <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+            <DeviceUploadField
+              label="Logotipo da Empresa"
+              category="logotipos"
+              defaultTargetSize="miniatura"
+              currentUrl={companyForm.logoUrl}
+              onUploaded={(url) => setCompanyForm({ ...companyForm, logoUrl: url })}
+            />
+            <DeviceUploadField
+              label="Foto de Capa / Fachada"
+              category="empresas"
+              defaultTargetSize="card"
+              currentUrl={companyForm.coverUrl}
+              onUploaded={(url) => setCompanyForm({ ...companyForm, coverUrl: url })}
+            />
+          </div>
+          {notice && <p className="text-xs text-[#146C3E] font-semibold">{notice}</p>}
+          <button
+            type="button"
+            onClick={async () => {
+              if (!companyForm.name) return;
+              await saveItem<Company>(
+                'companies',
+                'companies',
+                {
+                  name: companyForm.name,
+                  slug: slugify(companyForm.name) || `empresa-${Date.now()}`,
+                  category: companyForm.category || 'Serviços',
+                  address: companyForm.address,
+                  whatsapp: companyForm.whatsapp,
+                  hours: companyForm.hours,
+                  description: companyForm.description,
+                  logoUrl: companyForm.logoUrl,
+                  coverUrl: companyForm.coverUrl,
+                  status: 'active',
+                  featured: false,
+                  createdAt: new Date().toISOString(),
+                  updatedAt: new Date().toISOString(),
+                },
+                `Empresa cadastrada: ${companyForm.name}`
+              );
+              setCompanyForm({ name: '', category: BUSINESS_CATEGORIES[0], address: 'Iracema — CE', whatsapp: '', description: '' });
+              flash('Empresa publicada no Guia Comercial!');
+            }}
+            className="px-5 py-2.5 bg-[#0C3B24] text-white text-xs font-semibold rounded-lg"
+          >
+            Cadastrar Empresa
+          </button>
+        </div>
+
+        <div className="bg-white border border-stone-200 rounded-xl divide-y divide-stone-100">
+          {state.companies.map((c) => (
+            <div key={c.id} className="p-4 flex items-center justify-between text-xs">
+              <div>
+                <p className="font-bold">{c.name}</p>
+                <p className="text-stone-500">{c.category} · {c.address}</p>
+              </div>
+              <button
+                type="button"
+                onClick={() => c.id && void deleteItem('companies', 'companies', c.id)}
+                className="text-red-600"
+              >
+                Excluir
+              </button>
+            </div>
+          ))}
+        </div>
+      </div>
+    );
+  }
+
+  // =========================================================================
+  // 11. TURISMO
+  // =========================================================================
+  if (sectionId === 'turismo') {
+    return (
+      <div className="space-y-6">
+        <div className="bg-white border border-stone-200 rounded-xl p-6 space-y-4">
+          <h1 className="font-editorial text-2xl font-bold">Turismo de Iracema & Região</h1>
+          <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+            <input
+              type="text"
+              placeholder="Nome do atrativo / local *"
+              value={tourForm.name || ''}
+              onChange={(e) => setTourForm({ ...tourForm, name: e.target.value })}
+              className="px-3 py-2 text-sm border border-stone-200 rounded-lg"
+            />
+            <select
+              value={tourForm.category}
+              onChange={(e) => setTourForm({ ...tourForm, category: e.target.value as any })}
+              className="px-3 py-2 text-sm border border-stone-200 rounded-lg"
+            >
+              {['Serra', 'Açude', 'Balneário', 'Trilha', 'Comunidade', 'Evento', 'Cultura'].map(
+                (c) => (
+                  <option key={c} value={c}>
+                    {c}
+                  </option>
+                )
+              )}
+            </select>
+            <textarea
+              rows={3}
+              placeholder="Descrição do atrativo..."
+              value={tourForm.description || ''}
+              onChange={(e) => setTourForm({ ...tourForm, description: e.target.value })}
+              className="md:col-span-2 px-3 py-2 text-sm border border-stone-200 rounded-lg"
+            />
+          </div>
+          <DeviceUploadField
+            label="Foto do Atrativo Turístico"
+            category="turismo"
+            currentUrl={tourForm.imageUrl}
+            onUploaded={(url) => setTourForm({ ...tourForm, imageUrl: url })}
+          />
+          {notice && <p className="text-xs text-[#146C3E] font-semibold">{notice}</p>}
+          <button
+            type="button"
+            onClick={async () => {
+              if (!tourForm.name) return;
+              await saveItem<TourismSpot>('tourism', 'tourism', {
+                name: tourForm.name,
+                category: tourForm.category || 'Serra',
+                location: tourForm.location || 'Iracema — CE',
+                description: tourForm.description,
+                imageUrl: tourForm.imageUrl,
+                status: 'active',
+                createdAt: new Date().toISOString(),
+              });
+              setTourForm({ name: '', category: 'Serra', description: '' });
+              flash('Ponto turístico adicionado!');
+            }}
+            className="px-5 py-2.5 bg-[#0C3B24] text-white text-xs font-semibold rounded-lg"
+          >
+            Salvar Atrativo
+          </button>
+        </div>
+
+        <div className="bg-white border border-stone-200 rounded-xl divide-y divide-stone-100">
+          {state.tourism.map((t) => (
+            <div key={t.id} className="p-4 flex justify-between items-center text-xs">
+              <span>
+                <strong>{t.name}</strong> · {t.category}
+              </span>
+              <button
+                type="button"
+                onClick={() => t.id && void deleteItem('tourism', 'tourism', t.id)}
+                className="text-red-600"
+              >
+                Excluir
+              </button>
+            </div>
+          ))}
+        </div>
+      </div>
+    );
+  }
+
+  // =========================================================================
+  // 12 & 13. RESTAURANTES & CARDÁPIOS
+  // =========================================================================
+  if (sectionId === 'restaurantes' || sectionId === 'cardapios') {
+    return (
+      <div className="space-y-6">
+        <div className="bg-white border border-stone-200 rounded-xl p-6 space-y-4">
+          <h1 className="font-editorial text-2xl font-bold">
+            {sectionId === 'cardapios' ? 'Cardápios Digitais' : 'Restaurantes & Pousadas'}
+          </h1>
+          {sectionId === 'restaurantes' ? (
+            <>
+              <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+                <input
+                  type="text"
+                  placeholder="Nome do Restaurante ou Pousada *"
+                  value={restForm.name || ''}
+                  onChange={(e) => setRestForm({ ...restForm, name: e.target.value })}
+                  className="px-3 py-2 text-sm border border-stone-200 rounded-lg"
+                />
+                <select
+                  value={restForm.type}
+                  onChange={(e) => setRestForm({ ...restForm, type: e.target.value as any })}
+                  className="px-3 py-2 text-sm border border-stone-200 rounded-lg"
+                >
+                  {['Restaurante', 'Lanchonete', 'Pousada', 'Bar', 'Café'].map((t) => (
+                    <option key={t} value={t}>
+                      {t}
+                    </option>
+                  ))}
+                </select>
+                <input
+                  type="text"
+                  placeholder="WhatsApp (para pedidos)"
+                  value={restForm.whatsapp || ''}
+                  onChange={(e) => setRestForm({ ...restForm, whatsapp: e.target.value })}
+                  className="px-3 py-2 text-sm border border-stone-200 rounded-lg"
+                />
+                <input
+                  type="text"
+                  placeholder="Endereço / Horário"
+                  value={restForm.address || ''}
+                  onChange={(e) => setRestForm({ ...restForm, address: e.target.value })}
+                  className="px-3 py-2 text-sm border border-stone-200 rounded-lg"
+                />
+              </div>
+              <DeviceUploadField
+                label="Foto do Estabelecimento"
+                category="restaurantes"
+                currentUrl={restForm.imageUrl}
+                onUploaded={(url) => setRestForm({ ...restForm, imageUrl: url })}
+              />
+              <button
+                type="button"
+                onClick={async () => {
+                  if (!restForm.name) return;
+                  await saveItem<Restaurant>('restaurants', 'restaurants', {
+                    name: restForm.name,
+                    type: restForm.type || 'Restaurante',
+                    whatsapp: restForm.whatsapp,
+                    address: restForm.address,
+                    imageUrl: restForm.imageUrl,
+                    status: 'active',
+                    createdAt: new Date().toISOString(),
+                  });
+                  setRestForm({ name: '', type: 'Restaurante', whatsapp: '', address: '' });
+                  flash('Estabelecimento salvo!');
+                }}
+                className="px-5 py-2.5 bg-[#0C3B24] text-white text-xs font-semibold rounded-lg"
+              >
+                Salvar Estabelecimento
+              </button>
+            </>
+          ) : (
+            <>
+              <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
+                <select
+                  value={menuForm.restaurantId || ''}
+                  onChange={(e) => setMenuForm({ ...menuForm, restaurantId: e.target.value })}
+                  className="px-3 py-2 text-sm border border-stone-200 rounded-lg"
+                >
+                  {state.restaurants.map((r) => (
+                    <option key={r.id} value={r.id}>
+                      {r.name}
+                    </option>
+                  ))}
+                </select>
+                <input
+                  type="text"
+                  placeholder="Nome do prato / combo *"
+                  value={menuForm.name || ''}
+                  onChange={(e) => setMenuForm({ ...menuForm, name: e.target.value })}
+                  className="px-3 py-2 text-sm border border-stone-200 rounded-lg"
+                />
+                <input
+                  type="number"
+                  step="0.01"
+                  placeholder="Preço (R$)"
+                  value={menuForm.price || ''}
+                  onChange={(e) => setMenuForm({ ...menuForm, price: Number(e.target.value) })}
+                  className="px-3 py-2 text-sm border border-stone-200 rounded-lg"
+                />
+                <input
+                  type="text"
+                  placeholder="Descrição dos ingredientes"
+                  value={menuForm.description || ''}
+                  onChange={(e) => setMenuForm({ ...menuForm, description: e.target.value })}
+                  className="md:col-span-3 px-3 py-2 text-sm border border-stone-200 rounded-lg"
+                />
+              </div>
+              <DeviceUploadField
+                label="Foto do Prato"
+                category="cardapios"
+                defaultTargetSize="card"
+                currentUrl={menuForm.imageUrl}
+                onUploaded={(url) => setMenuForm({ ...menuForm, imageUrl: url })}
+              />
+              <button
+                type="button"
+                onClick={async () => {
+                  if (!menuForm.name || !menuForm.restaurantId) return;
+                  await saveItem<MenuItem>('menus', 'menus', {
+                    restaurantId: menuForm.restaurantId,
+                    name: menuForm.name,
+                    price: Number(menuForm.price || 0),
+                    description: menuForm.description,
+                    imageUrl: menuForm.imageUrl,
+                    isCombo: Boolean(menuForm.isCombo),
+                    available: true,
+                    createdAt: new Date().toISOString(),
+                  });
+                  setMenuForm({ ...menuForm, name: '', price: 0, description: '' });
+                  flash('Item adicionado ao cardápio!');
+                }}
+                className="px-5 py-2.5 bg-[#0C3B24] text-white text-xs font-semibold rounded-lg"
+              >
+                Adicionar Item ao Cardápio
+              </button>
+            </>
+          )}
+          {notice && <p className="text-xs text-[#146C3E] font-semibold">{notice}</p>}
+        </div>
+      </div>
+    );
+  }
+
+  // =========================================================================
+  // 14 & 15. EMPREGOS & CURRÍCULOS
+  // =========================================================================
+  if (sectionId === 'empregos' || sectionId === 'curriculos') {
+    if (sectionId === 'curriculos') {
+      return (
+        <div className="bg-white border border-stone-200 rounded-xl p-6 space-y-4">
+          <h1 className="font-editorial text-2xl font-bold">Currículos Cadastrados (LGPD)</h1>
+          <p className="text-xs text-stone-500">
+            Acesso restrito administrativo. Dados pessoais protegidos contra exposição pública.
+          </p>
+          {state.resumes.length === 0 ? (
+            <p className="text-xs text-stone-500 py-8 text-center">
+              Nenhum currículo salvo no banco de dados ainda.
+            </p>
+          ) : (
+            <div className="divide-y divide-stone-100">
+              {state.resumes.map((r) => (
+                <div key={r.id} className="py-3 flex justify-between text-xs">
+                  <div>
+                    <p className="font-bold">{r.fullName}</p>
+                    <p className="text-stone-500">
+                      {r.city} · {r.objective || 'Objetivo não informado'}
+                    </p>
+                  </div>
+                  <span className="text-stone-400">
+                    {new Date(r.createdAt).toLocaleDateString('pt-BR')}
+                  </span>
+                </div>
+              ))}
+            </div>
+          )}
+        </div>
+      );
+    }
+
+    return (
+      <div className="space-y-6">
+        <div className="bg-white border border-stone-200 rounded-xl p-6 space-y-4">
+          <h1 className="font-editorial text-2xl font-bold">Publicar Vaga de Emprego</h1>
+          <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
+            <input
+              type="text"
+              placeholder="Cargo / Título da Vaga *"
+              value={jobForm.title || ''}
+              onChange={(e) => setJobForm({ ...jobForm, title: e.target.value })}
+              className="px-3 py-2 text-sm border border-stone-200 rounded-lg"
+            />
+            <input
+              type="text"
+              placeholder="Empresa contratante *"
+              value={jobForm.company || ''}
+              onChange={(e) => setJobForm({ ...jobForm, company: e.target.value })}
+              className="px-3 py-2 text-sm border border-stone-200 rounded-lg"
+            />
+            <select
+              value={jobForm.type}
+              onChange={(e) => setJobForm({ ...jobForm, type: e.target.value as any })}
+              className="px-3 py-2 text-sm border border-stone-200 rounded-lg"
+            >
+              {['CLT', 'Temporário', 'Estágio', 'Autônomo', 'PJ'].map((t) => (
+                <option key={t} value={t}>
+                  {t}
+                </option>
+              ))}
+            </select>
+            <input
+              type="text"
+              placeholder="Cidade"
+              value={jobForm.city || ''}
+              onChange={(e) => setJobForm({ ...jobForm, city: e.target.value })}
+              className="px-3 py-2 text-sm border border-stone-200 rounded-lg"
+            />
+            <input
+              type="text"
+              placeholder="Salário / Benefícios"
+              value={jobForm.salary || ''}
+              onChange={(e) => setJobForm({ ...jobForm, salary: e.target.value })}
+              className="px-3 py-2 text-sm border border-stone-200 rounded-lg"
+            />
+            <input
+              type="text"
+              placeholder="Contato / WhatsApp / E-mail"
+              value={jobForm.contact || ''}
+              onChange={(e) => setJobForm({ ...jobForm, contact: e.target.value })}
+              className="px-3 py-2 text-sm border border-stone-200 rounded-lg"
+            />
+            <textarea
+              rows={2}
+              placeholder="Requisitos e descrição da vaga"
+              value={jobForm.description || ''}
+              onChange={(e) => setJobForm({ ...jobForm, description: e.target.value })}
+              className="md:col-span-3 px-3 py-2 text-sm border border-stone-200 rounded-lg"
+            />
+          </div>
+          {notice && <p className="text-xs text-[#146C3E] font-semibold">{notice}</p>}
+          <button
+            type="button"
+            onClick={async () => {
+              if (!jobForm.title || !jobForm.company) return;
+              await saveItem<JobVacancy>('job_vacancies', 'jobs', {
+                title: jobForm.title,
+                company: jobForm.company,
+                city: jobForm.city || 'Iracema — CE',
+                type: jobForm.type || 'CLT',
+                salary: jobForm.salary,
+                description: jobForm.description,
+                contact: jobForm.contact,
+                status: 'active',
+                views: 0,
+                applicationsCount: 0,
+                createdAt: new Date().toISOString(),
+              });
+              setJobForm({ title: '', company: '', city: 'Iracema — CE', type: 'CLT' });
+              flash('Vaga publicada!');
+            }}
+            className="px-5 py-2.5 bg-[#0C3B24] text-white text-xs font-semibold rounded-lg"
+          >
+            Publicar Vaga
+          </button>
+        </div>
+
+        <div className="bg-white border border-stone-200 rounded-xl divide-y divide-stone-100">
+          {state.jobs.map((j) => (
+            <div key={j.id} className="p-4 flex justify-between items-center text-xs">
+              <span>
+                <strong>{j.title}</strong> · {j.company} ({j.city})
+              </span>
+              <button
+                type="button"
+                onClick={() => j.id && void deleteItem('job_vacancies', 'jobs', j.id)}
+                className="text-red-600"
+              >
+                Excluir
+              </button>
+            </div>
+          ))}
+        </div>
+      </div>
+    );
+  }
+
+  // =========================================================================
+  // 16. CLASSIFICADOS
+  // =========================================================================
+  if (sectionId === 'classificados') {
+    return (
+      <div className="space-y-6">
+        <div className="bg-white border border-stone-200 rounded-xl p-6 space-y-4">
+          <h1 className="font-editorial text-2xl font-bold">Classificados</h1>
+          <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
+            <input
+              type="text"
+              placeholder="Título do anúncio *"
+              value={classForm.title || ''}
+              onChange={(e) => setClassForm({ ...classForm, title: e.target.value })}
+              className="px-3 py-2 text-sm border border-stone-200 rounded-lg"
+            />
+            <select
+              value={classForm.category}
+              onChange={(e) => setClassForm({ ...classForm, category: e.target.value as any })}
+              className="px-3 py-2 text-sm border border-stone-200 rounded-lg"
+            >
+              {['Imóveis', 'Veículos', 'Produtos', 'Serviços', 'Oportunidades'].map((c) => (
+                <option key={c} value={c}>
+                  {c}
+                </option>
+              ))}
+            </select>
+            <input
+              type="text"
+              placeholder="Valor (ex: R$ 45.000)"
+              value={classForm.price || ''}
+              onChange={(e) => setClassForm({ ...classForm, price: e.target.value })}
+              className="px-3 py-2 text-sm border border-stone-200 rounded-lg"
+            />
+            <input
+              type="text"
+              placeholder="Contato / WhatsApp"
+              value={classForm.contact || ''}
+              onChange={(e) => setClassForm({ ...classForm, contact: e.target.value })}
+              className="md:col-span-3 px-3 py-2 text-sm border border-stone-200 rounded-lg"
+            />
+          </div>
+          <DeviceUploadField
+            label="Foto do Classificado"
+            category="publicidade"
+            currentUrl={classForm.imageUrl}
+            onUploaded={(url) => setClassForm({ ...classForm, imageUrl: url })}
+          />
+          {notice && <p className="text-xs text-[#146C3E] font-semibold">{notice}</p>}
+          <button
+            type="button"
+            onClick={async () => {
+              if (!classForm.title) return;
+              await saveItem<ClassifiedAd>('classifieds', 'classifieds', {
+                title: classForm.title,
+                category: classForm.category || 'Produtos',
+                price: classForm.price,
+                city: classForm.city || 'Iracema — CE',
+                contact: classForm.contact,
+                imageUrl: classForm.imageUrl,
+                status: 'active',
+                createdAt: new Date().toISOString(),
+              });
+              setClassForm({ title: '', category: 'Produtos', price: '', contact: '' });
+              flash('Classificado publicado!');
+            }}
+            className="px-5 py-2.5 bg-[#0C3B24] text-white text-xs font-semibold rounded-lg"
+          >
+            Publicar Classificado
+          </button>
+        </div>
+
+        <div className="bg-white border border-stone-200 rounded-xl divide-y divide-stone-100">
+          {state.classifieds.map((c) => (
+            <div key={c.id} className="p-4 flex justify-between items-center text-xs">
+              <span>
+                <strong>{c.title}</strong> · {c.category} {c.price ? `· ${c.price}` : ''}
+              </span>
+              <button
+                type="button"
+                onClick={() => c.id && void deleteItem('classifieds', 'classifieds', c.id)}
+                className="text-red-600"
+              >
+                Excluir
+              </button>
+            </div>
+          ))}
+        </div>
+      </div>
+    );
+  }
+
+  // =========================================================================
+  // 17 & 18. BANNERS & PUBLICIDADE
+  // =========================================================================
+  if (sectionId === 'banners' || sectionId === 'publicidade') {
+    return (
+      <div className="space-y-6">
+        <div className="bg-white border border-stone-200 rounded-xl p-6 space-y-4">
+          <h1 className="font-editorial text-2xl font-bold">Banners & Publicidade</h1>
+          <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
+            <input
+              type="text"
+              placeholder="Título da Campanha *"
+              value={bannerForm.title || ''}
+              onChange={(e) => setBannerForm({ ...bannerForm, title: e.target.value })}
+              className="px-3 py-2 text-sm border border-stone-200 rounded-lg"
+            />
+            <select
+              value={bannerForm.slot}
+              onChange={(e) => setBannerForm({ ...bannerForm, slot: e.target.value as any })}
+              className="px-3 py-2 text-sm border border-stone-200 rounded-lg"
+            >
+              <option value="topo">Topo do Portal</option>
+              <option value="meio">Meio da Página Inicial</option>
+              <option value="lateral">Barra Lateral</option>
+              <option value="rodape">Acima do Rodapé</option>
+              <option value="mobile">Mobile</option>
+            </select>
+            <input
+              type="url"
+              placeholder="URL de destino (https://...)"
+              value={bannerForm.targetUrl || ''}
+              onChange={(e) => setBannerForm({ ...bannerForm, targetUrl: e.target.value })}
+              className="px-3 py-2 text-sm border border-stone-200 rounded-lg"
+            />
+          </div>
+          <DeviceUploadField
+            label="Arte do Banner (selecionar do dispositivo)"
+            category="banners"
+            defaultTargetSize="capa"
+            currentUrl={bannerForm.imageUrl}
+            onUploaded={(url) => setBannerForm({ ...bannerForm, imageUrl: url })}
+          />
+          {notice && <p className="text-xs text-[#146C3E] font-semibold">{notice}</p>}
+          <button
+            type="button"
+            onClick={async () => {
+              if (!bannerForm.title) return;
+              await saveItem<Banner>('banners', 'banners', {
+                title: bannerForm.title,
+                slot: bannerForm.slot || 'topo',
+                advertiser: bannerForm.advertiser || 'Anunciante Regional',
+                targetUrl: bannerForm.targetUrl,
+                imageUrl: bannerForm.imageUrl,
+                impressions: 0,
+                clicks: 0,
+                active: true,
+                createdAt: new Date().toISOString(),
+              });
+              setBannerForm({ title: '', slot: 'topo', targetUrl: '', imageUrl: '' });
+              flash('Banner ativado no portal!');
+            }}
+            className="px-5 py-2.5 bg-[#0C3B24] text-white text-xs font-semibold rounded-lg"
+          >
+            Ativar Banner
+          </button>
+        </div>
+
+        <div className="bg-white border border-stone-200 rounded-xl divide-y divide-stone-100">
+          {state.banners.map((b) => (
+            <div key={b.id} className="p-4 flex justify-between items-center text-xs">
+              <span>
+                <strong>{b.title}</strong> · Posição: {b.slot} · Cliques: {b.clicks}
+              </span>
+              <button
+                type="button"
+                onClick={() => b.id && void deleteItem('banners', 'banners', b.id)}
+                className="text-red-600"
+              >
+                Excluir
+              </button>
+            </div>
+          ))}
+        </div>
+      </div>
+    );
+  }
+
+  // =========================================================================
+  // 19, 20, 21. PLANOS, ASSINATURAS, PAGAMENTOS
+  // =========================================================================
+  if (sectionId === 'planos' || sectionId === 'assinaturas' || sectionId === 'pagamentos') {
+    return (
+      <div className="space-y-6">
+        <div className="bg-white border border-stone-200 rounded-xl p-6 space-y-4">
+          <h1 className="font-editorial text-2xl font-bold">
+            {sectionId === 'planos'
+              ? 'Planos Comerciais'
+              : sectionId === 'assinaturas'
+              ? 'Assinaturas Ativas'
+              : 'Pagamentos & Faturamento'}
+          </h1>
+
+          {sectionId === 'planos' && (() => {
+            const cycleLabels: Record<Plan['billingCycle'], string> = {
+              monthly: 'Mensal (/mês)',
+              quarterly: 'Trimestral (/trimestre)',
+              annual: 'Anual (/ano)',
+              one_time: 'Pagamento Único',
+            };
+
+            const resetPlanEditor = () => {
+              setEditingPlanId(null);
+              setPlanForm({
+                name: '',
+                price: '99',
+                billingCycle: 'monthly',
+                order: String(state.plans.length + 1),
+                description: '',
+                featuresText: '',
+                highlighted: false,
+                active: true,
+              });
+            };
+
+            const startEditPlan = (pl: Plan) => {
+              setEditingPlanId(pl.id || null);
+              setPlanForm({
+                name: pl.name,
+                price: String(pl.price),
+                billingCycle: pl.billingCycle,
+                order: String(pl.order),
+                description: pl.description || '',
+                featuresText: (pl.features || []).join('\n'),
+                highlighted: Boolean(pl.highlighted),
+                active: pl.active,
+              });
+            };
+
+            const handleSavePlan = async (e: React.FormEvent) => {
+              e.preventDefault();
+              const cleanName = planForm.name.trim().slice(0, 80);
+              if (cleanName.length < 2) {
+                flash('Informe o nome do plano (mínimo 2 caracteres).');
+                return;
+              }
+              const parsedPrice = Math.max(0, Number(String(planForm.price).replace(',', '.')) || 0);
+              const parsedOrder = Math.max(1, Number(planForm.order) || 1);
+              const features = planForm.featuresText
+                .split('\n')
+                .map((line) => line.trim())
+                .filter(Boolean)
+                .slice(0, 20);
+              const slug = slugify(cleanName) || `plano-${Date.now()}`;
+
+              const payload: Plan = {
+                ...(editingPlanId ? { id: editingPlanId } : {}),
+                name: cleanName,
+                slug: slug.length >= 2 ? slug.slice(0, 80) : `plano-${Date.now()}`,
+                price: Number(parsedPrice.toFixed(2)),
+                billingCycle: planForm.billingCycle,
+                description: planForm.description.trim().slice(0, 600),
+                features,
+                active: planForm.active,
+                highlighted: planForm.highlighted,
+                order: parsedOrder,
+              };
+
+              try {
+                await saveItem<Plan>(
+                  'plans',
+                  'plans',
+                  payload,
+                  editingPlanId ? `Plano editado: ${cleanName}` : `Plano criado: ${cleanName}`
+                );
+                flash(
+                  editingPlanId
+                    ? `Plano "${cleanName}" atualizado e publicado em /anuncie!`
+                    : `Plano "${cleanName}" criado com sucesso!`
+                );
+                resetPlanEditor();
+              } catch (err) {
+                flash(err instanceof Error ? err.message : 'Erro ao salvar plano comercial.');
+              }
+            };
+
+            const sortedPlans = [...state.plans].sort((a, b) => a.order - b.order);
+
+            return (
+              <div className="space-y-6">
+                <form
+                  onSubmit={(e) => void handleSavePlan(e)}
+                  className="bg-stone-50 border border-stone-200 rounded-xl p-5 space-y-4"
+                >
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <h2 className="font-editorial text-lg font-bold text-[#111814]">
+                      {editingPlanId ? `Editando Plano: ${planForm.name}` : 'Novo Plano Comercial'}
+                    </h2>
+                    {editingPlanId && (
+                      <button
+                        type="button"
+                        onClick={resetPlanEditor}
+                        className="text-xs font-semibold text-stone-600 hover:text-stone-900 underline"
+                      >
+                        Cancelar edição
+                      </button>
+                    )}
+                  </div>
+
+                  <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
+                    <div>
+                      <label className="text-xs font-semibold text-stone-700">Nome do Plano *</label>
+                      <input
+                        type="text"
+                        required
+                        placeholder="Ex: Destaque"
+                        value={planForm.name}
+                        onChange={(e) => setPlanForm({ ...planForm, name: e.target.value })}
+                        className="w-full mt-1 px-3 py-2 text-sm bg-white border border-stone-200 rounded-lg"
+                      />
+                    </div>
+                    <div>
+                      <label className="text-xs font-semibold text-stone-700">Valor (R$) *</label>
+                      <input
+                        type="number"
+                        step="0.01"
+                        min="0"
+                        required
+                        value={planForm.price}
+                        onChange={(e) => setPlanForm({ ...planForm, price: e.target.value })}
+                        className="w-full mt-1 px-3 py-2 text-sm bg-white border border-stone-200 rounded-lg tabular-nums"
+                      />
+                    </div>
+                    <div>
+                      <label className="text-xs font-semibold text-stone-700">Cobrança</label>
+                      <select
+                        value={planForm.billingCycle}
+                        onChange={(e) =>
+                          setPlanForm({
+                            ...planForm,
+                            billingCycle: e.target.value as Plan['billingCycle'],
+                          })
+                        }
+                        className="w-full mt-1 px-3 py-2 text-sm bg-white border border-stone-200 rounded-lg"
+                      >
+                        <option value="monthly">Mensal (/mês)</option>
+                        <option value="quarterly">Trimestral (/trimestre)</option>
+                        <option value="annual">Anual (/ano)</option>
+                        <option value="one_time">Pagamento Único</option>
+                      </select>
+                    </div>
+                    <div>
+                      <label className="text-xs font-semibold text-stone-700">Ordem de Exibição</label>
+                      <input
+                        type="number"
+                        min="1"
+                        value={planForm.order}
+                        onChange={(e) => setPlanForm({ ...planForm, order: e.target.value })}
+                        className="w-full mt-1 px-3 py-2 text-sm bg-white border border-stone-200 rounded-lg tabular-nums"
+                      />
+                    </div>
+                  </div>
+
+                  <div>
+                    <label className="text-xs font-semibold text-stone-700">Descrição Resumida</label>
+                    <input
+                      type="text"
+                      placeholder="Ex: Visibilidade ampliada com banner rotativo e promoções."
+                      value={planForm.description}
+                      onChange={(e) => setPlanForm({ ...planForm, description: e.target.value })}
+                      className="w-full mt-1 px-3 py-2 text-sm bg-white border border-stone-200 rounded-lg"
+                    />
+                  </div>
+
+                  <div>
+                    <label className="text-xs font-semibold text-stone-700">
+                      Benefícios incluídos (um benefício por linha)
+                    </label>
+                    <textarea
+                      rows={4}
+                      placeholder={'Página própria no Guia Comercial\nBanner em páginas internas\nInserções na Rádio Web'}
+                      value={planForm.featuresText}
+                      onChange={(e) => setPlanForm({ ...planForm, featuresText: e.target.value })}
+                      className="w-full mt-1 px-3 py-2 text-sm bg-white border border-stone-200 rounded-lg"
+                    />
+                  </div>
+
+                  <div className="flex flex-wrap items-center gap-6 text-xs font-medium text-stone-700">
+                    <label className="inline-flex items-center gap-2 cursor-pointer">
+                      <input
+                        type="checkbox"
+                        checked={planForm.active}
+                        onChange={(e) => setPlanForm({ ...planForm, active: e.target.checked })}
+                      />
+                      Plano ativo e visível em /anuncie
+                    </label>
+                    <label className="inline-flex items-center gap-2 cursor-pointer">
+                      <input
+                        type="checkbox"
+                        checked={planForm.highlighted}
+                        onChange={(e) =>
+                          setPlanForm({ ...planForm, highlighted: e.target.checked })
+                        }
+                      />
+                      Destacar como Plano Recomendado
+                    </label>
+                  </div>
+
+                  {notice && <p className="text-xs text-[#146C3E] font-semibold">{notice}</p>}
+
+                  <div className="flex flex-wrap items-center gap-3">
+                    <button
+                      type="submit"
+                      className="inline-flex items-center gap-2 px-5 py-2.5 bg-[#0C3B24] hover:bg-[#146C3E] text-white text-xs font-semibold rounded-lg"
+                    >
+                      <Save className="w-4 h-4" />
+                      {editingPlanId ? 'Salvar Alterações do Plano' : 'Criar Novo Plano'}
+                    </button>
+                  </div>
+                </form>
+
+                <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
+                  {sortedPlans.map((pl) => (
+                    <div
+                      key={pl.id || pl.slug}
+                      className={`p-5 border rounded-xl flex flex-col justify-between gap-4 ${
+                        editingPlanId === pl.id
+                          ? 'border-[#146C3E] bg-emerald-50/40'
+                          : pl.active
+                          ? 'border-stone-200 bg-white'
+                          : 'border-stone-200 bg-stone-50 opacity-75'
+                      }`}
+                    >
+                      <div className="space-y-2">
+                        <div className="flex items-start justify-between gap-2">
+                          <div>
+                            <span className="text-[11px] font-semibold uppercase tracking-wider text-stone-400">
+                              Ordem #{pl.order} · {cycleLabels[pl.billingCycle]}
+                            </span>
+                            <h3 className="font-editorial text-lg font-bold text-[#111814]">
+                              {pl.name}
+                            </h3>
+                          </div>
+                          <span
+                            className={`text-[10px] font-bold uppercase px-2 py-0.5 rounded ${
+                              pl.active
+                                ? 'bg-emerald-100 text-emerald-900'
+                                : 'bg-stone-200 text-stone-700'
+                            }`}
+                          >
+                            {pl.active ? 'Ativo' : 'Oculto'}
+                          </span>
+                        </div>
+
+                        <p className="text-2xl font-bold text-[#0C3B24] tabular-nums">
+                          R$ {pl.price.toFixed(2).replace('.', ',')}
+                        </p>
+                        {pl.description && (
+                          <p className="text-xs text-stone-600">{pl.description}</p>
+                        )}
+                        {(pl.features || []).length > 0 && (
+                          <ul className="space-y-1 pt-2 border-t border-stone-100 text-xs text-stone-700">
+                            {(pl.features || []).map((feat, idx) => (
+                              <li key={idx} className="flex items-start gap-1.5">
+                                <Check className="w-3.5 h-3.5 text-[#146C3E] shrink-0 mt-0.5" />
+                                <span>{feat}</span>
+                              </li>
+                            ))}
+                          </ul>
+                        )}
+                      </div>
+
+                      <div className="pt-3 border-t border-stone-100 flex items-center justify-between gap-2">
+                        <button
+                          type="button"
+                          onClick={() => startEditPlan(pl)}
+                          className="px-3 py-1.5 bg-[#0C3B24] hover:bg-[#146C3E] text-white text-xs font-semibold rounded-lg"
+                        >
+                          Editar Plano
+                        </button>
+                        <div className="flex items-center gap-2">
+                          <button
+                            type="button"
+                            onClick={() =>
+                              void saveItem<Plan>(
+                                'plans',
+                                'plans',
+                                { ...pl, active: !pl.active },
+                                `Plano ${pl.name} ${pl.active ? 'desativado' : 'ativado'}`
+                              ).then(() =>
+                                flash(
+                                  `Plano "${pl.name}" ${pl.active ? 'ocultado' : 'ativado'} com sucesso!`
+                                )
+                              )
+                            }
+                            className="px-2.5 py-1.5 border border-stone-200 hover:bg-stone-50 text-xs font-medium rounded-lg text-stone-700"
+                          >
+                            {pl.active ? 'Ocultar' : 'Ativar'}
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => {
+                              if (pl.id) {
+                                void deleteItem('plans', 'plans', pl.id, `Plano excluído: ${pl.name}`);
+                                if (editingPlanId === pl.id) resetPlanEditor();
+                                flash(`Plano "${pl.name}" removido.`);
+                              }
+                            }}
+                            className="p-1.5 text-red-600 hover:bg-red-50 rounded-lg"
+                            title="Excluir plano"
+                          >
+                            <Trash2 className="w-4 h-4" />
+                          </button>
+                        </div>
+                      </div>
+                    </div>
+                  ))}
+                </div>
+              </div>
+            );
+          })()}
+
+          {sectionId === 'assinaturas' && (
+            <p className="text-xs text-stone-600">
+              {state.subscriptions.length === 0
+                ? 'Nenhuma assinatura registrada ainda. Contratações confirmadas pelo checkout aparecem aqui.'
+                : `${state.subscriptions.length} assinatura(s) registrada(s).`}
+            </p>
+          )}
+
+          {sectionId === 'pagamentos' && (
+            <div className="space-y-3">
+              <p className="text-xs text-stone-600">
+                Pagamentos verificados via webhook seguro (`/api/payments/webhook`). Nenhum pagamento simulado é exibido.
+              </p>
+              {state.payments.length === 0 ? (
+                <div className="p-8 text-center border border-dashed border-stone-200 rounded-xl text-xs text-stone-500">
+                  Nenhuma transação financeira registrada até o momento.
+                </div>
+              ) : (
+                <div className="divide-y divide-stone-100">
+                  {state.payments.map((p) => (
+                    <div key={p.id} className="py-3 flex justify-between text-xs">
+                      <span>
+                        <strong>{p.companyName}</strong> · {p.method.toUpperCase()}
+                      </span>
+                      <span className="tabular-nums font-bold">
+                        R$ {p.amount.toFixed(2)} ({p.status})
+                      </span>
+                    </div>
+                  ))}
+                </div>
+              )}
+            </div>
+          )}
+        </div>
+      </div>
+    );
+  }
+
+  // =========================================================================
+  // 22 & 23. CLIENTES & CRM COMERCIAL
+  // =========================================================================
+  if (sectionId === 'clientes' || sectionId === 'crm') {
+    return (
+      <div className="space-y-6">
+        <div className="bg-white border border-stone-200 rounded-xl p-6 space-y-4">
+          <h1 className="font-editorial text-2xl font-bold">CRM Comercial & Prospecção</h1>
+          <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
+            <input
+              type="text"
+              placeholder="Empresa *"
+              value={leadForm.companyName || ''}
+              onChange={(e) => setLeadForm({ ...leadForm, companyName: e.target.value })}
+              className="px-3 py-2 text-sm border border-stone-200 rounded-lg"
+            />
+            <input
+              type="text"
+              placeholder="Contato *"
+              value={leadForm.contactName || ''}
+              onChange={(e) => setLeadForm({ ...leadForm, contactName: e.target.value })}
+              className="px-3 py-2 text-sm border border-stone-200 rounded-lg"
+            />
+            <select
+              value={leadForm.stage}
+              onChange={(e) => setLeadForm({ ...leadForm, stage: e.target.value as any })}
+              className="px-3 py-2 text-sm border border-stone-200 rounded-lg"
+            >
+              <option value="prospeccao">Prospecção</option>
+              <option value="visita">Visita</option>
+              <option value="proposta">Proposta Enviada</option>
+              <option value="negociacao">Negociação</option>
+              <option value="fechado">Fechado</option>
+              <option value="perdido">Perdido</option>
+            </select>
+            <input
+              type="text"
+              placeholder="WhatsApp / Telefone"
+              value={leadForm.phone || ''}
+              onChange={(e) => setLeadForm({ ...leadForm, phone: e.target.value })}
+              className="px-3 py-2 text-sm border border-stone-200 rounded-lg"
+            />
+            <input
+              type="text"
+              placeholder="Plano de Interesse"
+              value={leadForm.interestedPlan || ''}
+              onChange={(e) => setLeadForm({ ...leadForm, interestedPlan: e.target.value })}
+              className="px-3 py-2 text-sm border border-stone-200 rounded-lg"
+            />
+            <button
+              type="button"
+              onClick={async () => {
+                if (!leadForm.companyName || !leadForm.contactName) return;
+                await saveItem<CommercialLead>('commercial_leads', 'commercialLeads', {
+                  companyName: leadForm.companyName,
+                  contactName: leadForm.contactName,
+                  phone: leadForm.phone,
+                  interestedPlan: leadForm.interestedPlan,
+                  stage: leadForm.stage || 'prospeccao',
+                  notes: leadForm.notes,
+                  createdAt: new Date().toISOString(),
+                  updatedAt: new Date().toISOString(),
+                });
+                setLeadForm({ companyName: '', contactName: '', phone: '', stage: 'prospeccao' });
+                flash('Lead adicionado ao CRM!');
+              }}
+              className="px-4 py-2 bg-[#0C3B24] text-white text-xs font-semibold rounded-lg"
+            >
+              Adicionar Lead
+            </button>
+          </div>
+          {notice && <p className="text-xs text-[#146C3E] font-semibold">{notice}</p>}
+        </div>
+
+        <div className="bg-white border border-stone-200 rounded-xl divide-y divide-stone-100">
+          {state.commercialLeads.map((l) => (
+            <div key={l.id} className="p-4 flex justify-between items-center text-xs">
+              <div>
+                <p className="font-bold">
+                  {l.companyName} — {l.contactName}
+                </p>
+                <p className="text-stone-500">
+                  Etapa: <strong className="uppercase">{l.stage}</strong> · {l.interestedPlan} · {l.phone}
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() => l.id && void deleteItem('commercial_leads', 'commercialLeads', l.id)}
+                className="text-red-600"
+              >
+                Excluir
+              </button>
+            </div>
+          ))}
+        </div>
+      </div>
+    );
+  }
+
+  // =========================================================================
+  // 24. USUÁRIOS & PERMISSÕES
+  // =========================================================================
+  if (sectionId === 'usuarios') {
+    return (
+      <div className="space-y-6">
+        <div className="bg-white border border-stone-200 rounded-xl p-6 space-y-4">
+          <h1 className="font-editorial text-2xl font-bold">Usuários & Níveis de Acesso (RBAC)</h1>
+          <div className="grid grid-cols-1 md:grid-cols-4 gap-3">
+            <input
+              type="text"
+              placeholder="Nome completo"
+              value={userForm.name}
+              onChange={(e) => setUserForm({ ...userForm, name: e.target.value })}
+              className="px-3 py-2 text-sm border border-stone-200 rounded-lg"
+            />
+            <input
+              type="email"
+              placeholder="E-mail"
+              value={userForm.email}
+              onChange={(e) => setUserForm({ ...userForm, email: e.target.value })}
+              className="px-3 py-2 text-sm border border-stone-200 rounded-lg"
+            />
+            <select
+              value={userForm.role}
+              onChange={(e) => setUserForm({ ...userForm, role: e.target.value as UserRole })}
+              className="px-3 py-2 text-sm border border-stone-200 rounded-lg"
+            >
+              {['SUPERADMINISTRADOR', 'EDITOR', 'JORNALISTA', 'COMERCIAL', 'ANUNCIANTE'].map(
+                (r) => (
+                  <option key={r} value={r}>
+                    {r}
+                  </option>
+                )
+              )}
+            </select>
+            <button
+              type="button"
+              onClick={async () => {
+                if (!userForm.name || !userForm.email) return;
+                await saveItem<UserProfile>('users', 'users', {
+                  uid: `usr-${Date.now()}`,
+                  name: userForm.name,
+                  email: userForm.email,
+                  role: userForm.role,
+                  active: true,
+                  createdAt: new Date().toISOString(),
+                  updatedAt: new Date().toISOString(),
+                });
+                setUserForm({ name: '', email: '', role: 'JORNALISTA' });
+                flash('Perfil de usuário salvo!');
+              }}
+              className="px-4 py-2 bg-[#0C3B24] text-white text-xs font-semibold rounded-lg"
+            >
+              Adicionar Usuário
+            </button>
+          </div>
+          {notice && <p className="text-xs text-[#146C3E] font-semibold">{notice}</p>}
+        </div>
+
+        <div className="bg-white border border-stone-200 rounded-xl divide-y divide-stone-100">
+          {state.users.map((u) => (
+            <div key={u.id} className="p-4 flex justify-between items-center text-xs">
+              <span>
+                <strong>{u.name}</strong> ({u.email}) — {u.role}
+              </span>
+              <button
+                type="button"
+                onClick={() => u.id && void deleteItem('users', 'users', u.id)}
+                className="text-red-600"
+              >
+                Remover
+              </button>
+            </div>
+          ))}
+        </div>
+      </div>
+    );
+  }
+
+  // =========================================================================
+  // 25. COMENTÁRIOS
+  // =========================================================================
+  if (sectionId === 'comentarios') {
+    return (
+      <div className="bg-white border border-stone-200 rounded-xl p-6 space-y-4">
+        <h1 className="font-editorial text-2xl font-bold">Moderação de Comentários</h1>
+        {state.comments.length === 0 ? (
+          <p className="text-xs text-stone-500">Nenhum comentário enviado ainda.</p>
+        ) : (
+          <div className="divide-y divide-stone-100">
+            {state.comments.map((c) => (
+              <div key={c.id} className="py-3 flex flex-wrap justify-between items-center gap-3 text-xs">
+                <div>
+                  <p className="font-bold">
+                    {c.authorName} · <span className="uppercase text-[#146C3E]">{c.status}</span>
+                  </p>
+                  <p className="text-stone-600 mt-1">{c.content}</p>
+                </div>
+                <div className="flex gap-2">
+                  <button
+                    type="button"
+                    onClick={() =>
+                      void saveItem('comments', 'comments', { ...c, status: 'approved' })
+                    }
+                    className="px-3 py-1 bg-emerald-100 text-emerald-900 rounded font-semibold"
+                  >
+                    Aprovar
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => c.id && void deleteItem('comments', 'comments', c.id)}
+                    className="px-3 py-1 bg-red-100 text-red-800 rounded font-semibold"
+                  >
+                    Excluir
+                  </button>
+                </div>
+              </div>
+            ))}
+          </div>
+        )}
+      </div>
+    );
+  }
+
+  // =========================================================================
+  // 26. UTILIDADE PÚBLICA
+  // =========================================================================
+  if (sectionId === 'utilidade') {
+    return (
+      <div className="space-y-6">
+        <div className="bg-white border border-stone-200 rounded-xl p-6 space-y-4">
+          <h1 className="font-editorial text-2xl font-bold">Utilidade Pública</h1>
+          <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
+            <input
+              type="text"
+              placeholder="Nome do Órgão / Serviço *"
+              value={serviceForm.name || ''}
+              onChange={(e) => setServiceForm({ ...serviceForm, name: e.target.value })}
+              className="px-3 py-2 text-sm border border-stone-200 rounded-lg"
+            />
+            <select
+              value={serviceForm.category}
+              onChange={(e) => setServiceForm({ ...serviceForm, category: e.target.value as any })}
+              className="px-3 py-2 text-sm border border-stone-200 rounded-lg"
+            >
+              {[
+                'Hospital',
+                'Escola',
+                'Farmácia',
+                'Órgão Público',
+                'Segurança',
+                'Comunicado',
+                'Telefone Útil',
+              ].map((c) => (
+                <option key={c} value={c}>
+                  {c}
+                </option>
+              ))}
+            </select>
+            <input
+              type="text"
+              placeholder="Telefone"
+              value={serviceForm.phone || ''}
+              onChange={(e) => setServiceForm({ ...serviceForm, phone: e.target.value })}
+              className="px-3 py-2 text-sm border border-stone-200 rounded-lg"
+            />
+            <textarea
+              rows={2}
+              placeholder="Observações / Endereço"
+              value={serviceForm.notes || ''}
+              onChange={(e) => setServiceForm({ ...serviceForm, notes: e.target.value })}
+              className="md:col-span-3 px-3 py-2 text-sm border border-stone-200 rounded-lg"
+            />
+          </div>
+          {notice && <p className="text-xs text-[#146C3E] font-semibold">{notice}</p>}
+          <button
+            type="button"
+            onClick={async () => {
+              if (!serviceForm.name) return;
+              await saveItem<PublicService>('public_services', 'publicServices', {
+                name: serviceForm.name,
+                category: serviceForm.category || 'Órgão Público',
+                phone: serviceForm.phone,
+                notes: serviceForm.notes,
+                active: true,
+                createdAt: new Date().toISOString(),
+              });
+              setServiceForm({ name: '', category: 'Órgão Público', phone: '', notes: '' });
+              flash('Serviço público adicionado!');
+            }}
+            className="px-5 py-2.5 bg-[#0C3B24] text-white text-xs font-semibold rounded-lg"
+          >
+            Salvar Serviço
+          </button>
+        </div>
+
+        <div className="bg-white border border-stone-200 rounded-xl divide-y divide-stone-100">
+          {state.publicServices.map((s) => (
+            <div key={s.id} className="p-4 flex justify-between items-center text-xs">
+              <span>
+                <strong>{s.name}</strong> · {s.category} ({s.phone})
+              </span>
+              <button
+                type="button"
+                onClick={() => s.id && void deleteItem('public_services', 'publicServices', s.id)}
+                className="text-red-600"
+              >
+                Excluir
+              </button>
+            </div>
+          ))}
+        </div>
+      </div>
+    );
+  }
+
+  // =========================================================================
+  // 27. INTELIGÊNCIA ARTIFICIAL
+  // =========================================================================
+  if (sectionId === 'ia') {
+    const runAi = async () => {
+      if (!aiInput.trim()) return;
+      setAiBusy(true);
+      try {
+        const res = await fetch('/api/ai/editorial', {
+          method: 'POST',
+          headers: {
+            'Content-Type': 'application/json',
+            Authorization: `Bearer ${adminSession?.token || ''}`,
+          },
+          body: JSON.stringify({ task: aiTask, input: aiInput }),
+        });
+        const data = await res.json();
+        if (!res.ok) throw new Error(data.error || 'Erro ao processar IA.');
+        setAiOutput(data.text || JSON.stringify(data.result, null, 2));
+      } catch (err) {
+        setAiOutput(err instanceof Error ? err.message : 'Erro na IA.');
+      } finally {
+        setAiBusy(false);
+      }
+    };
+
+    return (
+      <div className="bg-white border border-stone-200 rounded-xl p-6 space-y-4">
+        <div className="flex items-center gap-2">
+          <Sparkles className="w-5 h-5 text-[#EA580C]" />
+          <h1 className="font-editorial text-2xl font-bold">
+            Central de Inteligência Artificial
+          </h1>
+        </div>
+        <p className="text-xs text-stone-500">
+          Produção de textos comerciais, descrições de vídeos para @FolhaSerranaTV, mensagens de CRM, SEO e revisão jornalística.
+        </p>
+
+        <select
+          value={aiTask}
+          onChange={(e) => setAiTask(e.target.value as any)}
+          className="px-3 py-2 text-sm border border-stone-200 rounded-lg bg-stone-50"
+        >
+          <option value="commercial_copy">Texto comercial para Guia / Anúncio</option>
+          <option value="crm_message">Mensagem comercial WhatsApp (CRM)</option>
+          <option value="video_desc">Descrição de vídeo YouTube @FolhaSerranaTV</option>
+          <option value="seo">Títulos e Metadados SEO</option>
+          <option value="correct">Correção ortográfica</option>
+          <option value="rewrite">Reescrita jornalística</option>
+        </select>
+
+        <textarea
+          rows={5}
+          placeholder="Descreva os dados reais do cliente, vídeo ou texto..."
+          value={aiInput}
+          onChange={(e) => setAiInput(e.target.value)}
+          className="w-full px-3 py-2 text-sm border border-stone-200 rounded-lg"
+        />
+
+        <button
+          type="button"
+          disabled={aiBusy}
+          onClick={() => void runAi()}
+          className="inline-flex items-center gap-2 px-5 py-2.5 bg-[#0C3B24] text-white text-xs font-semibold rounded-lg disabled:opacity-60"
+        >
+          {aiBusy ? <Loader2 className="w-4 h-4 animate-spin" /> : <Sparkles className="w-4 h-4" />}
+          Gerar com IA
+        </button>
+
+        {aiOutput && (
+          <pre className="p-4 bg-stone-50 border border-stone-200 rounded-xl text-xs whitespace-pre-wrap font-sans">
+            {aiOutput}
+          </pre>
+        )}
+      </div>
+    );
+  }
+
+  // =========================================================================
+  // 28. SEO
+  // =========================================================================
+  if (sectionId === 'seo') {
+    return (
+      <div className="bg-white border border-stone-200 rounded-xl p-6 space-y-4">
+        <h1 className="font-editorial text-2xl font-bold">SEO & Indexação</h1>
+        <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+          <div>
+            <label className="text-xs font-semibold text-stone-600">Google Analytics ID (GA4)</label>
+            <input
+              type="text"
+              placeholder="G-XXXXXXXXXX"
+              value={settingsForm.gaMeasurementId || ''}
+              onChange={(e) =>
+                setSettingsForm({ ...settingsForm, gaMeasurementId: e.target.value })
+              }
+              className="w-full mt-1 px-3 py-2 text-sm border border-stone-200 rounded-lg"
+            />
+          </div>
+          <div>
+            <label className="text-xs font-semibold text-stone-600">
+              Google Search Console Verification
+            </label>
+            <input
+              type="text"
+              value={settingsForm.searchConsoleCode || ''}
+              onChange={(e) =>
+                setSettingsForm({ ...settingsForm, searchConsoleCode: e.target.value })
+              }
+              className="w-full mt-1 px-3 py-2 text-sm border border-stone-200 rounded-lg"
+            />
+          </div>
+        </div>
+        <div className="flex flex-wrap gap-3 text-xs pt-2">
+          <a
+            href="/sitemap.xml"
+            target="_blank"
+            rel="noopener noreferrer"
+            className="px-3 py-2 bg-stone-100 rounded-lg font-semibold hover:bg-stone-200"
+          >
+            Visualizar /sitemap.xml
+          </a>
+          <a
+            href="/robots.txt"
+            target="_blank"
+            rel="noopener noreferrer"
+            className="px-3 py-2 bg-stone-100 rounded-lg font-semibold hover:bg-stone-200"
+          >
+            Visualizar /robots.txt
+          </a>
+        </div>
+        {notice && <p className="text-xs text-[#146C3E] font-semibold">{notice}</p>}
+        <button
+          type="button"
+          onClick={async () => {
+            await saveSettings(settingsForm);
+            flash('Configurações de SEO salvas!');
+          }}
+          className="px-5 py-2.5 bg-[#0C3B24] text-white text-xs font-semibold rounded-lg"
+        >
+          Salvar SEO
+        </button>
+      </div>
+    );
+  }
+
+  // =========================================================================
+  // 30. CONFIGURAÇÕES GERAIS
+  // =========================================================================
+  if (sectionId === 'configuracoes') {
+    return (
+      <div className="bg-white border border-stone-200 rounded-xl p-6 space-y-4">
+        <h1 className="font-editorial text-2xl font-bold">Configurações Gerais do Portal</h1>
+        <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+          <input
+            type="text"
+            placeholder="Nome do Portal"
+            value={settingsForm.siteName}
+            onChange={(e) => setSettingsForm({ ...settingsForm, siteName: e.target.value })}
+            className="px-3 py-2 text-sm border border-stone-200 rounded-lg"
+          />
+          <input
+            type="text"
+            placeholder="Slogan"
+            value={settingsForm.slogan}
+            onChange={(e) => setSettingsForm({ ...settingsForm, slogan: e.target.value })}
+            className="px-3 py-2 text-sm border border-stone-200 rounded-lg"
+          />
+          <input
+            type="text"
+            placeholder="WhatsApp oficial"
+            value={settingsForm.whatsapp || ''}
+            onChange={(e) => setSettingsForm({ ...settingsForm, whatsapp: e.target.value })}
+            className="px-3 py-2 text-sm border border-stone-200 rounded-lg"
+          />
+          <input
+            type="number"
+            placeholder="Cota Vercel Blob (MB)"
+            value={settingsForm.blobQuotaMb || 1024}
+            onChange={(e) =>
+              setSettingsForm({ ...settingsForm, blobQuotaMb: Number(e.target.value) })
+            }
+            className="px-3 py-2 text-sm border border-stone-200 rounded-lg"
+          />
+        </div>
+        <DeviceUploadField
+          label="Logotipo Institucional"
+          category="logotipos"
+          defaultTargetSize="miniatura"
+          currentUrl={settingsForm.logoUrl}
+          onUploaded={(url) => setSettingsForm({ ...settingsForm, logoUrl: url })}
+        />
+        {notice && <p className="text-xs text-[#146C3E] font-semibold">{notice}</p>}
+        <button
+          type="button"
+          onClick={async () => {
+            await saveSettings(settingsForm);
+            flash('Configurações gerais aplicadas ao site!');
+          }}
+          className="px-5 py-2.5 bg-[#0C3B24] text-white text-xs font-semibold rounded-lg"
+        >
+          Salvar Configurações
+        </button>
+      </div>
+    );
+  }
+
+  // =========================================================================
+  // 31. SEGURANÇA & BACKUP
+  // =========================================================================
+  if (sectionId === 'seguranca') {
+    const handleBackupDownload = () => {
+      const backupPayload = {
+        exportedAt: new Date().toISOString(),
+        portal: 'Folha Serrana TV',
+        data: state,
+      };
+      const blob = new Blob([JSON.stringify(backupPayload, null, 2)], {
+        type: 'application/json',
+      });
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement('a');
+      a.href = url;
+      a.download = `backup-folha-serrana-${new Date().toISOString().slice(0, 10)}.json`;
+      a.click();
+      URL.revokeObjectURL(url);
+      void logAudit('Backup JSON exportado', 'seguranca', 'Exportação completa dos dados do portal.');
+    };
+
+    return (
+      <div className="space-y-6">
+        <div className="bg-white border border-stone-200 rounded-xl p-6 space-y-4">
+          <div className="flex items-center gap-2">
+            <Shield className="w-5 h-5 text-[#146C3E]" />
+            <h1 className="font-editorial text-2xl font-bold">Segurança & Alteração de Senha</h1>
+          </div>
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 max-w-xl">
+            <input
+              type="password"
+              placeholder="Senha atual"
+              value={pwForm.currentPassword}
+              onChange={(e) => setPwForm({ ...pwForm, currentPassword: e.target.value })}
+              className="px-3 py-2 text-sm border border-stone-200 rounded-lg"
+            />
+            <input
+              type="password"
+              placeholder="Nova senha (mín. 6 caracteres)"
+              value={pwForm.newPassword}
+              onChange={(e) => setPwForm({ ...pwForm, newPassword: e.target.value })}
+              className="px-3 py-2 text-sm border border-stone-200 rounded-lg"
+            />
+          </div>
+          {notice && <p className="text-xs text-[#146C3E] font-semibold">{notice}</p>}
+          <button
+            type="button"
+            onClick={async () => {
+              const res = await fetch('/api/admin/auth/change-password', {
+                method: 'POST',
+                headers: {
+                  'Content-Type': 'application/json',
+                  Authorization: `Bearer ${adminSession?.token || ''}`,
+                },
+                body: JSON.stringify(pwForm),
+              });
+              const data = await res.json();
+              flash(data.message || data.error || 'Solicitação processada.');
+            }}
+            className="px-4 py-2 bg-[#0C3B24] text-white text-xs font-semibold rounded-lg"
+          >
+            Atualizar Senha Administrativa
+          </button>
+        </div>
+
+        <div className="bg-white border border-stone-200 rounded-xl p-6 space-y-3">
+          <h2 className="font-editorial text-lg font-bold">Rotina de Backup do Banco de Dados</h2>
+          <p className="text-xs text-stone-600">
+            Exporte uma cópia estruturada de todas as coleções do portal em formato JSON para guarda segura (não depende do Vercel Blob).
+          </p>
+          <button
+            type="button"
+            onClick={handleBackupDownload}
+            className="inline-flex items-center gap-2 px-4 py-2 bg-stone-900 text-white text-xs font-semibold rounded-lg"
+          >
+            <Download className="w-4 h-4" />
+            Exportar Backup Completo (.JSON)
+          </button>
+        </div>
+      </div>
+    );
+  }
+
+  // =========================================================================
+  // 32. LOGS DO SISTEMA
+  // =========================================================================
+  return (
+    <div className="bg-white border border-stone-200 rounded-xl p-6 space-y-4">
+      <h1 className="font-editorial text-2xl font-bold">Logs & Auditoria do Sistema</h1>
+      {state.auditLogs.length === 0 ? (
+        <p className="text-xs text-stone-500">Nenhuma ação administrativa registrada nesta sessão ainda.</p>
+      ) : (
+        <div className="divide-y divide-stone-100">
+          {state.auditLogs.map((log) => (
+            <div key={log.id} className="py-3 flex flex-wrap justify-between gap-2 text-xs">
+              <div>
+                <p className="font-semibold text-stone-900">
+                  {log.action} · <span className="text-[#146C3E]">{log.module}</span>
+                </p>
+                <p className="text-stone-500">
+                  {log.actorEmail} — {log.details}
+                </p>
+              </div>
+              <span className="text-stone-400 tabular-nums">
+                {new Date(log.createdAt).toLocaleString('pt-BR')}
+              </span>
+            </div>
+          ))}
+        </div>
+      )}
+    </div>
+  );
+};

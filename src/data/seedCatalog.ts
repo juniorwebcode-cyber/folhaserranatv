@@ -1,0 +1,607 @@
+import type {
+  Banner,
+  Category,
+  ClassifiedAd,
+  Company,
+  JobVacancy,
+  MenuItem,
+  NewsArticle,
+  Plan,
+  PortalSettings,
+  PublicService,
+  RadioProgram,
+  RadioSettings,
+  Restaurant,
+  SocialLink,
+  TourismSpot,
+  VideoItem,
+} from '../types/portal';
+
+const NOW = new Date().toISOString();
+
+export const OFFICIAL_LOGO_URL =
+  'https://i.postimg.cc/1tw66PDG/Emblema-Verde-em-Espiral-3D.png';
+
+export const DEFAULT_SETTINGS: PortalSettings = {
+  id: 'default',
+  siteName: 'Folha Serrana TV',
+  slogan: 'UM CANAL A SERVIÇO DO POVO!',
+  logoUrl: OFFICIAL_LOGO_URL,
+  primaryColor: '#146C3E',
+  darkColor: '#0C3B24',
+  accentColor: '#EA580C',
+  whatsapp: '(88) 9 8822-2140',
+  email: 'contato@jornalfolhaserrana.com.br',
+  address: 'Iracema — Ceará · Vale do Jaguaribe',
+  domain: 'https://jornalfolhaserrana.com.br',
+  youtubeChannel: 'https://www.youtube.com/@FolhaSerranaTV',
+  gaMeasurementId: '',
+  searchConsoleCode: '',
+  blobQuotaMb: 1024,
+  updatedAt: NOW,
+};
+
+export const DEFAULT_RADIO_SETTINGS: RadioSettings = {
+  id: 'default',
+  stationName: 'Rádio Web Folha Serrana',
+  streamUrl: 'https://stream.zeno.fm/6ghvx2nys4zuv',
+  tagline: 'A voz de Iracema e do Vale do Jaguaribe — Ao Vivo 24h',
+  logoUrl: OFFICIAL_LOGO_URL,
+  isLive: true,
+  currentProgram: 'Jornalismo & Informação Regional',
+  currentHost: 'Repórter Francisco Filho',
+  updatedAt: NOW,
+};
+
+export const DEFAULT_RADIO_PROGRAMS: RadioProgram[] = [
+  {
+    id: 'prog-1',
+    title: 'Acorda Iracema',
+    host: 'Repórter Francisco Filho',
+    days: 'Segunda a Sexta',
+    startTime: '06:00',
+    endTime: '08:00',
+    description: 'Primeiras notícias do município, previsão do tempo na serra, serviços e participação dos ouvintes.',
+    active: true,
+    createdAt: NOW,
+  },
+  {
+    id: 'prog-2',
+    title: 'Folha Serrana no Ar',
+    host: 'Equipe Folha Serrana TV',
+    days: 'Segunda a Sexta',
+    startTime: '12:00',
+    endTime: '13:30',
+    description: 'Entrevistas ao vivo, reportagens do Vale do Jaguaribe, utilidade pública e destaques do Ceará.',
+    active: true,
+    createdAt: NOW,
+  },
+  {
+    id: 'prog-3',
+    title: 'Sertão, Cultura & Forró',
+    host: 'Programação Musical',
+    days: 'Todos os dias',
+    startTime: '18:00',
+    endTime: '22:00',
+    description: 'Seleção musical nordestina valorizando os artistas de Iracema e da região jaguaribana.',
+    active: true,
+    createdAt: NOW,
+  },
+];
+
+export const DEFAULT_SOCIAL_LINKS: SocialLink[] = [
+  {
+    id: 'social-instagram',
+    platform: 'instagram',
+    label: 'Instagram Oficial',
+    url: 'https://www.instagram.com/folhaserranatv/',
+    handle: '@folhaserranatv',
+    active: true,
+    updatedAt: NOW,
+  },
+  {
+    id: 'social-facebook',
+    platform: 'facebook',
+    label: 'Facebook Oficial',
+    url: 'https://www.facebook.com/folhaserranatv',
+    handle: '/folhaserranatv',
+    active: true,
+    updatedAt: NOW,
+  },
+  {
+    id: 'social-youtube',
+    platform: 'youtube',
+    label: 'YouTube Folha Serrana TV',
+    url: 'https://www.youtube.com/@FolhaSerranaTV',
+    handle: '@FolhaSerranaTV',
+    active: true,
+    updatedAt: NOW,
+  },
+  {
+    id: 'social-whatsapp',
+    platform: 'whatsapp',
+    label: 'WhatsApp da Redação',
+    url: 'https://wa.me/5588988222140',
+    handle: '(88) 9 8822-2140',
+    active: true,
+    updatedAt: NOW,
+  },
+  {
+    id: 'social-site',
+    platform: 'site',
+    label: 'Portal Oficial',
+    url: 'https://jornalfolhaserrana.com.br',
+    handle: 'jornalfolhaserrana.com.br',
+    active: true,
+    updatedAt: NOW,
+  },
+];
+
+export const DEFAULT_CATEGORIES: Category[] = [
+  { id: 'cat-iracema', name: 'Iracema', slug: 'iracema', type: 'news', active: true, order: 1, createdAt: NOW },
+  { id: 'cat-ceara', name: 'Ceará', slug: 'ceara', type: 'news', active: true, order: 2, createdAt: NOW },
+  { id: 'cat-brasil', name: 'Brasil', slug: 'brasil', type: 'news', active: true, order: 3, createdAt: NOW },
+  { id: 'cat-politica', name: 'Política', slug: 'politica', type: 'news', active: true, order: 4, createdAt: NOW },
+  { id: 'cat-policia', name: 'Polícia', slug: 'policia', type: 'news', active: true, order: 5, createdAt: NOW },
+  { id: 'cat-agricultura', name: 'Agricultura', slug: 'agricultura', type: 'news', active: true, order: 6, createdAt: NOW },
+  { id: 'cat-saude', name: 'Saúde', slug: 'saude', type: 'news', active: true, order: 7, createdAt: NOW },
+  { id: 'cat-educacao', name: 'Educação', slug: 'educacao', type: 'news', active: true, order: 8, createdAt: NOW },
+  { id: 'cat-esportes', name: 'Esportes', slug: 'esportes', type: 'news', active: true, order: 9, createdAt: NOW },
+  { id: 'cat-cultura', name: 'Cultura', slug: 'cultura', type: 'news', active: true, order: 10, createdAt: NOW },
+];
+
+export const DEFAULT_NEWS: NewsArticle[] = [
+  {
+    id: 'news-1',
+    title: 'Serra dos Bastiões e estradas vicinais recebem atenção para impulsionar turismo e escoamento em Iracema',
+    slug: 'serra-dos-bastioes-estradas-impulsionam-turismo-iracema',
+    summary:
+      'Região serrana de Iracema concentra potencial ecológico, produção agrícola familiar e novos roteiros de visitação no Vale do Jaguaribe.',
+    content: `A Serra dos Bastiões segue como um dos principais patrimônios naturais e econômicos de Iracema, no interior do Ceará. Moradores das comunidades rurais e empreendedores locais destacam a importância da manutenção dos acessos para facilitar o transporte da produção agrícola e receber visitantes interessados em trilhas, mirantes e gastronomia sertaneja.
+
+Com clima ameno nas áreas mais altas e forte identidade comunitária, a serra reúne propriedades familiares, reservatórios hídricos e pontos de contemplação que movimentam o comércio da sede municipal nos fins de semana.
+
+A redação da Folha Serrana TV acompanha continuamente as demandas da população, os investimentos em infraestrutura rural e o calendário cultural das localidades serranas.`,
+    category: 'Iracema',
+    author: 'Repórter Francisco Filho — Folha Serrana TV',
+    authorId: 'system',
+    coverImageUrl: '/src/assets/images/hero_iracema_serra_1797002065554.jpg',
+    coverCaption: 'Vista panorâmica da cidade e da Serra dos Bastiões em Iracema, Ceará.',
+    coverCredit: 'Folha Serrana TV',
+    status: 'published',
+    featured: true,
+    breaking: true,
+    seoTitle: 'Serra dos Bastiões e desenvolvimento rural em Iracema-CE',
+    seoDescription: 'Acompanhe as notícias de Iracema, Serra dos Bastiões e Vale do Jaguaribe na Folha Serrana TV.',
+    views: 1420,
+    publishedAt: NOW,
+    createdAt: NOW,
+    updatedAt: NOW,
+  },
+  {
+    id: 'news-2',
+    title: 'Agricultura familiar do Vale do Jaguaribe reforça irrigação e diversificação de culturas no campo',
+    slug: 'agricultura-familiar-vale-do-jaguaribe-irrigacao',
+    summary:
+      'Produtores rurais apostam em manejo sustentável de água e assistência técnica para fortalecer a renda das famílias produtoras.',
+    content: `Produtores de Iracema e municípios vizinhos do Vale do Jaguaribe têm ampliado o uso de técnicas de irrigação localizada e diversificação de lavouras para garantir estabilidade ao longo do ano.
+
+Hortaliças, fruticultura, milho e feijão abastecem feiras livres locais e programas de aquisição de alimentos, fortalecendo a segurança alimentar e a economia solidária no campo cearense.`,
+    category: 'Agricultura',
+    author: 'Repórter Francisco Filho — Folha Serrana TV',
+    authorId: 'system',
+    coverImageUrl: '/src/assets/images/news_agro_jaguaribe_1797002067139.jpg',
+    coverCaption: 'Agricultura irrigada fortalece famílias produtoras no Vale do Jaguaribe.',
+    coverCredit: 'Folha Serrana TV',
+    status: 'published',
+    featured: true,
+    seoTitle: 'Agricultura familiar e irrigação no Vale do Jaguaribe',
+    seoDescription: 'Produtores rurais de Iracema e região investem em tecnologia hídrica e diversificação agrícola.',
+    views: 980,
+    publishedAt: NOW,
+    createdAt: NOW,
+    updatedAt: NOW,
+  },
+  {
+    id: 'news-3',
+    title: 'Serviços públicos municipais ampliam atendimento ao cidadão em Saúde, Educação e Assistência Social',
+    slug: 'servicos-publicos-ampliam-atendimento-saude-educacao-ceara',
+    summary:
+      'Confira os canais de atendimento, unidades básicas de saúde, escolas e telefones úteis disponíveis para a população de Iracema.',
+    content: `O acesso rápido às informações sobre serviços públicos essenciais é prioridade para o dia a dia das famílias de Iracema. Na seção de Utilidade Pública da Folha Serrana TV, o morador encontra horários, endereços e contatos de unidades de saúde, escolas, farmácias e órgãos de atendimento.
+
+Acompanhe também pelos nossos canais no rádio e na Web TV os comunicados oficiais de campanhas de vacinação, calendários escolares e atendimentos itinerantes.`,
+    category: 'Saúde',
+    author: 'Repórter Francisco Filho — Folha Serrana TV',
+    authorId: 'system',
+    coverImageUrl: '/src/assets/images/news_civic_center_1797002066479.jpg',
+    coverCaption: 'Centro de serviços e atendimento cívico no Ceará.',
+    coverCredit: 'Folha Serrana TV',
+    status: 'published',
+    featured: true,
+    seoTitle: 'Atendimento em Saúde e utilidade pública em Iracema',
+    seoDescription: 'Guia de serviços públicos, emergências e atendimento em Saúde em Iracema-CE.',
+    views: 845,
+    publishedAt: NOW,
+    createdAt: NOW,
+    updatedAt: NOW,
+  },
+  {
+    id: 'news-4',
+    title: 'Rádio Web e Web TV Folha Serrana conectam Iracema e o Ceará com jornalismo comunitário em tempo real',
+    slug: 'radio-web-e-web-tv-folha-serrana-conectam-iracema',
+    summary:
+      'Transmissão digital 24 horas pelo portal e integração com o YouTube levam informação, música e voz da comunidade para todo o mundo.',
+    content: `Com programação diária na Rádio Web Folha Serrana e reportagens em vídeo no canal @FolhaSerranaTV, o portal consolida um ecossistema de comunicação regional comprometido com a verdade e com o serviço ao povo.
+
+Os ouvintes podem acompanhar a transmissão contínua enquanto navegam pelas notícias, guia comercial, vagas de emprego e agenda cultural sem interrupções.`,
+    category: 'Cultura',
+    author: 'Repórter Francisco Filho — Folha Serrana TV',
+    authorId: 'system',
+    coverImageUrl: '/src/assets/images/studio_webtv_radio_1797002068116.jpg',
+    coverCaption: 'Estúdio integrado de Web TV e Rádio Web.',
+    coverCredit: 'Folha Serrana TV',
+    status: 'published',
+    featured: true,
+    seoTitle: 'Rádio Web e Web TV Folha Serrana ao vivo 24h',
+    seoDescription: 'Ouça a Rádio Web Folha Serrana e assista às reportagens do canal @FolhaSerranaTV.',
+    views: 1120,
+    publishedAt: NOW,
+    createdAt: NOW,
+    updatedAt: NOW,
+  },
+  {
+    id: 'news-5',
+    title: 'Reservatórios do Ceará mantêm monitoramento contínuo para segurança hídrica no Vale do Jaguaribe',
+    slug: 'reservatorios-ceara-monitoramento-seguranca-hidrica-jaguaribe',
+    summary:
+      'Acompanhamento hidrológico orienta prefeituras, irrigantes e abastecimento urbano nas bacias do Médio e Alto Jaguaribe.',
+    content: `O monitoramento diário do volume dos açudes e reservatórios estratégicos do Ceará segue no centro das atenções de gestores públicos e produtores do Vale do Jaguaribe.
+
+Com foco no uso racional da água para consumo humano, dessedentação animal e agricultura irrigada, comitês de bacia reforçam a importância do acompanhamento transparente das cotas ao longo de todo o calendário climático.`,
+    category: 'Ceará',
+    author: 'Redação Folha Serrana TV',
+    authorId: 'system',
+    coverImageUrl: '/src/assets/images/turismo_acude_serra_1797002066531.jpg',
+    coverCaption: 'Reservatório hídrico cercado por serras no interior do Ceará.',
+    coverCredit: 'Folha Serrana TV',
+    status: 'published',
+    featured: false,
+    seoTitle: 'Segurança hídrica e monitoramento no Ceará e Vale do Jaguaribe',
+    seoDescription: 'Panorama do acompanhamento hídrico nos açudes da bacia jaguaribana.',
+    views: 760,
+    publishedAt: NOW,
+    createdAt: NOW,
+    updatedAt: NOW,
+  },
+  {
+    id: 'news-6',
+    title: 'Sessões legislativas debatem prioridades em infraestrutura urbana, feiras livres e transporte escolar',
+    slug: 'sessoes-legislativas-debatem-infraestrutura-transporte-escolar',
+    summary:
+      'Pautas comunitárias encaminhadas por moradores de distritos rurais e bairros da sede concentram discussões de interesse público.',
+    content: `Representantes comunitários e lideranças locais têm acompanhado as pautas voltadas à melhoria das vias urbanas, iluminação pública, apoio às feiras livres e manutenção das rotas de transporte escolar na zona rural.
+
+A transparência nos encaminhamentos e a participação popular nas audiências públicas reforçam o compromisso com o controle social e a prestação de contas à população.`,
+    category: 'Política',
+    author: 'Redação Política — Folha Serrana TV',
+    authorId: 'system',
+    coverImageUrl: '/src/assets/images/news_civic_center_1797002066479.jpg',
+    coverCaption: 'Prédio institucional e debate sobre políticas públicas regionais.',
+    coverCredit: 'Folha Serrana TV',
+    status: 'published',
+    featured: false,
+    seoTitle: 'Debate sobre infraestrutura e transporte escolar na região',
+    seoDescription: 'Acompanhe os destaques políticos e demandas comunitárias de Iracema e região.',
+    views: 690,
+    publishedAt: NOW,
+    createdAt: NOW,
+    updatedAt: NOW,
+  },
+  {
+    id: 'news-7',
+    title: 'Escolas públicas do interior cearense ampliam projetos de leitura, robótica e preparação para o Enem',
+    slug: 'escolas-publicas-ceara-projetos-leitura-robotica-enem',
+    summary:
+      'Iniciativas pedagógicas integradas aproximam estudantes da rede municipal e estadual de novas tecnologias e incentivo à leitura.',
+    content: `Educadores do interior do Ceará destacam os resultados de oficinas de leitura, reforço em matemática e iniciação científica que preparam jovens da região para exames nacionais e formação técnica.
+
+O envolvimento de famílias, professores e gestão escolar consolida avanços importantes na aprendizagem e na permanência dos estudantes em sala de aula.`,
+    category: 'Educação',
+    author: 'Redação Folha Serrana TV',
+    authorId: 'system',
+    status: 'published',
+    featured: false,
+    views: 540,
+    publishedAt: NOW,
+    createdAt: NOW,
+    updatedAt: NOW,
+  },
+  {
+    id: 'news-8',
+    title: 'Campeonatos amadores movimentam estádios e arenas comunitárias entre distritos do Vale do Jaguaribe',
+    slug: 'campeonatos-amadores-movimentam-estadios-vale-do-jaguaribe',
+    summary:
+      'Torneios de futebol de campo e futsal reúnem torcedores, atletas locais e fortalecem o esporte comunitário nos fins de semana.',
+    content: `O esporte amador segue sendo um dos maiores pontos de encontro das famílias em Iracema e cidades vizinhas. Equipes da sede e das comunidades rurais disputam competições regionais que revelam jovens talentos e movimentam o comércio ao redor dos campos.
+
+A Folha Serrana TV acompanha os placares, entrevistas com atletas e destaques das rodadas esportivas na programação da Rádio Web.`,
+    category: 'Esportes',
+    author: 'Esportes Folha Serrana TV',
+    authorId: 'system',
+    status: 'published',
+    featured: false,
+    views: 615,
+    publishedAt: NOW,
+    createdAt: NOW,
+    updatedAt: NOW,
+  },
+  {
+    id: 'news-9',
+    title: 'Operações preventivas reforçam patrulhamento nas rodovias estaduais e orientam condutores no interior',
+    slug: 'operacoes-preventivas-reforcam-patrulhamento-rodovias-interior',
+    summary:
+      'Ações educativas e fiscalização de trânsito buscam reduzir sinistros em trechos de acesso aos municípios jaguaribanos.',
+    content: `Equipes de segurança viária e policiamento preventivo intensificam orientações aos motoristas e motociclistas que trafegam pelas rodovias de ligação entre Iracema, Pereiro, Ererê, Potiretama e Jaguaribe.
+
+O uso obrigatório de capacete, respeito aos limites de velocidade e revisão periódica de freios e faróis estão entre as recomendações principais para viagens seguras.`,
+    category: 'Polícia',
+    author: 'Plantão Regional — Folha Serrana TV',
+    authorId: 'system',
+    status: 'published',
+    featured: false,
+    views: 710,
+    publishedAt: NOW,
+    createdAt: NOW,
+    updatedAt: NOW,
+  },
+  {
+    id: 'news-10',
+    title: 'Programas nacionais de crédito rural e microempreendedorismo ampliam atendimento a pequenos negócios',
+    slug: 'programas-nacionais-credito-rural-microempreendedorismo',
+    summary:
+      'Linhas voltadas a agricultores familiares e MEIs facilitam regularização fiscal, capital de giro e acesso a equipamentos.',
+    content: `Empreendedores individuais e produtores rurais de todo o país contam com canais atualizados de orientação para formalização, emissão de notas e acesso a linhas de financiamento com taxas diferenciadas.
+
+No comércio local de cidades do interior, a formalização amplia a capacidade de venda para órgãos públicos e melhora a competitividade de prestadores de serviço.`,
+    category: 'Brasil',
+    author: 'Economia & Brasil — Folha Serrana TV',
+    authorId: 'system',
+    status: 'published',
+    featured: false,
+    views: 530,
+    publishedAt: NOW,
+    createdAt: NOW,
+    updatedAt: NOW,
+  },
+];
+
+export const DEFAULT_TOURISM: TourismSpot[] = [
+  {
+    id: 'tour-1',
+    name: 'Serra dos Bastiões',
+    category: 'Serra',
+    location: 'Zona Rural de Iracema — CE',
+    description:
+      'Formação serrana emblemática de Iracema, com trilhas ecológicas, mirantes naturais, clima ameno nas altitudes e comunidades tradicionais acolhedoras.',
+    imageUrl: '/src/assets/images/hero_iracema_serra_1797002065554.jpg',
+    highlights: 'Mirantes naturais, caminhadas matinais, agricultura familiar e clima serrano.',
+    status: 'active',
+    createdAt: NOW,
+  },
+  {
+    id: 'tour-2',
+    name: 'Açude & Orla dos Bastiões',
+    category: 'Açude',
+    location: 'Iracema — Vale do Jaguaribe',
+    description:
+      'Espelho d’água cercado pelas elevações da serra, procurado para contemplação do pôr do sol, lazer familiar e culinária típica nas proximidades.',
+    imageUrl: '/src/assets/images/turismo_acude_serra_1797002066531.jpg',
+    highlights: 'Pôr do sol, fotografia de paisagem e áreas de convivência.',
+    status: 'active',
+    createdAt: NOW,
+  },
+];
+
+export const DEFAULT_RESTAURANTS: Restaurant[] = [
+  {
+    id: 'rest-1',
+    name: 'Sabor da Serra — Cozinha Regional',
+    type: 'Restaurante',
+    cuisine: 'Culinária Nordestina e Sertaneja',
+    address: 'Centro, Iracema — CE',
+    whatsapp: '5588988222140',
+    hours: 'Terça a Domingo · 11h00 às 22h00',
+    imageUrl: '/src/assets/images/gastronomia_sertao_1797002066097.jpg',
+    description: 'Pratos típicos preparados na hora com carne de sol, queijo coalho assado, baião de dois e macaxeira.',
+    status: 'active',
+    createdAt: NOW,
+  },
+];
+
+export const DEFAULT_MENUS: MenuItem[] = [
+  {
+    id: 'menu-1',
+    restaurantId: 'rest-1',
+    restaurantName: 'Sabor da Serra — Cozinha Regional',
+    name: 'Carne de Sol Completa na Brasa',
+    category: 'Pratos Principais',
+    description: 'Carne de sol macia acebolada, baião de dois, macaxeira cozida, queijo coalho e vinagrete (serve 2 pessoas).',
+    price: 78.0,
+    isCombo: true,
+    imageUrl: '/src/assets/images/gastronomia_sertao_1797002066097.jpg',
+    available: true,
+    createdAt: NOW,
+  },
+  {
+    id: 'menu-2',
+    restaurantId: 'rest-1',
+    restaurantName: 'Sabor da Serra — Cozinha Regional',
+    name: 'Espeto de Queijo Coalho com Mel de Engenho',
+    category: 'Entradas',
+    description: 'Queijo coalho artesanal grelhado na chapa com fio de mel de engenho.',
+    price: 22.0,
+    isCombo: false,
+    available: true,
+    createdAt: NOW,
+  },
+];
+
+export const DEFAULT_PLANS: Plan[] = [
+  {
+    id: 'plan-basico',
+    name: 'Básico',
+    slug: 'basico',
+    price: 99,
+    billingCycle: 'monthly',
+    description: 'Presença oficial no Guia Comercial de Iracema e região.',
+    features: [
+      'Página própria no Guia Comercial',
+      'Logotipo, endereço, horários e WhatsApp direto',
+      'Indexação no Google (Schema LocalBusiness)',
+    ],
+    active: true,
+    highlighted: false,
+    order: 1,
+  },
+  {
+    id: 'plan-destaque',
+    name: 'Destaque',
+    slug: 'destaque',
+    price: 199,
+    billingCycle: 'monthly',
+    description: 'Visibilidade ampliada com banner rotativo e promoções.',
+    features: [
+      'Tudo do Plano Básico',
+      'Banner em páginas internas de notícias',
+      'Divulgação de promoções e cardápio digital',
+      'Relatório mensal de visualizações e cliques',
+    ],
+    active: true,
+    highlighted: true,
+    order: 2,
+  },
+  {
+    id: 'plan-premium',
+    name: 'Premium',
+    slug: 'premium',
+    price: 349,
+    billingCycle: 'monthly',
+    description: 'Banner na página inicial + menções na Rádio Web Folha Serrana.',
+    features: [
+      'Tudo do Plano Destaque',
+      'Banner de destaque na Página Inicial',
+      'Inserções diárias na Rádio Web Folha Serrana',
+      'Produção de texto comercial com apoio editorial',
+    ],
+    active: true,
+    highlighted: false,
+    order: 3,
+  },
+  {
+    id: 'plan-patrocinador',
+    name: 'Patrocinador',
+    slug: 'patrocinador',
+    price: 590,
+    billingCycle: 'monthly',
+    description: 'Patrocínio oficial de programas da Web TV e topo do portal.',
+    features: [
+      'Selo de Empresa Patrocinadora na Home',
+      'Vinheta na Web TV @FolhaSerranaTV e Rádio',
+      'Matéria institucional semestral',
+      'Atendimento comercial prioritário',
+    ],
+    active: true,
+    highlighted: false,
+    order: 4,
+  },
+  {
+    id: 'plan-empresarial',
+    name: 'Empresarial',
+    slug: 'empresarial',
+    price: 890,
+    billingCycle: 'monthly',
+    description: 'Pacote completo multiplataforma para grandes marcas regionais.',
+    features: [
+      'Cobertura completa: Portal + Web TV + Rádio + Redes',
+      'Banners exclusivos topo e matérias especiais',
+      'Gestão dedicada de campanhas e métricas',
+    ],
+    active: true,
+    highlighted: false,
+    order: 5,
+  },
+];
+
+export const DEFAULT_PUBLIC_SERVICES: PublicService[] = [
+  {
+    id: 'srv-1',
+    name: 'SAMU — Serviço de Atendimento Móvel de Urgência',
+    category: 'Hospital',
+    phone: '192',
+    hours: '24 horas',
+    notes: 'Emergências médicas em todo o município e região.',
+    active: true,
+    createdAt: NOW,
+  },
+  {
+    id: 'srv-2',
+    name: 'Polícia Militar — Emergência',
+    category: 'Segurança',
+    phone: '190',
+    hours: '24 horas',
+    notes: 'Atendimento policial imediato no Vale do Jaguaribe.',
+    active: true,
+    createdAt: NOW,
+  },
+  {
+    id: 'srv-3',
+    name: 'Corpo de Bombeiros',
+    category: 'Segurança',
+    phone: '193',
+    hours: '24 horas',
+    notes: 'Incêndios, resgates e ocorrências de defesa civil.',
+    active: true,
+    createdAt: NOW,
+  },
+  {
+    id: 'srv-4',
+    name: 'Redação & Plantão Folha Serrana TV',
+    category: 'Telefone Útil',
+    phone: '(88) 9 8822-2140',
+    address: 'Iracema — CE',
+    hours: 'Segunda a Sábado · 07h00 às 19h00',
+    notes: 'Envie denúncias, fotos, pautas comunitárias e comunicados pelo WhatsApp.',
+    active: true,
+    createdAt: NOW,
+  },
+];
+
+export const BUSINESS_CATEGORIES = [
+  'Restaurantes',
+  'Lanchonetes',
+  'Farmácias',
+  'Mercados',
+  'Pousadas',
+  'Clínicas',
+  'Oficinas',
+  'Autopeças',
+  'Postos',
+  'Lojas',
+  'Construção',
+  'Informática',
+  'Tecnologia',
+  'Internet',
+  'Beleza',
+  'Serviços',
+  'Agricultura',
+  'Transporte',
+  'Turismo',
+  'Bares',
+] as const;
+
+export const DEFAULT_COMPANIES: Company[] = [];
+export const DEFAULT_VIDEOS: VideoItem[] = [];
+export const DEFAULT_JOBS: JobVacancy[] = [];
+export const DEFAULT_CLASSIFIEDS: ClassifiedAd[] = [];
+export const DEFAULT_BANNERS: Banner[] = [];
