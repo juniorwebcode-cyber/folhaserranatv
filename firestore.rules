@@ -1,0 +1,773 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    // Global safety net: default-deny catch-all
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    // Core primitives
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isVerifiedUser() {
+      return isSignedIn() && request.auth.token.email_verified == true;
+    }
+
+    function isOwner(uid) {
+      return isSignedIn() && request.auth.uid == uid;
+    }
+
+    function isBootstrapOwnerEmail() {
+      return isVerifiedUser() && (
+        request.auth.token.email == 'jonasthugsantos@gmail.com' ||
+        request.auth.token.email == 'admin@x.com'
+      );
+    }
+
+    function isAdmin() {
+      return isBootstrapOwnerEmail() || (
+        isVerifiedUser() &&
+        exists(/databases/$(database)/documents/admins/$(request.auth.uid)) &&
+        get(/databases/$(database)/documents/admins/$(request.auth.uid)).data.active == true
+      );
+    }
+
+    function hasStaffRole(allowedRoles) {
+      return isVerifiedUser() &&
+        exists(/databases/$(database)/documents/users/$(request.auth.uid)) &&
+        get(/databases/$(database)/documents/users/$(request.auth.uid)).data.active == true &&
+        get(/databases/$(database)/documents/users/$(request.auth.uid)).data.role in allowedRoles;
+    }
+
+    function isEditorOrAdmin() {
+      return isAdmin() || hasStaffRole(['SUPERADMINISTRADOR', 'EDITOR', 'JORNALISTA']);
+    }
+
+    function isCommercialOrAdmin() {
+      return isAdmin() || hasStaffRole(['SUPERADMINISTRADOR', 'COMERCIAL']);
+    }
+
+    function isValidStr(val, minLen, maxLen) {
+      return val is string && val.size() >= minLen && val.size() <= maxLen;
+    }
+
+    function isOptionalStr(data, field, maxLen) {
+      return !(field in data) || (data[field] is string && data[field].size() <= maxLen);
+    }
+
+    // Entity validators (synchronized with firebase-blueprint.json)
+    function isValidAdminUser(data) {
+      return data.keys().hasAll(['uid', 'email', 'role', 'active', 'createdAt']) &&
+        data.keys().hasOnly(['uid', 'email', 'role', 'active', 'createdAt']) &&
+        isValidId(data.uid) &&
+        isValidStr(data.email, 3, 200) &&
+        data.role in ['SUPERADMINISTRADOR', 'EDITOR', 'JORNALISTA', 'COMERCIAL', 'ANUNCIANTE'] &&
+        data.active is bool &&
+        isValidStr(data.createdAt, 4, 40);
+    }
+
+    function isValidUserProfile(data) {
+      return data.keys().hasAll(['uid', 'name', 'email', 'role', 'active', 'createdAt', 'updatedAt']) &&
+        data.keys().hasOnly(['uid', 'name', 'email', 'phone', 'role', 'active', 'mustChangePassword', 'avatarUrl', 'createdAt', 'updatedAt']) &&
+        isValidId(data.uid) &&
+        isValidStr(data.name, 2, 120) &&
+        isValidStr(data.email, 3, 200) &&
+        isOptionalStr(data, 'phone', 30) &&
+        data.role in ['SUPERADMINISTRADOR', 'EDITOR', 'JORNALISTA', 'COMERCIAL', 'ANUNCIANTE'] &&
+        data.active is bool &&
+        (!('mustChangePassword' in data) || data.mustChangePassword is bool) &&
+        isOptionalStr(data, 'avatarUrl', 600) &&
+        isValidStr(data.createdAt, 4, 40) &&
+        isValidStr(data.updatedAt, 4, 40);
+    }
+
+    function isValidRoleDefinition(data) {
+      return data.keys().hasAll(['name', 'label', 'updatedAt']) &&
+        data.keys().hasOnly(['name', 'label', 'description', 'updatedAt']) &&
+        data.name in ['SUPERADMINISTRADOR', 'EDITOR', 'JORNALISTA', 'COMERCIAL', 'ANUNCIANTE'] &&
+        isValidStr(data.label, 2, 80) &&
+        isOptionalStr(data, 'description', 300) &&
+        isValidStr(data.updatedAt, 4, 40);
+    }
+
+    function isValidPermissionRule(data) {
+      return data.keys().hasAll(['role', 'module', 'canRead', 'canWrite', 'canPublish', 'canDelete', 'updatedAt']) &&
+        data.keys().hasOnly(['role', 'module', 'canRead', 'canWrite', 'canPublish', 'canDelete', 'updatedAt']) &&
+        data.role in ['SUPERADMINISTRADOR', 'EDITOR', 'JORNALISTA', 'COMERCIAL', 'ANUNCIANTE'] &&
+        isValidStr(data.module, 2, 80) &&
+        data.canRead is bool &&
+        data.canWrite is bool &&
+        data.canPublish is bool &&
+        data.canDelete is bool &&
+        isValidStr(data.updatedAt, 4, 40);
+    }
+
+    function isValidNewsArticle(data) {
+      return data.keys().hasAll(['title', 'slug', 'summary', 'content', 'category', 'author', 'authorId', 'status', 'featured', 'views', 'createdAt', 'updatedAt']) &&
+        data.keys().hasOnly(['title', 'slug', 'summary', 'content', 'category', 'author', 'authorId', 'coverImageUrl', 'coverCaption', 'coverCredit', 'youtubeUrl', 'status', 'featured', 'breaking', 'seoTitle', 'seoDescription', 'views', 'publishedAt', 'scheduledFor', 'createdAt', 'updatedAt']) &&
+        isValidStr(data.title, 5, 220) &&
+        isValidStr(data.slug, 3, 220) && data.slug.matches('^[a-z0-9\\-]+$') &&
+        isValidStr(data.summary, 10, 600) &&
+        isValidStr(data.content, 20, 50000) &&
+        isValidStr(data.category, 2, 60) &&
+        isValidStr(data.author, 2, 140) &&
+        isValidId(data.authorId) &&
+        isOptionalStr(data, 'coverImageUrl', 800) &&
+        isOptionalStr(data, 'coverCaption', 300) &&
+        isOptionalStr(data, 'coverCredit', 160) &&
+        isOptionalStr(data, 'youtubeUrl', 400) &&
+        data.status in ['draft', 'scheduled', 'published', 'archived'] &&
+        data.featured is bool &&
+        (!('breaking' in data) || data.breaking is bool) &&
+        isOptionalStr(data, 'seoTitle', 160) &&
+        isOptionalStr(data, 'seoDescription', 320) &&
+        data.views is number && data.views >= 0 &&
+        isOptionalStr(data, 'publishedAt', 40) &&
+        isOptionalStr(data, 'scheduledFor', 40) &&
+        isValidStr(data.createdAt, 4, 40) &&
+        isValidStr(data.updatedAt, 4, 40);
+    }
+
+    function isValidCategory(data) {
+      return data.keys().hasAll(['name', 'slug', 'type', 'active', 'order', 'createdAt']) &&
+        data.keys().hasOnly(['name', 'slug', 'description', 'type', 'active', 'order', 'createdAt']) &&
+        isValidStr(data.name, 2, 80) &&
+        isValidStr(data.slug, 2, 80) && data.slug.matches('^[a-z0-9\\-]+$') &&
+        isOptionalStr(data, 'description', 300) &&
+        data.type in ['news', 'business', 'classified', 'tourism'] &&
+        data.active is bool &&
+        data.order is number &&
+        isValidStr(data.createdAt, 4, 40);
+    }
+
+    function isValidMediaAsset(data) {
+      return data.keys().hasAll(['originalName', 'storedName', 'url', 'mimeType', 'originalSize', 'finalSize', 'category', 'visibility', 'uploadedBy', 'status', 'createdAt']) &&
+        data.keys().hasOnly(['originalName', 'storedName', 'url', 'mimeType', 'originalSize', 'finalSize', 'category', 'visibility', 'referenceId', 'uploadedBy', 'status', 'createdAt']) &&
+        isValidStr(data.originalName, 1, 260) &&
+        isValidStr(data.storedName, 1, 260) &&
+        isValidStr(data.url, 1, 1000) &&
+        isValidStr(data.mimeType, 3, 120) &&
+        data.originalSize is number && data.originalSize >= 0 &&
+        data.finalSize is number && data.finalSize >= 0 &&
+        data.category in ['noticias', 'capas', 'galerias', 'videos', 'empresas', 'logotipos', 'turismo', 'restaurantes', 'cardapios', 'banners', 'publicidade', 'documentos', 'curriculos'] &&
+        data.visibility in ['public', 'private'] &&
+        isOptionalStr(data, 'referenceId', 128) &&
+        isValidStr(data.uploadedBy, 1, 128) &&
+        data.status in ['active', 'trash', 'deleted'] &&
+        isValidStr(data.createdAt, 4, 40);
+    }
+
+    function isValidVideoItem(data) {
+      return data.keys().hasAll(['title', 'category', 'featured', 'isLive', 'views', 'status', 'createdAt']) &&
+        data.keys().hasOnly(['title', 'description', 'youtubeUrl', 'youtubeId', 'videoUrl', 'thumbnailUrl', 'category', 'featured', 'isLive', 'views', 'status', 'createdAt']) &&
+        isValidStr(data.title, 3, 200) &&
+        isOptionalStr(data, 'description', 2000) &&
+        isOptionalStr(data, 'youtubeUrl', 500) &&
+        isOptionalStr(data, 'youtubeId', 64) &&
+        isOptionalStr(data, 'videoUrl', 800) &&
+        isOptionalStr(data, 'thumbnailUrl', 800) &&
+        data.category in ['recentes', 'reportagens', 'entrevistas', 'programas', 'ao_vivo', 'playlists'] &&
+        data.featured is bool &&
+        data.isLive is bool &&
+        data.views is number && data.views >= 0 &&
+        data.status in ['published', 'draft'] &&
+        isValidStr(data.createdAt, 4, 40);
+    }
+
+    function isValidRadioSettings(data) {
+      return data.keys().hasAll(['stationName', 'streamUrl', 'isLive', 'updatedAt']) &&
+        data.keys().hasOnly(['stationName', 'streamUrl', 'tagline', 'logoUrl', 'isLive', 'currentProgram', 'currentHost', 'updatedAt']) &&
+        isValidStr(data.stationName, 2, 120) &&
+        isValidStr(data.streamUrl, 5, 600) &&
+        isOptionalStr(data, 'tagline', 200) &&
+        isOptionalStr(data, 'logoUrl', 800) &&
+        data.isLive is bool &&
+        isOptionalStr(data, 'currentProgram', 140) &&
+        isOptionalStr(data, 'currentHost', 140) &&
+        isValidStr(data.updatedAt, 4, 40);
+    }
+
+    function isValidRadioProgram(data) {
+      return data.keys().hasAll(['title', 'host', 'days', 'startTime', 'endTime', 'active', 'createdAt']) &&
+        data.keys().hasOnly(['title', 'host', 'days', 'startTime', 'endTime', 'description', 'active', 'createdAt']) &&
+        isValidStr(data.title, 2, 140) &&
+        isValidStr(data.host, 2, 120) &&
+        isValidStr(data.days, 2, 80) &&
+        isValidStr(data.startTime, 4, 10) &&
+        isValidStr(data.endTime, 4, 10) &&
+        isOptionalStr(data, 'description', 400) &&
+        data.active is bool &&
+        isValidStr(data.createdAt, 4, 40);
+    }
+
+    function isValidSocialLink(data) {
+      return data.keys().hasAll(['platform', 'label', 'url', 'active', 'updatedAt']) &&
+        data.keys().hasOnly(['platform', 'label', 'url', 'handle', 'active', 'updatedAt']) &&
+        data.platform in ['instagram', 'facebook', 'youtube', 'whatsapp', 'site'] &&
+        isValidStr(data.label, 2, 80) &&
+        isValidStr(data.url, 4, 500) &&
+        isOptionalStr(data, 'handle', 120) &&
+        data.active is bool &&
+        isValidStr(data.updatedAt, 4, 40);
+    }
+
+    function isValidCompany(data) {
+      return data.keys().hasAll(['name', 'slug', 'category', 'status', 'featured', 'createdAt', 'updatedAt']) &&
+        data.keys().hasOnly(['name', 'slug', 'category', 'description', 'address', 'city', 'phone', 'whatsapp', 'instagram', 'hours', 'logoUrl', 'coverUrl', 'services', 'promotions', 'planId', 'ownerId', 'status', 'featured', 'createdAt', 'updatedAt']) &&
+        isValidStr(data.name, 2, 140) &&
+        isValidStr(data.slug, 2, 160) && data.slug.matches('^[a-z0-9\\-]+$') &&
+        isValidStr(data.category, 2, 60) &&
+        isOptionalStr(data, 'description', 2500) &&
+        isOptionalStr(data, 'address', 300) &&
+        isOptionalStr(data, 'city', 100) &&
+        isOptionalStr(data, 'phone', 40) &&
+        isOptionalStr(data, 'whatsapp', 40) &&
+        isOptionalStr(data, 'instagram', 200) &&
+        isOptionalStr(data, 'hours', 200) &&
+        isOptionalStr(data, 'logoUrl', 800) &&
+        isOptionalStr(data, 'coverUrl', 800) &&
+        isOptionalStr(data, 'services', 1000) &&
+        isOptionalStr(data, 'promotions', 1000) &&
+        isOptionalStr(data, 'planId', 80) &&
+        isOptionalStr(data, 'ownerId', 128) &&
+        data.status in ['active', 'pending', 'inactive'] &&
+        data.featured is bool &&
+        isValidStr(data.createdAt, 4, 40) &&
+        isValidStr(data.updatedAt, 4, 40);
+    }
+
+    function isValidAdvertisement(data) {
+      return data.keys().hasAll(['title', 'placement', 'impressions', 'clicks', 'status', 'createdAt']) &&
+        data.keys().hasOnly(['title', 'companyId', 'companyName', 'placement', 'imageUrl', 'targetUrl', 'impressions', 'clicks', 'status', 'expiresAt', 'createdAt']) &&
+        isValidStr(data.title, 2, 160) &&
+        isOptionalStr(data, 'companyId', 128) &&
+        isOptionalStr(data, 'companyName', 160) &&
+        data.placement in ['topo', 'home_destaque', 'lateral', 'noticia', 'rodape', 'patrocinador'] &&
+        isOptionalStr(data, 'imageUrl', 800) &&
+        isOptionalStr(data, 'targetUrl', 600) &&
+        data.impressions is number && data.impressions >= 0 &&
+        data.clicks is number && data.clicks >= 0 &&
+        data.status in ['active', 'pending', 'expired', 'paused'] &&
+        isOptionalStr(data, 'expiresAt', 40) &&
+        isValidStr(data.createdAt, 4, 40);
+    }
+
+    function isValidPlan(data) {
+      return data.keys().hasAll(['name', 'slug', 'price', 'billingCycle', 'active', 'order']) &&
+        data.keys().hasOnly(['name', 'slug', 'price', 'billingCycle', 'description', 'features', 'active', 'highlighted', 'order']) &&
+        isValidStr(data.name, 2, 80) &&
+        isValidStr(data.slug, 2, 80) &&
+        data.price is number && data.price >= 0 &&
+        data.billingCycle in ['monthly', 'quarterly', 'annual', 'one_time'] &&
+        isOptionalStr(data, 'description', 600) &&
+        (!('features' in data) || (data.features is list && data.features.size() <= 20 && (data.features.size() == 0 || data.features[0] is string))) &&
+        data.active is bool &&
+        (!('highlighted' in data) || data.highlighted is bool) &&
+        data.order is number;
+    }
+
+    function isValidSubscription(data) {
+      return data.keys().hasAll(['companyName', 'planId', 'planName', 'amount', 'status', 'createdAt']) &&
+        data.keys().hasOnly(['companyName', 'contactEmail', 'planId', 'planName', 'amount', 'status', 'ownerId', 'nextBillingDate', 'createdAt']) &&
+        isValidStr(data.companyName, 2, 160) &&
+        isOptionalStr(data, 'contactEmail', 200) &&
+        isValidStr(data.planId, 1, 128) &&
+        isValidStr(data.planName, 2, 80) &&
+        data.amount is number && data.amount >= 0 &&
+        data.status in ['active', 'pending', 'overdue', 'canceled'] &&
+        isOptionalStr(data, 'ownerId', 128) &&
+        isOptionalStr(data, 'nextBillingDate', 40) &&
+        isValidStr(data.createdAt, 4, 40);
+    }
+
+    function isValidPayment(data) {
+      return data.keys().hasAll(['companyName', 'amount', 'method', 'status', 'createdAt']) &&
+        data.keys().hasOnly(['companyName', 'planName', 'amount', 'method', 'provider', 'externalId', 'status', 'ownerId', 'paidAt', 'createdAt']) &&
+        isValidStr(data.companyName, 2, 160) &&
+        isOptionalStr(data, 'planName', 80) &&
+        data.amount is number && data.amount >= 0 &&
+        data.method in ['pix', 'boleto', 'cartao'] &&
+        isOptionalStr(data, 'provider', 60) &&
+        isOptionalStr(data, 'externalId', 160) &&
+        data.status in ['approved', 'pending', 'refused', 'refunded'] &&
+        isOptionalStr(data, 'ownerId', 128) &&
+        isOptionalStr(data, 'paidAt', 40) &&
+        isValidStr(data.createdAt, 4, 40);
+    }
+
+    function isValidJobVacancy(data) {
+      return data.keys().hasAll(['title', 'company', 'city', 'type', 'status', 'views', 'applicationsCount', 'createdAt']) &&
+        data.keys().hasOnly(['title', 'company', 'city', 'type', 'salary', 'description', 'requirements', 'contact', 'deadline', 'status', 'views', 'applicationsCount', 'createdAt']) &&
+        isValidStr(data.title, 3, 160) &&
+        isValidStr(data.company, 2, 140) &&
+        isValidStr(data.city, 2, 100) &&
+        data.type in ['CLT', 'Temporário', 'Estágio', 'Autônomo', 'PJ'] &&
+        isOptionalStr(data, 'salary', 80) &&
+        isOptionalStr(data, 'description', 3000) &&
+        isOptionalStr(data, 'requirements', 1500) &&
+        isOptionalStr(data, 'contact', 160) &&
+        isOptionalStr(data, 'deadline', 40) &&
+        data.status in ['active', 'pending', 'closed'] &&
+        data.views is number && data.views >= 0 &&
+        data.applicationsCount is number && data.applicationsCount >= 0 &&
+        isValidStr(data.createdAt, 4, 40);
+    }
+
+    function isValidResume(data) {
+      return data.keys().hasAll(['fullName', 'city', 'template', 'createdAt']) &&
+        data.keys().hasOnly(['fullName', 'email', 'phone', 'city', 'objective', 'experience', 'education', 'skills', 'template', 'ownerId', 'pdfUrl', 'createdAt']) &&
+        isValidStr(data.fullName, 2, 140) &&
+        isOptionalStr(data, 'email', 200) &&
+        isOptionalStr(data, 'phone', 40) &&
+        isValidStr(data.city, 2, 100) &&
+        isOptionalStr(data, 'objective', 600) &&
+        isOptionalStr(data, 'experience', 4000) &&
+        isOptionalStr(data, 'education', 2000) &&
+        isOptionalStr(data, 'skills', 1000) &&
+        data.template in ['classico', 'moderno', 'executivo'] &&
+        isOptionalStr(data, 'ownerId', 128) &&
+        isOptionalStr(data, 'pdfUrl', 800) &&
+        isValidStr(data.createdAt, 4, 40);
+    }
+
+    function isValidTourismSpot(data) {
+      return data.keys().hasAll(['name', 'category', 'status', 'createdAt']) &&
+        data.keys().hasOnly(['name', 'category', 'location', 'description', 'imageUrl', 'highlights', 'status', 'createdAt']) &&
+        isValidStr(data.name, 2, 160) &&
+        data.category in ['Serra', 'Açude', 'Balneário', 'Trilha', 'Comunidade', 'Evento', 'Cultura'] &&
+        isOptionalStr(data, 'location', 200) &&
+        isOptionalStr(data, 'description', 4000) &&
+        isOptionalStr(data, 'imageUrl', 800) &&
+        isOptionalStr(data, 'highlights', 600) &&
+        data.status in ['active', 'draft'] &&
+        isValidStr(data.createdAt, 4, 40);
+    }
+
+    function isValidRestaurant(data) {
+      return data.keys().hasAll(['name', 'type', 'status', 'createdAt']) &&
+        data.keys().hasOnly(['name', 'type', 'cuisine', 'address', 'whatsapp', 'hours', 'imageUrl', 'description', 'status', 'createdAt']) &&
+        isValidStr(data.name, 2, 160) &&
+        data.type in ['Restaurante', 'Lanchonete', 'Pousada', 'Bar', 'Café'] &&
+        isOptionalStr(data, 'cuisine', 100) &&
+        isOptionalStr(data, 'address', 240) &&
+        isOptionalStr(data, 'whatsapp', 40) &&
+        isOptionalStr(data, 'hours', 140) &&
+        isOptionalStr(data, 'imageUrl', 800) &&
+        isOptionalStr(data, 'description', 1500) &&
+        data.status in ['active', 'pending'] &&
+        isValidStr(data.createdAt, 4, 40);
+    }
+
+    function isValidMenuItem(data) {
+      return data.keys().hasAll(['restaurantId', 'name', 'price', 'available', 'createdAt']) &&
+        data.keys().hasOnly(['restaurantId', 'restaurantName', 'name', 'category', 'description', 'price', 'isCombo', 'imageUrl', 'available', 'createdAt']) &&
+        isValidId(data.restaurantId) &&
+        isOptionalStr(data, 'restaurantName', 160) &&
+        isValidStr(data.name, 2, 140) &&
+        isOptionalStr(data, 'category', 80) &&
+        isOptionalStr(data, 'description', 400) &&
+        data.price is number && data.price >= 0 &&
+        (!('isCombo' in data) || data.isCombo is bool) &&
+        isOptionalStr(data, 'imageUrl', 800) &&
+        data.available is bool &&
+        isValidStr(data.createdAt, 4, 40);
+    }
+
+    function isValidClassifiedAd(data) {
+      return data.keys().hasAll(['title', 'category', 'status', 'createdAt']) &&
+        data.keys().hasOnly(['title', 'category', 'price', 'city', 'description', 'contact', 'imageUrl', 'status', 'createdAt']) &&
+        isValidStr(data.title, 3, 160) &&
+        data.category in ['Imóveis', 'Veículos', 'Produtos', 'Serviços', 'Oportunidades'] &&
+        isOptionalStr(data, 'price', 60) &&
+        isOptionalStr(data, 'city', 100) &&
+        isOptionalStr(data, 'description', 2000) &&
+        isOptionalStr(data, 'contact', 120) &&
+        isOptionalStr(data, 'imageUrl', 800) &&
+        data.status in ['active', 'pending', 'sold', 'expired'] &&
+        isValidStr(data.createdAt, 4, 40);
+    }
+
+    function isValidBanner(data) {
+      return data.keys().hasAll(['title', 'slot', 'impressions', 'clicks', 'active', 'createdAt']) &&
+        data.keys().hasOnly(['title', 'slot', 'imageUrl', 'targetUrl', 'advertiser', 'impressions', 'clicks', 'active', 'createdAt']) &&
+        isValidStr(data.title, 2, 140) &&
+        data.slot in ['topo', 'meio', 'lateral', 'rodape', 'mobile'] &&
+        isOptionalStr(data, 'imageUrl', 800) &&
+        isOptionalStr(data, 'targetUrl', 600) &&
+        isOptionalStr(data, 'advertiser', 140) &&
+        data.impressions is number && data.impressions >= 0 &&
+        data.clicks is number && data.clicks >= 0 &&
+        data.active is bool &&
+        isValidStr(data.createdAt, 4, 40);
+    }
+
+    function isValidContactMessage(data) {
+      return data.keys().hasAll(['name', 'email', 'subject', 'message', 'status', 'createdAt']) &&
+        data.keys().hasOnly(['name', 'email', 'phone', 'subject', 'message', 'status', 'createdAt']) &&
+        isValidStr(data.name, 2, 120) &&
+        isValidStr(data.email, 3, 200) &&
+        isOptionalStr(data, 'phone', 40) &&
+        isValidStr(data.subject, 2, 160) &&
+        isValidStr(data.message, 5, 4000) &&
+        data.status in ['new', 'read', 'replied'] &&
+        isValidStr(data.createdAt, 4, 40);
+    }
+
+    function isValidCommercialLead(data) {
+      return data.keys().hasAll(['companyName', 'contactName', 'stage', 'createdAt', 'updatedAt']) &&
+        data.keys().hasOnly(['companyName', 'contactName', 'phone', 'email', 'interestedPlan', 'stage', 'notes', 'nextFollowUp', 'estimatedValue', 'createdAt', 'updatedAt']) &&
+        isValidStr(data.companyName, 2, 160) &&
+        isValidStr(data.contactName, 2, 120) &&
+        isOptionalStr(data, 'phone', 40) &&
+        isOptionalStr(data, 'email', 200) &&
+        isOptionalStr(data, 'interestedPlan', 80) &&
+        data.stage in ['prospeccao', 'visita', 'proposta', 'negociacao', 'fechado', 'perdido'] &&
+        isOptionalStr(data, 'notes', 2000) &&
+        isOptionalStr(data, 'nextFollowUp', 40) &&
+        (!('estimatedValue' in data) || (data.estimatedValue is number && data.estimatedValue >= 0)) &&
+        isValidStr(data.createdAt, 4, 40) &&
+        isValidStr(data.updatedAt, 4, 40);
+    }
+
+    function isValidComment(data) {
+      return data.keys().hasAll(['newsId', 'authorName', 'content', 'status', 'createdAt']) &&
+        data.keys().hasOnly(['newsId', 'authorName', 'content', 'status', 'createdAt']) &&
+        isValidId(data.newsId) &&
+        isValidStr(data.authorName, 2, 100) &&
+        isValidStr(data.content, 2, 1000) &&
+        data.status in ['pending', 'approved', 'rejected'] &&
+        isValidStr(data.createdAt, 4, 40);
+    }
+
+    function isValidPublicService(data) {
+      return data.keys().hasAll(['name', 'category', 'active', 'createdAt']) &&
+        data.keys().hasOnly(['name', 'category', 'phone', 'address', 'hours', 'notes', 'active', 'createdAt']) &&
+        isValidStr(data.name, 2, 160) &&
+        data.category in ['Hospital', 'Escola', 'Farmácia', 'Órgão Público', 'Segurança', 'Comunicado', 'Telefone Útil'] &&
+        isOptionalStr(data, 'phone', 60) &&
+        isOptionalStr(data, 'address', 240) &&
+        isOptionalStr(data, 'hours', 140) &&
+        isOptionalStr(data, 'notes', 1000) &&
+        data.active is bool &&
+        isValidStr(data.createdAt, 4, 40);
+    }
+
+    function isValidPortalSettings(data) {
+      return data.keys().hasAll(['siteName', 'slogan', 'updatedAt']) &&
+        data.keys().hasOnly(['siteName', 'slogan', 'logoUrl', 'primaryColor', 'darkColor', 'accentColor', 'whatsapp', 'email', 'address', 'domain', 'youtubeChannel', 'gaMeasurementId', 'searchConsoleCode', 'blobQuotaMb', 'updatedAt']) &&
+        isValidStr(data.siteName, 2, 120) &&
+        isValidStr(data.slogan, 2, 200) &&
+        isOptionalStr(data, 'logoUrl', 800) &&
+        isOptionalStr(data, 'primaryColor', 20) &&
+        isOptionalStr(data, 'darkColor', 20) &&
+        isOptionalStr(data, 'accentColor', 20) &&
+        isOptionalStr(data, 'whatsapp', 40) &&
+        isOptionalStr(data, 'email', 160) &&
+        isOptionalStr(data, 'address', 240) &&
+        isOptionalStr(data, 'domain', 200) &&
+        isOptionalStr(data, 'youtubeChannel', 300) &&
+        isOptionalStr(data, 'gaMeasurementId', 60) &&
+        isOptionalStr(data, 'searchConsoleCode', 120) &&
+        (!('blobQuotaMb' in data) || (data.blobQuotaMb is number && data.blobQuotaMb >= 10)) &&
+        isValidStr(data.updatedAt, 4, 40);
+    }
+
+    function isValidAuditLog(data) {
+      return data.keys().hasAll(['actorEmail', 'action', 'module', 'severity', 'createdAt']) &&
+        data.keys().hasOnly(['actorEmail', 'actorId', 'action', 'module', 'details', 'severity', 'createdAt']) &&
+        isValidStr(data.actorEmail, 3, 200) &&
+        isOptionalStr(data, 'actorId', 128) &&
+        isValidStr(data.action, 2, 120) &&
+        isValidStr(data.module, 2, 80) &&
+        isOptionalStr(data, 'details', 1000) &&
+        data.severity in ['info', 'warning', 'security'] &&
+        isValidStr(data.createdAt, 4, 40);
+    }
+
+    function isValidAnalyticsEvent(data) {
+      return data.keys().hasAll(['eventType', 'path', 'device', 'sessionId', 'createdAt']) &&
+        data.keys().hasOnly(['eventType', 'path', 'targetId', 'device', 'source', 'sessionId', 'durationSeconds', 'createdAt']) &&
+        data.eventType in ['pageview', 'radio_play', 'radio_error', 'tv_view', 'banner_impression', 'banner_click', 'article_share'] &&
+        isValidStr(data.path, 1, 300) &&
+        isOptionalStr(data, 'targetId', 128) &&
+        data.device in ['desktop', 'mobile', 'tablet'] &&
+        isOptionalStr(data, 'source', 120) &&
+        isValidStr(data.sessionId, 3, 128) &&
+        (!('durationSeconds' in data) || (data.durationSeconds is number && data.durationSeconds >= 0)) &&
+        isValidStr(data.createdAt, 4, 40);
+    }
+
+    // Collection rules
+    match /test/connection {
+      allow get: if true;
+    }
+
+    match /admins/{adminId} {
+      allow get: if isValidId(adminId) && (isOwner(adminId) || isAdmin());
+      allow list: if isAdmin();
+      allow create: if isValidId(adminId) && isAdmin() && isValidAdminUser(incoming());
+      allow update: if isValidId(adminId) && isValidAdminUser(incoming()) && isAdmin() &&
+        incoming().uid == existing().uid &&
+        incoming().createdAt == existing().createdAt;
+      allow delete: if isValidId(adminId) && isAdmin();
+    }
+
+    match /users/{userId} {
+      allow get: if isValidId(userId) && (isOwner(userId) || isAdmin());
+      allow list: if isAdmin();
+      allow create: if isValidId(userId) && isValidUserProfile(incoming()) && (
+        isAdmin() ||
+        (isVerifiedUser() && isOwner(userId) && incoming().uid == request.auth.uid && incoming().role == 'ANUNCIANTE')
+      );
+      allow update: if isValidId(userId) && isValidUserProfile(incoming()) && (
+        (isAdmin() && incoming().uid == existing().uid && incoming().createdAt == existing().createdAt) ||
+        (isVerifiedUser() && isOwner(userId) && incoming().uid == existing().uid && incoming().role == existing().role && incoming().active == existing().active && incoming().createdAt == existing().createdAt && incoming().diff(existing()).affectedKeys().hasOnly(['name', 'phone', 'avatarUrl', 'mustChangePassword', 'updatedAt']))
+      );
+      allow delete: if isValidId(userId) && isAdmin();
+    }
+
+    match /roles/{roleId} {
+      allow get: if isValidId(roleId) && isAdmin();
+      allow list: if isAdmin();
+      allow create: if isValidId(roleId) && isAdmin() && isValidRoleDefinition(incoming());
+      allow update: if isValidId(roleId) && isValidRoleDefinition(incoming()) && isAdmin();
+      allow delete: if isValidId(roleId) && isAdmin();
+    }
+
+    match /permissions/{permissionId} {
+      allow get: if isValidId(permissionId) && isAdmin();
+      allow list: if isAdmin();
+      allow create: if isValidId(permissionId) && isAdmin() && isValidPermissionRule(incoming());
+      allow update: if isValidId(permissionId) && isValidPermissionRule(incoming()) && isAdmin();
+      allow delete: if isValidId(permissionId) && isAdmin();
+    }
+
+    match /news/{newsId} {
+      allow get: if isValidId(newsId) && (existing().status == 'published' || isEditorOrAdmin());
+      allow list: if existing().status == 'published' || isEditorOrAdmin();
+      allow create: if isValidId(newsId) && isEditorOrAdmin() && isValidNewsArticle(incoming()) &&
+        (isAdmin() || incoming().authorId == request.auth.uid);
+      allow update: if isValidId(newsId) && isValidNewsArticle(incoming()) && (
+        (isAdmin() && incoming().createdAt == existing().createdAt) ||
+        (isEditorOrAdmin() && existing().status != 'archived' && incoming().authorId == existing().authorId && incoming().createdAt == existing().createdAt && incoming().diff(existing()).affectedKeys().hasOnly(['title', 'slug', 'summary', 'content', 'category', 'coverImageUrl', 'coverCaption', 'coverCredit', 'youtubeUrl', 'status', 'featured', 'breaking', 'seoTitle', 'seoDescription', 'publishedAt', 'scheduledFor', 'updatedAt']))
+      );
+      allow delete: if isValidId(newsId) && isAdmin();
+    }
+
+    match /categories/{categoryId} {
+      allow get: if isValidId(categoryId) && (existing().active == true || isEditorOrAdmin());
+      allow list: if existing().active == true || isEditorOrAdmin();
+      allow create: if isValidId(categoryId) && isEditorOrAdmin() && isValidCategory(incoming());
+      allow update: if isValidId(categoryId) && isValidCategory(incoming()) && isEditorOrAdmin() && incoming().createdAt == existing().createdAt;
+      allow delete: if isValidId(categoryId) && isAdmin();
+    }
+
+    match /media/{mediaId} {
+      allow get: if isValidId(mediaId) && ((existing().visibility == 'public' && existing().status == 'active') || isEditorOrAdmin() || isCommercialOrAdmin());
+      allow list: if (existing().visibility == 'public' && existing().status == 'active') || isEditorOrAdmin() || isCommercialOrAdmin();
+      allow create: if isValidId(mediaId) && (isEditorOrAdmin() || isCommercialOrAdmin()) && isValidMediaAsset(incoming());
+      allow update: if isValidId(mediaId) && isValidMediaAsset(incoming()) && (isEditorOrAdmin() || isCommercialOrAdmin()) && incoming().createdAt == existing().createdAt;
+      allow delete: if isValidId(mediaId) && isAdmin();
+    }
+
+    match /videos/{videoId} {
+      allow get: if isValidId(videoId) && (existing().status == 'published' || isEditorOrAdmin());
+      allow list: if existing().status == 'published' || isEditorOrAdmin();
+      allow create: if isValidId(videoId) && isEditorOrAdmin() && isValidVideoItem(incoming());
+      allow update: if isValidId(videoId) && isValidVideoItem(incoming()) && isEditorOrAdmin() && incoming().createdAt == existing().createdAt;
+      allow delete: if isValidId(videoId) && isAdmin();
+    }
+
+    match /radio_settings/{settingId} {
+      allow get: if isValidId(settingId);
+      allow list: if true;
+      allow create: if isValidId(settingId) && isAdmin() && isValidRadioSettings(incoming());
+      allow update: if isValidId(settingId) && isValidRadioSettings(incoming()) && (isAdmin() || isEditorOrAdmin());
+      allow delete: if isValidId(settingId) && isAdmin();
+    }
+
+    match /radio_programs/{programId} {
+      allow get: if isValidId(programId) && (existing().active == true || isEditorOrAdmin());
+      allow list: if existing().active == true || isEditorOrAdmin();
+      allow create: if isValidId(programId) && isEditorOrAdmin() && isValidRadioProgram(incoming());
+      allow update: if isValidId(programId) && isValidRadioProgram(incoming()) && isEditorOrAdmin() && incoming().createdAt == existing().createdAt;
+      allow delete: if isValidId(programId) && isAdmin();
+    }
+
+    match /social_links/{linkId} {
+      allow get: if isValidId(linkId) && (existing().active == true || isAdmin());
+      allow list: if existing().active == true || isAdmin();
+      allow create: if isValidId(linkId) && isAdmin() && isValidSocialLink(incoming());
+      allow update: if isValidId(linkId) && isValidSocialLink(incoming()) && isAdmin();
+      allow delete: if isValidId(linkId) && isAdmin();
+    }
+
+    match /companies/{companyId} {
+      allow get: if isValidId(companyId) && (existing().status == 'active' || isCommercialOrAdmin());
+      allow list: if existing().status == 'active' || isCommercialOrAdmin();
+      allow create: if isValidId(companyId) && isCommercialOrAdmin() && isValidCompany(incoming());
+      allow update: if isValidId(companyId) && isValidCompany(incoming()) && isCommercialOrAdmin() && incoming().createdAt == existing().createdAt;
+      allow delete: if isValidId(companyId) && isAdmin();
+    }
+
+    match /advertisements/{adId} {
+      allow get: if isValidId(adId) && (existing().status == 'active' || isCommercialOrAdmin());
+      allow list: if existing().status == 'active' || isCommercialOrAdmin();
+      allow create: if isValidId(adId) && isCommercialOrAdmin() && isValidAdvertisement(incoming());
+      allow update: if isValidId(adId) && isValidAdvertisement(incoming()) && isCommercialOrAdmin() && incoming().createdAt == existing().createdAt;
+      allow delete: if isValidId(adId) && isAdmin();
+    }
+
+    match /plans/{planId} {
+      allow get: if isValidId(planId) && (existing().active == true || isCommercialOrAdmin());
+      allow list: if existing().active == true || isCommercialOrAdmin();
+      allow create: if isValidId(planId) && isAdmin() && isValidPlan(incoming());
+      allow update: if isValidId(planId) && isValidPlan(incoming()) && isAdmin();
+      allow delete: if isValidId(planId) && isAdmin();
+    }
+
+    match /subscriptions/{subscriptionId} {
+      allow get: if isValidId(subscriptionId) && (isCommercialOrAdmin() || (isVerifiedUser() && existing().ownerId == request.auth.uid));
+      allow list: if isCommercialOrAdmin() || (isVerifiedUser() && existing().ownerId == request.auth.uid);
+      allow create: if isValidId(subscriptionId) && isCommercialOrAdmin() && isValidSubscription(incoming());
+      allow update: if isValidId(subscriptionId) && isValidSubscription(incoming()) && isAdmin() && incoming().createdAt == existing().createdAt;
+      allow delete: if isValidId(subscriptionId) && isAdmin();
+    }
+
+    match /payments/{paymentId} {
+      allow get: if isValidId(paymentId) && (isAdmin() || (isVerifiedUser() && existing().ownerId == request.auth.uid));
+      allow list: if isAdmin() || (isVerifiedUser() && existing().ownerId == request.auth.uid);
+      allow create: if isValidId(paymentId) && isAdmin() && isValidPayment(incoming());
+      allow update: if isValidId(paymentId) && isValidPayment(incoming()) && isAdmin() && incoming().createdAt == existing().createdAt;
+      allow delete: if isValidId(paymentId) && isAdmin();
+    }
+
+    match /job_vacancies/{jobId} {
+      allow get: if isValidId(jobId) && (existing().status == 'active' || isEditorOrAdmin() || isCommercialOrAdmin());
+      allow list: if existing().status == 'active' || isEditorOrAdmin() || isCommercialOrAdmin();
+      allow create: if isValidId(jobId) && (isEditorOrAdmin() || isCommercialOrAdmin()) && isValidJobVacancy(incoming());
+      allow update: if isValidId(jobId) && isValidJobVacancy(incoming()) && (isEditorOrAdmin() || isCommercialOrAdmin()) && incoming().createdAt == existing().createdAt;
+      allow delete: if isValidId(jobId) && isAdmin();
+    }
+
+    match /resumes/{resumeId} {
+      allow get: if isValidId(resumeId) && (isAdmin() || (isVerifiedUser() && existing().ownerId == request.auth.uid));
+      allow list: if isAdmin() || (isVerifiedUser() && existing().ownerId == request.auth.uid);
+      allow create: if isValidId(resumeId) && isVerifiedUser() && isValidResume(incoming()) && incoming().ownerId == request.auth.uid;
+      allow update: if isValidId(resumeId) && isValidResume(incoming()) && (isAdmin() || (isVerifiedUser() && existing().ownerId == request.auth.uid && incoming().ownerId == existing().ownerId && incoming().createdAt == existing().createdAt));
+      allow delete: if isValidId(resumeId) && isAdmin();
+    }
+
+    match /tourism/{spotId} {
+      allow get: if isValidId(spotId) && (existing().status == 'active' || isEditorOrAdmin());
+      allow list: if existing().status == 'active' || isEditorOrAdmin();
+      allow create: if isValidId(spotId) && isEditorOrAdmin() && isValidTourismSpot(incoming());
+      allow update: if isValidId(spotId) && isValidTourismSpot(incoming()) && isEditorOrAdmin() && incoming().createdAt == existing().createdAt;
+      allow delete: if isValidId(spotId) && isAdmin();
+    }
+
+    match /restaurants/{restaurantId} {
+      allow get: if isValidId(restaurantId) && (existing().status == 'active' || isCommercialOrAdmin() || isEditorOrAdmin());
+      allow list: if existing().status == 'active' || isCommercialOrAdmin() || isEditorOrAdmin();
+      allow create: if isValidId(restaurantId) && (isCommercialOrAdmin() || isEditorOrAdmin()) && isValidRestaurant(incoming());
+      allow update: if isValidId(restaurantId) && isValidRestaurant(incoming()) && (isCommercialOrAdmin() || isEditorOrAdmin()) && incoming().createdAt == existing().createdAt;
+      allow delete: if isValidId(restaurantId) && isAdmin();
+    }
+
+    match /menus/{menuId} {
+      allow get: if isValidId(menuId) && (existing().available == true || isCommercialOrAdmin() || isEditorOrAdmin());
+      allow list: if existing().available == true || isCommercialOrAdmin() || isEditorOrAdmin();
+      allow create: if isValidId(menuId) && (isCommercialOrAdmin() || isEditorOrAdmin()) && isValidMenuItem(incoming()) &&
+        exists(/databases/$(database)/documents/restaurants/$(incoming().restaurantId));
+      allow update: if isValidId(menuId) && isValidMenuItem(incoming()) && (isCommercialOrAdmin() || isEditorOrAdmin()) && incoming().createdAt == existing().createdAt;
+      allow delete: if isValidId(menuId) && isAdmin();
+    }
+
+    match /classifieds/{classifiedId} {
+      allow get: if isValidId(classifiedId) && (existing().status == 'active' || isCommercialOrAdmin() || isEditorOrAdmin());
+      allow list: if existing().status == 'active' || isCommercialOrAdmin() || isEditorOrAdmin();
+      allow create: if isValidId(classifiedId) && (isCommercialOrAdmin() || isEditorOrAdmin()) && isValidClassifiedAd(incoming());
+      allow update: if isValidId(classifiedId) && isValidClassifiedAd(incoming()) && (isCommercialOrAdmin() || isEditorOrAdmin()) && incoming().createdAt == existing().createdAt;
+      allow delete: if isValidId(classifiedId) && isAdmin();
+    }
+
+    match /banners/{bannerId} {
+      allow get: if isValidId(bannerId) && (existing().active == true || isCommercialOrAdmin());
+      allow list: if existing().active == true || isCommercialOrAdmin();
+      allow create: if isValidId(bannerId) && isCommercialOrAdmin() && isValidBanner(incoming());
+      allow update: if isValidId(bannerId) && isValidBanner(incoming()) && isCommercialOrAdmin() && incoming().createdAt == existing().createdAt;
+      allow delete: if isValidId(bannerId) && isAdmin();
+    }
+
+    match /contacts/{contactId} {
+      allow get: if isValidId(contactId) && isCommercialOrAdmin();
+      allow list: if isCommercialOrAdmin();
+      allow create: if isValidId(contactId) && isVerifiedUser() && isValidContactMessage(incoming());
+      allow update: if isValidId(contactId) && isValidContactMessage(incoming()) && isCommercialOrAdmin() && incoming().createdAt == existing().createdAt;
+      allow delete: if isValidId(contactId) && isAdmin();
+    }
+
+    match /commercial_leads/{leadId} {
+      allow get: if isValidId(leadId) && isCommercialOrAdmin();
+      allow list: if isCommercialOrAdmin();
+      allow create: if isValidId(leadId) && isCommercialOrAdmin() && isValidCommercialLead(incoming());
+      allow update: if isValidId(leadId) && isValidCommercialLead(incoming()) && isCommercialOrAdmin() && incoming().createdAt == existing().createdAt;
+      allow delete: if isValidId(leadId) && isAdmin();
+    }
+
+    match /comments/{commentId} {
+      allow get: if isValidId(commentId) && (existing().status == 'approved' || isEditorOrAdmin());
+      allow list: if existing().status == 'approved' || isEditorOrAdmin();
+      allow create: if isValidId(commentId) && isVerifiedUser() && isValidComment(incoming()) && incoming().status == 'pending';
+      allow update: if isValidId(commentId) && isValidComment(incoming()) && isEditorOrAdmin() && incoming().createdAt == existing().createdAt;
+      allow delete: if isValidId(commentId) && isAdmin();
+    }
+
+    match /public_services/{serviceId} {
+      allow get: if isValidId(serviceId) && (existing().active == true || isEditorOrAdmin());
+      allow list: if existing().active == true || isEditorOrAdmin();
+      allow create: if isValidId(serviceId) && isEditorOrAdmin() && isValidPublicService(incoming());
+      allow update: if isValidId(serviceId) && isValidPublicService(incoming()) && isEditorOrAdmin() && incoming().createdAt == existing().createdAt;
+      allow delete: if isValidId(serviceId) && isAdmin();
+    }
+
+    match /settings/{settingId} {
+      allow get: if isValidId(settingId);
+      allow list: if true;
+      allow create: if isValidId(settingId) && isAdmin() && isValidPortalSettings(incoming());
+      allow update: if isValidId(settingId) && isValidPortalSettings(incoming()) && isAdmin();
+      allow delete: if isValidId(settingId) && isAdmin();
+    }
+
+    match /audit_logs/{logId} {
+      allow get: if isValidId(logId) && isAdmin();
+      allow list: if isAdmin();
+      allow create: if isValidId(logId) && (isEditorOrAdmin() || isCommercialOrAdmin()) && isValidAuditLog(incoming());
+      allow update: if false;
+      allow delete: if false;
+    }
+
+    match /analytics_events/{eventId} {
+      allow get: if isValidId(eventId) && isAdmin();
+      allow list: if isAdmin();
+      allow create: if isValidId(eventId) && isVerifiedUser() && isValidAnalyticsEvent(incoming());
+      allow update: if false;
+      allow delete: if isValidId(eventId) && isAdmin();
+    }
+  }
+}

@@ -1,0 +1,567 @@
+{
+  "entities": {
+    "AdminUser": {
+      "title": "AdminUser",
+      "description": "Authorized system administrator marker document keyed by Firebase Auth UID.",
+      "type": "object",
+      "properties": {
+        "uid": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "email": { "type": "string", "format": "email", "maxLength": 200 },
+        "role": { "type": "string", "enum": ["SUPERADMINISTRADOR", "EDITOR", "JORNALISTA", "COMERCIAL", "ANUNCIANTE"] },
+        "active": { "type": "boolean" },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["uid", "email", "role", "active", "createdAt"]
+    },
+    "UserProfile": {
+      "title": "UserProfile",
+      "description": "User account and RBAC profile.",
+      "type": "object",
+      "properties": {
+        "uid": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "name": { "type": "string", "minLength": 2, "maxLength": 120 },
+        "email": { "type": "string", "format": "email", "maxLength": 200 },
+        "phone": { "type": "string", "maxLength": 30 },
+        "role": { "type": "string", "enum": ["SUPERADMINISTRADOR", "EDITOR", "JORNALISTA", "COMERCIAL", "ANUNCIANTE"] },
+        "active": { "type": "boolean" },
+        "mustChangePassword": { "type": "boolean" },
+        "avatarUrl": { "type": "string", "maxLength": 600 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["uid", "name", "email", "role", "active", "createdAt", "updatedAt"]
+    },
+    "RoleDefinition": {
+      "title": "RoleDefinition",
+      "description": "RBAC role definition.",
+      "type": "object",
+      "properties": {
+        "name": { "type": "string", "enum": ["SUPERADMINISTRADOR", "EDITOR", "JORNALISTA", "COMERCIAL", "ANUNCIANTE"] },
+        "label": { "type": "string", "minLength": 2, "maxLength": 80 },
+        "description": { "type": "string", "maxLength": 300 },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["name", "label", "updatedAt"]
+    },
+    "PermissionRule": {
+      "title": "PermissionRule",
+      "description": "Granular permission matrix per role.",
+      "type": "object",
+      "properties": {
+        "role": { "type": "string", "enum": ["SUPERADMINISTRADOR", "EDITOR", "JORNALISTA", "COMERCIAL", "ANUNCIANTE"] },
+        "module": { "type": "string", "minLength": 2, "maxLength": 80 },
+        "canRead": { "type": "boolean" },
+        "canWrite": { "type": "boolean" },
+        "canPublish": { "type": "boolean" },
+        "canDelete": { "type": "boolean" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["role", "module", "canRead", "canWrite", "canPublish", "canDelete", "updatedAt"]
+    },
+    "NewsArticle": {
+      "title": "NewsArticle",
+      "description": "Editorial news article for Folha Serrana TV.",
+      "type": "object",
+      "properties": {
+        "title": { "type": "string", "minLength": 5, "maxLength": 220 },
+        "slug": { "type": "string", "minLength": 3, "maxLength": 220, "pattern": "^[a-z0-9\\-]+$" },
+        "summary": { "type": "string", "minLength": 10, "maxLength": 600 },
+        "content": { "type": "string", "minLength": 20, "maxLength": 50000 },
+        "category": { "type": "string", "minLength": 2, "maxLength": 60 },
+        "author": { "type": "string", "minLength": 2, "maxLength": 140 },
+        "authorId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "coverImageUrl": { "type": "string", "maxLength": 800 },
+        "coverCaption": { "type": "string", "maxLength": 300 },
+        "coverCredit": { "type": "string", "maxLength": 160 },
+        "youtubeUrl": { "type": "string", "maxLength": 400 },
+        "status": { "type": "string", "enum": ["draft", "scheduled", "published", "archived"] },
+        "featured": { "type": "boolean" },
+        "breaking": { "type": "boolean" },
+        "seoTitle": { "type": "string", "maxLength": 160 },
+        "seoDescription": { "type": "string", "maxLength": 320 },
+        "views": { "type": "number" },
+        "publishedAt": { "type": "string", "format": "date-time" },
+        "scheduledFor": { "type": "string", "format": "date-time" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["title", "slug", "summary", "content", "category", "author", "authorId", "status", "featured", "views", "createdAt", "updatedAt"]
+    },
+    "Category": {
+      "title": "Category",
+      "description": "Portal editorial and directory category.",
+      "type": "object",
+      "properties": {
+        "name": { "type": "string", "minLength": 2, "maxLength": 80 },
+        "slug": { "type": "string", "minLength": 2, "maxLength": 80, "pattern": "^[a-z0-9\\-]+$" },
+        "description": { "type": "string", "maxLength": 300 },
+        "type": { "type": "string", "enum": ["news", "business", "classified", "tourism"] },
+        "active": { "type": "boolean" },
+        "order": { "type": "number" },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["name", "slug", "type", "active", "order", "createdAt"]
+    },
+    "MediaAsset": {
+      "title": "MediaAsset",
+      "description": "Metadata for uploaded media stored in Vercel Blob.",
+      "type": "object",
+      "properties": {
+        "originalName": { "type": "string", "minLength": 1, "maxLength": 260 },
+        "storedName": { "type": "string", "minLength": 1, "maxLength": 260 },
+        "url": { "type": "string", "minLength": 1, "maxLength": 1000 },
+        "mimeType": { "type": "string", "minLength": 3, "maxLength": 120 },
+        "originalSize": { "type": "number" },
+        "finalSize": { "type": "number" },
+        "category": { "type": "string", "enum": ["noticias", "capas", "galerias", "videos", "empresas", "logotipos", "turismo", "restaurantes", "cardapios", "banners", "publicidade", "documentos", "curriculos"] },
+        "visibility": { "type": "string", "enum": ["public", "private"] },
+        "referenceId": { "type": "string", "maxLength": 128 },
+        "uploadedBy": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "status": { "type": "string", "enum": ["active", "trash", "deleted"] },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["originalName", "storedName", "url", "mimeType", "originalSize", "finalSize", "category", "visibility", "uploadedBy", "status", "createdAt"]
+    },
+    "VideoItem": {
+      "title": "VideoItem",
+      "description": "Web TV video and YouTube integration entry.",
+      "type": "object",
+      "properties": {
+        "title": { "type": "string", "minLength": 3, "maxLength": 200 },
+        "description": { "type": "string", "maxLength": 2000 },
+        "youtubeUrl": { "type": "string", "maxLength": 500 },
+        "youtubeId": { "type": "string", "maxLength": 64 },
+        "videoUrl": { "type": "string", "maxLength": 800 },
+        "thumbnailUrl": { "type": "string", "maxLength": 800 },
+        "category": { "type": "string", "enum": ["recentes", "reportagens", "entrevistas", "programas", "ao_vivo", "playlists"] },
+        "featured": { "type": "boolean" },
+        "isLive": { "type": "boolean" },
+        "views": { "type": "number" },
+        "status": { "type": "string", "enum": ["published", "draft"] },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["title", "category", "featured", "isLive", "views", "status", "createdAt"]
+    },
+    "RadioSettings": {
+      "title": "RadioSettings",
+      "description": "Web Radio stream configuration.",
+      "type": "object",
+      "properties": {
+        "stationName": { "type": "string", "minLength": 2, "maxLength": 120 },
+        "streamUrl": { "type": "string", "minLength": 5, "maxLength": 600 },
+        "tagline": { "type": "string", "maxLength": 200 },
+        "logoUrl": { "type": "string", "maxLength": 800 },
+        "isLive": { "type": "boolean" },
+        "currentProgram": { "type": "string", "maxLength": 140 },
+        "currentHost": { "type": "string", "maxLength": 140 },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["stationName", "streamUrl", "isLive", "updatedAt"]
+    },
+    "RadioProgram": {
+      "title": "RadioProgram",
+      "description": "Web Radio programming schedule entry.",
+      "type": "object",
+      "properties": {
+        "title": { "type": "string", "minLength": 2, "maxLength": 140 },
+        "host": { "type": "string", "minLength": 2, "maxLength": 120 },
+        "days": { "type": "string", "minLength": 2, "maxLength": 80 },
+        "startTime": { "type": "string", "minLength": 4, "maxLength": 10 },
+        "endTime": { "type": "string", "minLength": 4, "maxLength": 10 },
+        "description": { "type": "string", "maxLength": 400 },
+        "active": { "type": "boolean" },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["title", "host", "days", "startTime", "endTime", "active", "createdAt"]
+    },
+    "SocialLink": {
+      "title": "SocialLink",
+      "description": "Official portal social channel configuration.",
+      "type": "object",
+      "properties": {
+        "platform": { "type": "string", "enum": ["instagram", "facebook", "youtube", "whatsapp", "site"] },
+        "label": { "type": "string", "minLength": 2, "maxLength": 80 },
+        "url": { "type": "string", "minLength": 4, "maxLength": 500 },
+        "handle": { "type": "string", "maxLength": 120 },
+        "active": { "type": "boolean" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["platform", "label", "url", "active", "updatedAt"]
+    },
+    "Company": {
+      "title": "Company",
+      "description": "Commercial guide business directory entry.",
+      "type": "object",
+      "properties": {
+        "name": { "type": "string", "minLength": 2, "maxLength": 140 },
+        "slug": { "type": "string", "minLength": 2, "maxLength": 160, "pattern": "^[a-z0-9\\-]+$" },
+        "category": { "type": "string", "minLength": 2, "maxLength": 60 },
+        "description": { "type": "string", "maxLength": 2500 },
+        "address": { "type": "string", "maxLength": 300 },
+        "city": { "type": "string", "maxLength": 100 },
+        "phone": { "type": "string", "maxLength": 40 },
+        "whatsapp": { "type": "string", "maxLength": 40 },
+        "instagram": { "type": "string", "maxLength": 200 },
+        "hours": { "type": "string", "maxLength": 200 },
+        "logoUrl": { "type": "string", "maxLength": 800 },
+        "coverUrl": { "type": "string", "maxLength": 800 },
+        "services": { "type": "string", "maxLength": 1000 },
+        "promotions": { "type": "string", "maxLength": 1000 },
+        "planId": { "type": "string", "maxLength": 80 },
+        "ownerId": { "type": "string", "maxLength": 128 },
+        "status": { "type": "string", "enum": ["active", "pending", "inactive"] },
+        "featured": { "type": "boolean" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["name", "slug", "category", "status", "featured", "createdAt", "updatedAt"]
+    },
+    "Advertisement": {
+      "title": "Advertisement",
+      "description": "Commercial ad campaign.",
+      "type": "object",
+      "properties": {
+        "title": { "type": "string", "minLength": 2, "maxLength": 160 },
+        "companyId": { "type": "string", "maxLength": 128 },
+        "companyName": { "type": "string", "maxLength": 160 },
+        "placement": { "type": "string", "enum": ["topo", "home_destaque", "lateral", "noticia", "rodape", "patrocinador"] },
+        "imageUrl": { "type": "string", "maxLength": 800 },
+        "targetUrl": { "type": "string", "maxLength": 600 },
+        "impressions": { "type": "number" },
+        "clicks": { "type": "number" },
+        "status": { "type": "string", "enum": ["active", "pending", "expired", "paused"] },
+        "expiresAt": { "type": "string", "format": "date-time" },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["title", "placement", "impressions", "clicks", "status", "createdAt"]
+    },
+    "Plan": {
+      "title": "Plan",
+      "description": "Commercial advertising plan.",
+      "type": "object",
+      "properties": {
+        "name": { "type": "string", "minLength": 2, "maxLength": 80 },
+        "slug": { "type": "string", "minLength": 2, "maxLength": 80 },
+        "price": { "type": "number" },
+        "billingCycle": { "type": "string", "enum": ["monthly", "quarterly", "annual", "one_time"] },
+        "description": { "type": "string", "maxLength": 600 },
+        "features": { "type": "array" },
+        "active": { "type": "boolean" },
+        "highlighted": { "type": "boolean" },
+        "order": { "type": "number" }
+      },
+      "required": ["name", "slug", "price", "billingCycle", "active", "order"]
+    },
+    "Subscription": {
+      "title": "Subscription",
+      "description": "Active advertiser plan subscription.",
+      "type": "object",
+      "properties": {
+        "companyName": { "type": "string", "minLength": 2, "maxLength": 160 },
+        "contactEmail": { "type": "string", "format": "email", "maxLength": 200 },
+        "planId": { "type": "string", "maxLength": 128 },
+        "planName": { "type": "string", "maxLength": 80 },
+        "amount": { "type": "number" },
+        "status": { "type": "string", "enum": ["active", "pending", "overdue", "canceled"] },
+        "ownerId": { "type": "string", "maxLength": 128 },
+        "nextBillingDate": { "type": "string", "format": "date-time" },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["companyName", "planId", "planName", "amount", "status", "createdAt"]
+    },
+    "Payment": {
+      "title": "Payment",
+      "description": "Verified financial payment record.",
+      "type": "object",
+      "properties": {
+        "companyName": { "type": "string", "minLength": 2, "maxLength": 160 },
+        "planName": { "type": "string", "maxLength": 80 },
+        "amount": { "type": "number" },
+        "method": { "type": "string", "enum": ["pix", "boleto", "cartao"] },
+        "provider": { "type": "string", "maxLength": 60 },
+        "externalId": { "type": "string", "maxLength": 160 },
+        "status": { "type": "string", "enum": ["approved", "pending", "refused", "refunded"] },
+        "ownerId": { "type": "string", "maxLength": 128 },
+        "paidAt": { "type": "string", "format": "date-time" },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["companyName", "amount", "method", "status", "createdAt"]
+    },
+    "JobVacancy": {
+      "title": "JobVacancy",
+      "description": "Regional employment opportunity.",
+      "type": "object",
+      "properties": {
+        "title": { "type": "string", "minLength": 3, "maxLength": 160 },
+        "company": { "type": "string", "minLength": 2, "maxLength": 140 },
+        "city": { "type": "string", "minLength": 2, "maxLength": 100 },
+        "type": { "type": "string", "enum": ["CLT", "Temporário", "Estágio", "Autônomo", "PJ"] },
+        "salary": { "type": "string", "maxLength": 80 },
+        "description": { "type": "string", "maxLength": 3000 },
+        "requirements": { "type": "string", "maxLength": 1500 },
+        "contact": { "type": "string", "maxLength": 160 },
+        "deadline": { "type": "string", "maxLength": 40 },
+        "status": { "type": "string", "enum": ["active", "pending", "closed"] },
+        "views": { "type": "number" },
+        "applicationsCount": { "type": "number" },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["title", "company", "city", "type", "status", "views", "applicationsCount", "createdAt"]
+    },
+    "Resume": {
+      "title": "Resume",
+      "description": "Candidate resume generated via free resume tool (contains PII).",
+      "type": "object",
+      "properties": {
+        "fullName": { "type": "string", "minLength": 2, "maxLength": 140 },
+        "email": { "type": "string", "format": "email", "maxLength": 200 },
+        "phone": { "type": "string", "maxLength": 40 },
+        "city": { "type": "string", "maxLength": 100 },
+        "objective": { "type": "string", "maxLength": 600 },
+        "experience": { "type": "string", "maxLength": 4000 },
+        "education": { "type": "string", "maxLength": 2000 },
+        "skills": { "type": "string", "maxLength": 1000 },
+        "template": { "type": "string", "enum": ["classico", "moderno", "executivo"] },
+        "ownerId": { "type": "string", "maxLength": 128 },
+        "pdfUrl": { "type": "string", "maxLength": 800 },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["fullName", "city", "template", "createdAt"]
+    },
+    "TourismSpot": {
+      "title": "TourismSpot",
+      "description": "Tourism destination in Iracema and Serra dos Bastiões.",
+      "type": "object",
+      "properties": {
+        "name": { "type": "string", "minLength": 2, "maxLength": 160 },
+        "category": { "type": "string", "enum": ["Serra", "Açude", "Balneário", "Trilha", "Comunidade", "Evento", "Cultura"] },
+        "location": { "type": "string", "maxLength": 200 },
+        "description": { "type": "string", "maxLength": 4000 },
+        "imageUrl": { "type": "string", "maxLength": 800 },
+        "highlights": { "type": "string", "maxLength": 600 },
+        "status": { "type": "string", "enum": ["active", "draft"] },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["name", "category", "status", "createdAt"]
+    },
+    "Restaurant": {
+      "title": "Restaurant",
+      "description": "Restaurant or lodging entry with digital menu linkage.",
+      "type": "object",
+      "properties": {
+        "name": { "type": "string", "minLength": 2, "maxLength": 160 },
+        "type": { "type": "string", "enum": ["Restaurante", "Lanchonete", "Pousada", "Bar", "Café"] },
+        "cuisine": { "type": "string", "maxLength": 100 },
+        "address": { "type": "string", "maxLength": 240 },
+        "whatsapp": { "type": "string", "maxLength": 40 },
+        "hours": { "type": "string", "maxLength": 140 },
+        "imageUrl": { "type": "string", "maxLength": 800 },
+        "description": { "type": "string", "maxLength": 1500 },
+        "status": { "type": "string", "enum": ["active", "pending"] },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["name", "type", "status", "createdAt"]
+    },
+    "MenuItem": {
+      "title": "MenuItem",
+      "description": "Digital menu dish or combo for a restaurant.",
+      "type": "object",
+      "properties": {
+        "restaurantId": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "restaurantName": { "type": "string", "maxLength": 160 },
+        "name": { "type": "string", "minLength": 2, "maxLength": 140 },
+        "category": { "type": "string", "maxLength": 80 },
+        "description": { "type": "string", "maxLength": 400 },
+        "price": { "type": "number" },
+        "isCombo": { "type": "boolean" },
+        "imageUrl": { "type": "string", "maxLength": 800 },
+        "available": { "type": "boolean" },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["restaurantId", "name", "price", "available", "createdAt"]
+    },
+    "ClassifiedAd": {
+      "title": "ClassifiedAd",
+      "description": "Classified listing for real estate, vehicles, products, services.",
+      "type": "object",
+      "properties": {
+        "title": { "type": "string", "minLength": 3, "maxLength": 160 },
+        "category": { "type": "string", "enum": ["Imóveis", "Veículos", "Produtos", "Serviços", "Oportunidades"] },
+        "price": { "type": "string", "maxLength": 60 },
+        "city": { "type": "string", "maxLength": 100 },
+        "description": { "type": "string", "maxLength": 2000 },
+        "contact": { "type": "string", "maxLength": 120 },
+        "imageUrl": { "type": "string", "maxLength": 800 },
+        "status": { "type": "string", "enum": ["active", "pending", "sold", "expired"] },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["title", "category", "status", "createdAt"]
+    },
+    "Banner": {
+      "title": "Banner",
+      "description": "Portal display banner.",
+      "type": "object",
+      "properties": {
+        "title": { "type": "string", "minLength": 2, "maxLength": 140 },
+        "slot": { "type": "string", "enum": ["topo", "meio", "lateral", "rodape", "mobile"] },
+        "imageUrl": { "type": "string", "maxLength": 800 },
+        "targetUrl": { "type": "string", "maxLength": 600 },
+        "advertiser": { "type": "string", "maxLength": 140 },
+        "impressions": { "type": "number" },
+        "clicks": { "type": "number" },
+        "active": { "type": "boolean" },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["title", "slot", "impressions", "clicks", "active", "createdAt"]
+    },
+    "ContactMessage": {
+      "title": "ContactMessage",
+      "description": "Visitor contact form message (contains PII).",
+      "type": "object",
+      "properties": {
+        "name": { "type": "string", "minLength": 2, "maxLength": 120 },
+        "email": { "type": "string", "format": "email", "maxLength": 200 },
+        "phone": { "type": "string", "maxLength": 40 },
+        "subject": { "type": "string", "minLength": 2, "maxLength": 160 },
+        "message": { "type": "string", "minLength": 5, "maxLength": 4000 },
+        "status": { "type": "string", "enum": ["new", "read", "replied"] },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["name", "email", "subject", "message", "status", "createdAt"]
+    },
+    "CommercialLead": {
+      "title": "CommercialLead",
+      "description": "CRM commercial prospecting lead (contains PII).",
+      "type": "object",
+      "properties": {
+        "companyName": { "type": "string", "minLength": 2, "maxLength": 160 },
+        "contactName": { "type": "string", "minLength": 2, "maxLength": 120 },
+        "phone": { "type": "string", "maxLength": 40 },
+        "email": { "type": "string", "maxLength": 200 },
+        "interestedPlan": { "type": "string", "maxLength": 80 },
+        "stage": { "type": "string", "enum": ["prospeccao", "visita", "proposta", "negociacao", "fechado", "perdido"] },
+        "notes": { "type": "string", "maxLength": 2000 },
+        "nextFollowUp": { "type": "string", "maxLength": 40 },
+        "estimatedValue": { "type": "number" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["companyName", "contactName", "stage", "createdAt", "updatedAt"]
+    },
+    "Comment": {
+      "title": "Comment",
+      "description": "Article reader comment.",
+      "type": "object",
+      "properties": {
+        "newsId": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "authorName": { "type": "string", "minLength": 2, "maxLength": 100 },
+        "content": { "type": "string", "minLength": 2, "maxLength": 1000 },
+        "status": { "type": "string", "enum": ["pending", "approved", "rejected"] },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["newsId", "authorName", "content", "status", "createdAt"]
+    },
+    "PublicService": {
+      "title": "PublicService",
+      "description": "Public utility directory entry (hospitals, schools, phones, notices).",
+      "type": "object",
+      "properties": {
+        "name": { "type": "string", "minLength": 2, "maxLength": 160 },
+        "category": { "type": "string", "enum": ["Hospital", "Escola", "Farmácia", "Órgão Público", "Segurança", "Comunicado", "Telefone Útil"] },
+        "phone": { "type": "string", "maxLength": 60 },
+        "address": { "type": "string", "maxLength": 240 },
+        "hours": { "type": "string", "maxLength": 140 },
+        "notes": { "type": "string", "maxLength": 1000 },
+        "active": { "type": "boolean" },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["name", "category", "active", "createdAt"]
+    },
+    "PortalSettings": {
+      "title": "PortalSettings",
+      "description": "Global portal configuration.",
+      "type": "object",
+      "properties": {
+        "siteName": { "type": "string", "minLength": 2, "maxLength": 120 },
+        "slogan": { "type": "string", "maxLength": 200 },
+        "logoUrl": { "type": "string", "maxLength": 800 },
+        "primaryColor": { "type": "string", "maxLength": 20 },
+        "darkColor": { "type": "string", "maxLength": 20 },
+        "accentColor": { "type": "string", "maxLength": 20 },
+        "whatsapp": { "type": "string", "maxLength": 40 },
+        "email": { "type": "string", "maxLength": 160 },
+        "address": { "type": "string", "maxLength": 240 },
+        "domain": { "type": "string", "maxLength": 200 },
+        "youtubeChannel": { "type": "string", "maxLength": 300 },
+        "gaMeasurementId": { "type": "string", "maxLength": 60 },
+        "searchConsoleCode": { "type": "string", "maxLength": 120 },
+        "blobQuotaMb": { "type": "number" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["siteName", "slogan", "updatedAt"]
+    },
+    "AuditLog": {
+      "title": "AuditLog",
+      "description": "Immutable administrative and authentication audit log.",
+      "type": "object",
+      "properties": {
+        "actorEmail": { "type": "string", "maxLength": 200 },
+        "actorId": { "type": "string", "maxLength": 128 },
+        "action": { "type": "string", "minLength": 2, "maxLength": 120 },
+        "module": { "type": "string", "minLength": 2, "maxLength": 80 },
+        "details": { "type": "string", "maxLength": 1000 },
+        "severity": { "type": "string", "enum": ["info", "warning", "security"] },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["actorEmail", "action", "module", "severity", "createdAt"]
+    },
+    "AnalyticsEvent": {
+      "title": "AnalyticsEvent",
+      "description": "Real visitor pageview, player, and ad telemetry event.",
+      "type": "object",
+      "properties": {
+        "eventType": { "type": "string", "enum": ["pageview", "radio_play", "radio_error", "tv_view", "banner_impression", "banner_click", "article_share"] },
+        "path": { "type": "string", "maxLength": 300 },
+        "targetId": { "type": "string", "maxLength": 128 },
+        "device": { "type": "string", "enum": ["desktop", "mobile", "tablet"] },
+        "source": { "type": "string", "maxLength": 120 },
+        "sessionId": { "type": "string", "maxLength": 128 },
+        "durationSeconds": { "type": "number" },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["eventType", "path", "device", "sessionId", "createdAt"]
+    }
+  },
+  "firestore": {
+    "/admins/{adminId}": { "schema": { "$ref": "#/entities/AdminUser" }, "description": "Administrator registry for RBAC verification." },
+    "/users/{userId}": { "schema": { "$ref": "#/entities/UserProfile" }, "description": "User profiles and roles (PII restricted)." },
+    "/roles/{roleId}": { "schema": { "$ref": "#/entities/RoleDefinition" }, "description": "RBAC role definitions." },
+    "/permissions/{permissionId}": { "schema": { "$ref": "#/entities/PermissionRule" }, "description": "Module permissions per role." },
+    "/news/{newsId}": { "schema": { "$ref": "#/entities/NewsArticle" }, "description": "News articles." },
+    "/categories/{categoryId}": { "schema": { "$ref": "#/entities/Category" }, "description": "Portal categories." },
+    "/media/{mediaId}": { "schema": { "$ref": "#/entities/MediaAsset" }, "description": "Vercel Blob media metadata." },
+    "/videos/{videoId}": { "schema": { "$ref": "#/entities/VideoItem" }, "description": "Web TV videos." },
+    "/radio_settings/{settingId}": { "schema": { "$ref": "#/entities/RadioSettings" }, "description": "Web Radio stream settings." },
+    "/radio_programs/{programId}": { "schema": { "$ref": "#/entities/RadioProgram" }, "description": "Web Radio schedule." },
+    "/social_links/{linkId}": { "schema": { "$ref": "#/entities/SocialLink" }, "description": "Official social channels." },
+    "/companies/{companyId}": { "schema": { "$ref": "#/entities/Company" }, "description": "Commercial guide businesses." },
+    "/advertisements/{adId}": { "schema": { "$ref": "#/entities/Advertisement" }, "description": "Commercial campaigns." },
+    "/plans/{planId}": { "schema": { "$ref": "#/entities/Plan" }, "description": "Commercial advertising plans." },
+    "/subscriptions/{subscriptionId}": { "schema": { "$ref": "#/entities/Subscription" }, "description": "Active plan subscriptions." },
+    "/payments/{paymentId}": { "schema": { "$ref": "#/entities/Payment" }, "description": "Verified payment records." },
+    "/job_vacancies/{jobId}": { "schema": { "$ref": "#/entities/JobVacancy" }, "description": "Job board vacancies." },
+    "/resumes/{resumeId}": { "schema": { "$ref": "#/entities/Resume" }, "description": "Candidate resumes (PII restricted)." },
+    "/tourism/{spotId}": { "schema": { "$ref": "#/entities/TourismSpot" }, "description": "Regional tourism spots." },
+    "/restaurants/{restaurantId}": { "schema": { "$ref": "#/entities/Restaurant" }, "description": "Restaurants and lodgings." },
+    "/menus/{menuId}": { "schema": { "$ref": "#/entities/MenuItem" }, "description": "Digital restaurant menu items." },
+    "/classifieds/{classifiedId}": { "schema": { "$ref": "#/entities/ClassifiedAd" }, "description": "Classifieds." },
+    "/banners/{bannerId}": { "schema": { "$ref": "#/entities/Banner" }, "description": "Display banners." },
+    "/contacts/{contactId}": { "schema": { "$ref": "#/entities/ContactMessage" }, "description": "Contact messages (PII restricted)." },
+    "/commercial_leads/{leadId}": { "schema": { "$ref": "#/entities/CommercialLead" }, "description": "Commercial CRM leads (PII restricted)." },
+    "/comments/{commentId}": { "schema": { "$ref": "#/entities/Comment" }, "description": "Reader comments." },
+    "/public_services/{serviceId}": { "schema": { "$ref": "#/entities/PublicService" }, "description": "Public utility listings." },
+    "/settings/{settingId}": { "schema": { "$ref": "#/entities/PortalSettings" }, "description": "Global portal settings." },
+    "/audit_logs/{logId}": { "schema": { "$ref": "#/entities/AuditLog" }, "description": "Immutable admin audit logs." },
+    "/analytics_events/{eventId}": { "schema": { "$ref": "#/entities/AnalyticsEvent" }, "description": "Real visitor telemetry events." }
+  }
+}

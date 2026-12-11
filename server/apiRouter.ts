@@ -1,0 +1,1110 @@
+import { GoogleGenAI, Type } from '@google/genai';
+import { del, list } from '@vercel/blob';
+import { handleUpload, type HandleUploadBody } from '@vercel/blob/client';
+import crypto from 'crypto';
+import express, { type NextFunction, type Request, type Response } from 'express';
+import fs from 'fs';
+
+const router = express.Router();
+router.use(express.json({ limit: '2mb' }));
+
+const FIREBASE_PROJECT_ID = 'gen-lang-client-0854807078';
+const SECRET_FILE_PATH = '/tmp/fstv_session_secret.key';
+const CLAIMED_ADMIN_FILE_PATH = '/tmp/fstv_claimed_admin.json';
+
+function getSessionSecret(): string {
+  if (process.env.ADMIN_SESSION_SECRET && process.env.ADMIN_SESSION_SECRET.trim().length >= 16) {
+    return process.env.ADMIN_SESSION_SECRET.trim();
+  }
+  try {
+    if (fs.existsSync(SECRET_FILE_PATH)) {
+      const saved = fs.readFileSync(SECRET_FILE_PATH, 'utf8').trim();
+      if (saved.length >= 32) return saved;
+    }
+    const generated = crypto.randomBytes(32).toString('hex');
+    fs.writeFileSync(SECRET_FILE_PATH, generated, { mode: 0o600 });
+    return generated;
+  } catch {
+    return crypto.randomBytes(32).toString('hex');
+  }
+}
+
+const SESSION_SECRET = getSessionSecret();
+
+interface ClaimedAdminStore {
+  email: string;
+  salt: string;
+  hash: string;
+  mustChangePassword: boolean;
+  updatedAt: string;
+}
+
+let claimedAdminMemory: ClaimedAdminStore | null = null;
+
+function readClaimedAdmin(): ClaimedAdminStore | null {
+  if (claimedAdminMemory) return claimedAdminMemory;
+  try {
+    if (fs.existsSync(CLAIMED_ADMIN_FILE_PATH)) {
+      const raw = fs.readFileSync(CLAIMED_ADMIN_FILE_PATH, 'utf8');
+      const parsed = JSON.parse(raw) as ClaimedAdminStore;
+      if (parsed && parsed.email && parsed.hash && parsed.salt) {
+        claimedAdminMemory = parsed;
+        return parsed;
+      }
+    }
+  } catch {
+    // ignore read error on ephemeral fs
+  }
+  return null;
+}
+
+function writeClaimedAdmin(record: ClaimedAdminStore): void {
+  claimedAdminMemory = record;
+  try {
+    fs.writeFileSync(CLAIMED_ADMIN_FILE_PATH, JSON.stringify(record), { mode: 0o600 });
+  } catch {
+    // fallback safely to memory if fs is read-only
+  }
+}
+
+// In-memory rate limiting for admin login attempts
+const loginAttempts = new Map<string, { count: number; resetAt: number }>();
+
+// Real-time server cache for weather, YouTube RSS, and Google x509 certs
+let weatherCache: { data: unknown; expiresAt: number } | null = null;
+let youtubeCache: { data: unknown; expiresAt: number } | null = null;
+let googleCertsCache: { certs: Record<string, string>; expiresAt: number } | null = null;
+
+function getAuthorizedAdminEmails(): Set<string> {
+  const list = new Set<string>(['jonasthugsantos@gmail.com', 'admin@x.com']);
+  if (process.env.ADMIN_EMAIL) {
+    list.add(process.env.ADMIN_EMAIL.trim().toLowerCase());
+  }
+  const claimed = readClaimedAdmin();
+  if (claimed?.email) {
+    list.add(claimed.email.trim().toLowerCase());
+  }
+  return list;
+}
+
+function getClientIp(req: Request): string {
+  const forwarded = req.headers['x-forwarded-for'];
+  if (typeof forwarded === 'string') return forwarded.split(',')[0].trim();
+  return req.ip || 'unknown';
+}
+
+function hashPassword(password: string, salt?: string): { salt: string; hash: string } {
+  const useSalt = salt || crypto.randomBytes(16).toString('hex');
+  const derived = crypto.scryptSync(password, useSalt, 64).toString('hex');
+  return { salt: useSalt, hash: derived };
+}
+
+function verifyPasswordConstantTime(password: string, expectedHash: string, salt: string): boolean {
+  const { hash } = hashPassword(password, salt);
+  const bufA = Buffer.from(hash, 'hex');
+  const bufB = Buffer.from(expectedHash, 'hex');
+  if (bufA.length !== bufB.length) return false;
+  return crypto.timingSafeEqual(bufA, bufB);
+}
+
+function verifyPlaintextConstantTime(input: string, expected: string): boolean {
+  const digestA = crypto.createHash('sha256').update(input).digest();
+  const digestB = crypto.createHash('sha256').update(expected).digest();
+  return crypto.timingSafeEqual(digestA, digestB);
+}
+
+function signSessionToken(payload: { email: string; role: string; exp: number }): string {
+  const body = Buffer.from(JSON.stringify(payload)).toString('base64url');
+  const sig = crypto.createHmac('sha256', SESSION_SECRET).update(body).digest('base64url');
+  return `${body}.${sig}`;
+}
+
+function verifySessionToken(token: string): { email: string; role: string; exp: number } | null {
+  try {
+    const parts = token.split('.');
+    if (parts.length !== 2) return null;
+    const [body, sig] = parts;
+    const expectedSig = crypto.createHmac('sha256', SESSION_SECRET).update(body).digest('base64url');
+    const sigBuf = Buffer.from(sig);
+    const expBuf = Buffer.from(expectedSig);
+    if (sigBuf.length !== expBuf.length || !crypto.timingSafeEqual(sigBuf, expBuf)) return null;
+    const parsed = JSON.parse(Buffer.from(body, 'base64url').toString('utf8'));
+    if (!parsed || typeof parsed.exp !== 'number' || Date.now() > parsed.exp) return null;
+    return parsed;
+  } catch {
+    return null;
+  }
+}
+
+async function getGooglePublicCerts(): Promise<Record<string, string>> {
+  if (googleCertsCache && Date.now() < googleCertsCache.expiresAt) {
+    return googleCertsCache.certs;
+  }
+  const res = await fetch(
+    'https://www.googleapis.com/robot/v1/metadata/x509/securetoken@system.gserviceaccount.com',
+    { signal: AbortSignal.timeout(5000) }
+  );
+  if (!res.ok) {
+    throw new Error('Falha ao obter chaves públicas do Firebase Auth.');
+  }
+  const certs = (await res.json()) as Record<string, string>;
+  const cacheControl = res.headers.get('cache-control') || '';
+  const maxAgeMatch = cacheControl.match(/max-age=(\d+)/);
+  const ttlMs = (maxAgeMatch ? Number(maxAgeMatch[1]) : 3600) * 1000;
+  googleCertsCache = { certs, expiresAt: Date.now() + ttlMs };
+  return certs;
+}
+
+async function verifyFirebaseIdToken(token: string): Promise<{ email: string; role: string } | null> {
+  try {
+    const parts = token.split('.');
+    if (parts.length !== 3) return null;
+    const [headerB64, payloadB64, sigB64] = parts;
+    const header = JSON.parse(Buffer.from(headerB64, 'base64url').toString('utf8'));
+    const payload = JSON.parse(Buffer.from(payloadB64, 'base64url').toString('utf8'));
+
+    if (header.alg !== 'RS256' || typeof header.kid !== 'string') return null;
+    const nowSec = Math.floor(Date.now() / 1000);
+    if (typeof payload.exp !== 'number' || payload.exp <= nowSec) return null;
+    if (payload.aud !== FIREBASE_PROJECT_ID) return null;
+    if (payload.iss !== `https://securetoken.google.com/${FIREBASE_PROJECT_ID}`) return null;
+    if (typeof payload.sub !== 'string' || payload.sub.length === 0) return null;
+
+    const certs = await getGooglePublicCerts();
+    const cert = certs[header.kid];
+    if (!cert) return null;
+
+    const verifier = crypto.createVerify('RSA-SHA256');
+    verifier.update(`${headerB64}.${payloadB64}`);
+    verifier.end();
+    const valid = verifier.verify(cert, Buffer.from(sigB64, 'base64url'));
+    if (!valid) return null;
+
+    const email = typeof payload.email === 'string' ? payload.email.trim().toLowerCase() : '';
+    if (!email || !getAuthorizedAdminEmails().has(email)) return null;
+
+    return { email, role: 'SUPERADMINISTRADOR' };
+  } catch {
+    return null;
+  }
+}
+
+async function verifyAnyAdminBearer(token: string): Promise<{ email: string; role: string } | null> {
+  const session = verifySessionToken(token);
+  if (session) {
+    return { email: session.email, role: session.role };
+  }
+  return verifyFirebaseIdToken(token);
+}
+
+interface AuthenticatedRequest extends Request {
+  adminUser?: { email: string; role: string };
+}
+
+async function requireAdminAuth(req: AuthenticatedRequest, res: Response, next: NextFunction) {
+  const authHeader = req.headers.authorization;
+  if (!authHeader || !authHeader.startsWith('Bearer ')) {
+    res.status(401).json({ error: 'Autenticação administrativa necessária.' });
+    return;
+  }
+  const token = authHeader.slice(7).trim();
+  const session = await verifyAnyAdminBearer(token);
+  if (session) {
+    req.adminUser = session;
+    next();
+    return;
+  }
+  res.status(401).json({ error: 'Sessão inválida ou expirada. Faça login novamente.' });
+}
+
+function getGeminiClient(): GoogleGenAI | null {
+  const apiKey = process.env.GEMINI_API_KEY;
+  if (!apiKey || apiKey === 'MY_GEMINI_API_KEY') return null;
+  return new GoogleGenAI({
+    apiKey,
+    httpOptions: {
+      headers: {
+        'User-Agent': 'aistudio-build',
+      },
+    },
+  });
+}
+
+function extractJsonObject(raw: string): Record<string, unknown> | null {
+  const cleaned = raw.trim().replace(/^```(?:json)?\s*/i, '').replace(/\s*```$/i, '');
+  try {
+    return JSON.parse(cleaned) as Record<string, unknown>;
+  } catch {
+    const start = cleaned.indexOf('{');
+    const end = cleaned.lastIndexOf('}');
+    if (start !== -1 && end > start) {
+      try {
+        return JSON.parse(cleaned.slice(start, end + 1)) as Record<string, unknown>;
+      } catch {
+        return null;
+      }
+    }
+    return null;
+  }
+}
+
+async function callPublicFreeAi(params: {
+  systemInstruction: string;
+  prompt: string;
+  expectJson?: boolean;
+}): Promise<{ text: string; provider: string }> {
+  const systemSuffix = params.expectJson
+    ? '\n\nIMPORTANTE: Responda EXCLUSIVAMENTE com um objeto JSON válido em Português do Brasil, sem comentários, sem markdown e sem texto fora do JSON.'
+    : '';
+
+  const response = await fetch('https://text.pollinations.ai/openai', {
+    method: 'POST',
+    headers: {
+      'Content-Type': 'application/json',
+      Accept: 'application/json',
+    },
+    body: JSON.stringify({
+      model: 'openai',
+      temperature: 0.4,
+      messages: [
+        { role: 'system', content: `${params.systemInstruction}${systemSuffix}` },
+        { role: 'user', content: params.prompt },
+      ],
+    }),
+    signal: AbortSignal.timeout(18000),
+  });
+
+  if (!response.ok) {
+    throw new Error(`Serviço público de IA retornou status ${response.status}`);
+  }
+
+  const data = (await response.json()) as {
+    choices?: Array<{ message?: { content?: string } }>;
+  };
+  const content = data?.choices?.[0]?.message?.content?.trim();
+  if (!content) {
+    throw new Error('Resposta vazia do serviço público de IA.');
+  }
+  return { text: content, provider: 'pollinations-public-free' };
+}
+
+async function generateAiWithFailover(params: {
+  systemInstruction: string;
+  prompt: string;
+  responseSchema?: {
+    type: Type;
+    properties: Record<string, { type: Type; description?: string }>;
+  };
+}): Promise<{ text: string; provider: string }> {
+  const ai = getGeminiClient();
+  const expectJson = Boolean(params.responseSchema);
+
+  if (ai) {
+    const models = ['gemini-4-hydrogen', 'gemini-3.5-flash-lite'];
+    for (const model of models) {
+      for (let attempt = 0; attempt < 2; attempt++) {
+        try {
+          const response = await ai.models.generateContent({
+            model,
+            contents: params.prompt,
+            config: {
+              systemInstruction: params.systemInstruction,
+              ...(params.responseSchema
+                ? {
+                    responseMimeType: 'application/json',
+                    responseSchema: params.responseSchema,
+                  }
+                : {}),
+            },
+          });
+          const text = response.text?.trim();
+          if (text) {
+            return { text, provider: model };
+          }
+        } catch (err) {
+          const msg = err instanceof Error ? err.message : '';
+          const transient = msg.includes('503') || msg.includes('429') || msg.includes('UNAVAILABLE');
+          if (transient && attempt === 0) {
+            await new Promise((r) => setTimeout(r, 600));
+            continue;
+          }
+          break;
+        }
+      }
+    }
+  }
+
+  // Zero-key free public AI failover (works automatically on Vercel without GEMINI_API_KEY and when Gemini is overloaded)
+  return callPublicFreeAi({
+    systemInstruction: params.systemInstruction,
+    prompt: params.prompt,
+    expectJson,
+  });
+}
+
+router.get('/health', (_req: Request, res: Response) => {
+  res.json({
+    ok: true,
+    portal: 'Folha Serrana TV',
+    aiMode: getGeminiClient() ? 'gemini_with_public_free_failover' : 'public_free_ai_zero_key',
+    youtubeMode: process.env.YOUTUBE_API_KEY ? 'youtube_api_with_rss_fallback' : 'youtube_rss_zero_key',
+    timestamp: new Date().toISOString(),
+  });
+});
+
+// ============================================================================
+// ADMIN AUTHENTICATION ROUTES
+// ============================================================================
+
+router.get('/admin/auth/status', (_req: Request, res: Response) => {
+  const envConfigured = Boolean(process.env.ADMIN_PASSWORD && process.env.ADMIN_PASSWORD.trim().length > 0);
+  const claimed = readClaimedAdmin();
+  res.json({
+    configured: envConfigured || Boolean(claimed),
+    envManaged: envConfigured,
+    adminEmail: process.env.ADMIN_EMAIL || claimed?.email || 'admin@x.com',
+  });
+});
+
+router.post('/admin/auth/bootstrap', (req: Request, res: Response) => {
+  if (process.env.ADMIN_PASSWORD && process.env.ADMIN_PASSWORD.trim().length > 0) {
+    res.status(403).json({ error: 'Credenciais administrativas gerenciadas por variável de ambiente.' });
+    return;
+  }
+  if (readClaimedAdmin()) {
+    res.status(409).json({ error: 'Administrador inicial já foi configurado. Use a tela de login.' });
+    return;
+  }
+  const { email, password } = req.body || {};
+  if (typeof email !== 'string' || !email.includes('@') || email.length > 200) {
+    res.status(400).json({ error: 'Informe um e-mail administrativo válido.' });
+    return;
+  }
+  if (typeof password !== 'string' || password.length < 6 || password.length > 128) {
+    res.status(400).json({ error: 'A senha inicial deve ter entre 6 e 128 caracteres.' });
+    return;
+  }
+
+  const normalizedEmail = email.trim().toLowerCase();
+  const { salt, hash } = hashPassword(password);
+  writeClaimedAdmin({
+    email: normalizedEmail,
+    salt,
+    hash,
+    mustChangePassword: false,
+    updatedAt: new Date().toISOString(),
+  });
+
+  const token = signSessionToken({
+    email: normalizedEmail,
+    role: 'SUPERADMINISTRADOR',
+    exp: Date.now() + 12 * 60 * 60 * 1000,
+  });
+
+  res.status(201).json({
+    token,
+    user: {
+      email: normalizedEmail,
+      role: 'SUPERADMINISTRADOR',
+      mustChangePassword: false,
+    },
+  });
+});
+
+router.post('/admin/auth/login', (req: Request, res: Response) => {
+  const ip = getClientIp(req);
+  const now = Date.now();
+  const tracker = loginAttempts.get(ip);
+  if (tracker && now < tracker.resetAt && tracker.count >= 10) {
+    res.status(429).json({
+      error: 'Muitas tentativas de login. Aguarde alguns minutos e tente novamente.',
+    });
+    return;
+  }
+
+  const { email, password } = req.body || {};
+  if (typeof email !== 'string' || typeof password !== 'string') {
+    res.status(400).json({ error: 'E-mail e senha são obrigatórios.' });
+    return;
+  }
+
+  const normalizedEmail = email.trim().toLowerCase();
+  const envPass = process.env.ADMIN_PASSWORD?.trim();
+  const envEmail = (process.env.ADMIN_EMAIL || 'admin@x.com').trim().toLowerCase();
+  const claimed = readClaimedAdmin();
+
+  let authenticated = false;
+
+  if (envPass) {
+    if (normalizedEmail === envEmail && verifyPlaintextConstantTime(password, envPass)) {
+      authenticated = true;
+    }
+  } else if (claimed) {
+    if (
+      normalizedEmail === claimed.email &&
+      verifyPasswordConstantTime(password, claimed.hash, claimed.salt)
+    ) {
+      authenticated = true;
+    }
+  } else {
+    res.status(409).json({
+      code: 'NEEDS_BOOTSTRAP',
+      error: 'Primeiro acesso detectado. Defina a senha inicial do painel administrativo.',
+    });
+    return;
+  }
+
+  if (!authenticated) {
+    const current = tracker && now < tracker.resetAt ? tracker : { count: 0, resetAt: now + 15 * 60 * 1000 };
+    current.count += 1;
+    loginAttempts.set(ip, current);
+    res.status(401).json({ error: 'E-mail ou senha inválidos.' });
+    return;
+  }
+
+  loginAttempts.delete(ip);
+  const token = signSessionToken({
+    email: normalizedEmail,
+    role: 'SUPERADMINISTRADOR',
+    exp: now + 12 * 60 * 60 * 1000,
+  });
+
+  res.json({
+    token,
+    user: {
+      email: normalizedEmail,
+      role: 'SUPERADMINISTRADOR',
+      mustChangePassword: claimed?.mustChangePassword ?? false,
+    },
+  });
+});
+
+router.get('/admin/auth/me', requireAdminAuth, (req: AuthenticatedRequest, res: Response) => {
+  res.json({ user: req.adminUser });
+});
+
+router.post('/admin/auth/change-password', requireAdminAuth, (req: AuthenticatedRequest, res: Response) => {
+  if (process.env.ADMIN_PASSWORD && process.env.ADMIN_PASSWORD.trim().length > 0) {
+    res.status(400).json({
+      error: 'A senha está configurada pela variável de ambiente ADMIN_PASSWORD no servidor.',
+    });
+    return;
+  }
+  const { currentPassword, newPassword } = req.body || {};
+  if (typeof newPassword !== 'string' || newPassword.length < 6 || newPassword.length > 128) {
+    res.status(400).json({ error: 'A nova senha deve ter entre 6 e 128 caracteres.' });
+    return;
+  }
+  const claimed = readClaimedAdmin();
+  if (claimed && typeof currentPassword === 'string') {
+    if (!verifyPasswordConstantTime(currentPassword, claimed.hash, claimed.salt)) {
+      res.status(401).json({ error: 'Senha atual incorreta.' });
+      return;
+    }
+  }
+  const { salt, hash } = hashPassword(newPassword);
+  writeClaimedAdmin({
+    email: req.adminUser?.email || 'admin@x.com',
+    salt,
+    hash,
+    mustChangePassword: false,
+    updatedAt: new Date().toISOString(),
+  });
+  res.json({ ok: true, message: 'Senha administrativa atualizada com segurança.' });
+});
+
+// ============================================================================
+// PUBLIC ZERO-KEY AI & GEMINI EDITORIAL / RESUME ASSISTANT
+// ============================================================================
+
+router.post('/ai/editorial', requireAdminAuth, async (req: AuthenticatedRequest, res: Response) => {
+  const { task, input, context } = req.body || {};
+  if (typeof input !== 'string' || input.trim().length < 5 || input.length > 15000) {
+    res.status(400).json({ error: 'Forneça o texto ou notas da apuração (mínimo 5 caracteres).' });
+    return;
+  }
+
+  const systemInstruction = `Você é o editor-chefe assistente do portal jornalístico brasileiro FOLHA SERRANA TV ("Um canal a serviço do povo!"), sediado em Iracema-CE e atendendo o Vale do Jaguaribe.
+REGRAS RÍGIDAS:
+1. NUNCA invente fatos, datas, números, nomes, declarações ou estatísticas que não estejam explicitamente no material enviado pelo repórter.
+2. Escreva em Português do Brasil claro, ético, impessoal e jornalístico.
+3. Toda matéria gerada deve permanecer como rascunho para revisão e aprovação humana.
+4. Assinatura padrão quando aplicável: Repórter Francisco Filho — Folha Serrana TV.`;
+
+  try {
+    if (task === 'draft_article') {
+      const { text, provider } = await generateAiWithFailover({
+        systemInstruction,
+        prompt: `Transforme as seguintes notas apuradas em um rascunho jornalístico estruturado em JSON com as chaves: "title", "summary", "content", "seoTitle", "seoDescription", "imageCaption", "socialPost". Categoria informada: ${String(context?.category || 'Iracema')}.\n\nNOTAS:\n${input}`,
+        responseSchema: {
+          type: Type.OBJECT,
+          properties: {
+            title: { type: Type.STRING, description: 'Manchete objetiva e fiel aos fatos (máx 110 caracteres).' },
+            summary: { type: Type.STRING, description: 'Linha-fina / resumo jornalístico (máx 240 caracteres).' },
+            content: { type: Type.STRING, description: 'Corpo completo da matéria em parágrafos bem organizados.' },
+            seoTitle: { type: Type.STRING, description: 'Título otimizado para SEO (máx 60 caracteres).' },
+            seoDescription: { type: Type.STRING, description: 'Meta description SEO (máx 155 caracteres).' },
+            imageCaption: { type: Type.STRING, description: 'Sugestão de legenda fotográfica fiel ao contexto.' },
+            socialPost: { type: Type.STRING, description: 'Texto curto para Instagram/Facebook/WhatsApp com chamada para leitura.' },
+          },
+        },
+      });
+      const parsed = extractJsonObject(text) || {
+        title: String(context?.category || 'Iracema') + ' — Rascunho editorial',
+        summary: input.trim().slice(0, 200),
+        content: text,
+      };
+      res.json({ result: parsed, provider });
+      return;
+    }
+
+    const taskPrompts: Record<string, string> = {
+      correct: 'Faça revisão ortográfica, gramatical e de clareza jornalística sem alterar ou inventar fatos:\n\n',
+      rewrite: 'Reescreva com melhor fluidez e ritmo de portal de notícias brasileiro, mantendo todos os fatos originais:\n\n',
+      seo: 'Gere título SEO (até 60 caracteres), meta description (até 155 caracteres) e 6 palavras-chave relevantes para:\n\n',
+      video_desc: 'Crie uma descrição profissional para o canal @FolhaSerranaTV no YouTube com resumo fiel e hashtags regionais:\n\n',
+      commercial_copy: 'Crie um texto comercial persuasivo e respeitoso para divulgação de empresa regional no Guia Comercial da Folha Serrana TV:\n\n',
+      crm_message: 'Escreva uma mensagem profissional de atendimento/proposta comercial via WhatsApp para anunciante regional da Folha Serrana TV:\n\n',
+    };
+
+    const prefix = taskPrompts[String(task)] || taskPrompts.correct;
+    const { text, provider } = await generateAiWithFailover({
+      systemInstruction,
+      prompt: `${prefix}${input}`,
+    });
+
+    res.json({ text, provider });
+  } catch {
+    res.status(503).json({
+      error: 'O assistente de IA está com alto tráfego momentâneo. Tente novamente em alguns segundos.',
+    });
+  }
+});
+
+router.post('/ai/resume', async (req: Request, res: Response) => {
+  const { fullName, roleTarget, rawExperience, skills } = req.body || {};
+  if (typeof fullName !== 'string' || fullName.trim().length < 2) {
+    res.status(400).json({ error: 'Informe seu nome completo.' });
+    return;
+  }
+
+  const cleanRole = String(roleTarget || 'Atendimento e Serviços Gerais').slice(0, 140);
+  const cleanExp = String(rawExperience || '').slice(0, 2500);
+  const cleanSkills = String(skills || '').slice(0, 800);
+
+  try {
+    const { text, provider } = await generateAiWithFailover({
+      systemInstruction:
+        'Você ajuda trabalhadores de Iracema e Vale do Jaguaribe a melhorar a redação de seus currículos em Português do Brasil. Não invente empregos, cursos ou experiências que o candidato não informou; apenas organize e melhore a clareza profissional. Retorne um JSON com as chaves exatas: "objective", "experience", "skills".',
+      prompt: `Candidato: ${fullName.slice(0, 120)}
+Vaga/Área desejada: ${cleanRole}
+Experiências informadas: ${cleanExp || 'Primeiro emprego / disponibilidade imediata'}
+Habilidades informadas: ${cleanSkills || 'Pontualidade, trabalho em equipe e boa comunicação'}
+
+Melhore a redação profissional em Português do Brasil mantendo total fidelidade aos dados reais e retorne JSON com "objective", "experience" e "skills".`,
+      responseSchema: {
+        type: Type.OBJECT,
+        properties: {
+          objective: { type: Type.STRING, description: 'Objetivo profissional claro em 2 frases.' },
+          experience: { type: Type.STRING, description: 'Experiências organizadas com clareza.' },
+          skills: { type: Type.STRING, description: 'Lista organizada de habilidades.' },
+        },
+      },
+    });
+
+    const parsed = extractJsonObject(text);
+    res.json({
+      provider,
+      result: {
+        objective:
+          typeof parsed?.objective === 'string' && parsed.objective.trim()
+            ? parsed.objective.trim()
+            : `Atuar na área de ${cleanRole}, contribuindo com dedicação, responsabilidade e compromisso com os resultados da empresa.`,
+        experience:
+          typeof parsed?.experience === 'string' && parsed.experience.trim()
+            ? parsed.experience.trim()
+            : cleanExp || 'Disponibilidade imediata para início das atividades e aprendizado contínuo.',
+        skills:
+          typeof parsed?.skills === 'string' && parsed.skills.trim()
+            ? parsed.skills.trim()
+            : cleanSkills || 'Comunicação clara, pontualidade, organização e trabalho em equipe.',
+      },
+    });
+  } catch {
+    // Graceful zero-downtime Portuguese organizer fallback if all external AI providers timeout simultaneously
+    res.json({
+      provider: 'local-formatter',
+      result: {
+        objective: `Busco oportunidade profissional na área de ${cleanRole}, com dedicação, pontualidade e foco em atendimento de excelência.`,
+        experience:
+          cleanExp.trim() ||
+          'Disponibilidade imediata para atuação presencial, facilidade de aprendizado e comprometimento com metas da equipe.',
+        skills:
+          cleanSkills.trim() ||
+          'Comunicação assertiva, trabalho em equipe, organização de rotina e responsabilidade profissional.',
+      },
+    });
+  }
+});
+
+router.post('/ai/assistant', async (req: Request, res: Response) => {
+  const { message, whatsapp, instagram } = req.body || {};
+  if (typeof message !== 'string' || message.trim().length < 2) {
+    res.status(400).json({ error: 'Escreva sua dúvida em uma frase curta.' });
+    return;
+  }
+
+  const cleanMsg = message.trim().slice(0, 320);
+  const waText = typeof whatsapp === 'string' && whatsapp.trim() ? whatsapp.trim() : '(88) 9 8822-2140';
+  const igText = typeof instagram === 'string' && instagram.trim() ? instagram.trim() : '@folhaserranatv';
+
+  try {
+    const aiPromise = generateAiWithFailover({
+      systemInstruction: `Você é Clara Serrana, assistente virtual cordial do portal jornalístico Folha Serrana TV ("Um canal a serviço do povo!"), em Iracema-CE e Vale do Jaguaribe, fundada pelo repórter Francisco Filho.
+REGRAS:
+1. Responda de forma simples, acolhedora e objetiva em no máximo 2 ou 3 frases curtas em Português do Brasil.
+2. Nunca invente notícias, telefones ou preços específicos que não conheça.
+3. Sempre convide o visitante de forma natural a acompanhar nossas redes sociais (Instagram ${igText}, YouTube @FolhaSerranaTV) e conversar pelo WhatsApp oficial ${waText}.`,
+      prompt: `Dúvida do leitor no site: "${cleanMsg}"`,
+    });
+
+    const timeoutPromise = new Promise<never>((_, reject) =>
+      setTimeout(() => reject(new Error('assistant_timeout')), 6500)
+    );
+
+    const { text, provider } = await Promise.race([aiPromise, timeoutPromise]);
+
+    res.json({
+      reply: text,
+      provider,
+    });
+  } catch {
+    res.json({
+      provider: 'local-assistant',
+      reply: `Obrigada pelo contato! Para responder essa dúvida com rapidez, fale direto com nossa equipe no WhatsApp ${waText} e acompanhe as atualizações diárias no Instagram ${igText}.`,
+    });
+  }
+});
+
+// ============================================================================
+// VERCEL BLOB CLIENT UPLOAD & STORAGE MANAGEMENT
+// ============================================================================
+
+const ALLOWED_BLOB_MIME_TYPES = [
+  'image/jpeg',
+  'image/png',
+  'image/webp',
+  'image/avif',
+  'video/mp4',
+  'video/webm',
+  'application/pdf',
+];
+
+router.post('/blob/upload', async (req: Request, res: Response) => {
+  if (!process.env.BLOB_READ_WRITE_TOKEN) {
+    res.status(503).json({
+      code: 'BLOB_TOKEN_MISSING',
+      error: 'Token BLOB_READ_WRITE_TOKEN não configurado. Conecte o Vercel Blob Storage ao projeto na Vercel.',
+    });
+    return;
+  }
+
+  const body = req.body as HandleUploadBody;
+
+  try {
+    const jsonResponse = await handleUpload({
+      body,
+      request: req,
+      onBeforeGenerateToken: async (pathname, clientPayload) => {
+        // Verify admin/staff authorization (server HMAC or Firebase ID Token) before issuing client upload token
+        const authHeader = req.headers.authorization;
+        const token = authHeader?.startsWith('Bearer ') ? authHeader.slice(7).trim() : '';
+        const session = token ? await verifyAnyAdminBearer(token) : null;
+        if (!session) {
+          throw new Error('Não autorizado: faça login administrativo para enviar arquivos.');
+        }
+
+        const safePath = pathname.replace(/[^a-zA-Z0-9._\-/]/g, '-');
+        if (!safePath.startsWith('folha-serrana/')) {
+          throw new Error('Caminho de armazenamento inválido.');
+        }
+
+        return {
+          allowedContentTypes: ALLOWED_BLOB_MIME_TYPES,
+          maximumSizeInBytes: 50 * 1024 * 1024, // 50 MB
+          tokenPayload: JSON.stringify({
+            uploadedBy: session.email,
+            clientPayload: clientPayload || '',
+          }),
+        };
+      },
+      onUploadCompleted: async () => {
+        // Metadata is persisted in Firestore by the authenticated client immediately after upload
+      },
+    });
+
+    res.json(jsonResponse);
+  } catch (error) {
+    res.status(400).json({
+      error: error instanceof Error ? error.message : 'Falha na autorização de upload.',
+    });
+  }
+});
+
+router.get('/blob/usage', requireAdminAuth, async (_req: AuthenticatedRequest, res: Response) => {
+  if (!process.env.BLOB_READ_WRITE_TOKEN) {
+    res.json({
+      configured: false,
+      totalBytes: 0,
+      fileCount: 0,
+      blobs: [],
+    });
+    return;
+  }
+
+  try {
+    const result = await list({ prefix: 'folha-serrana/', limit: 500 });
+    const totalBytes = result.blobs.reduce((acc, item) => acc + item.size, 0);
+    res.json({
+      configured: true,
+      totalBytes,
+      fileCount: result.blobs.length,
+      blobs: result.blobs.map((b) => ({
+        url: b.url,
+        pathname: b.pathname,
+        size: b.size,
+        uploadedAt: b.uploadedAt,
+      })),
+    });
+  } catch (err) {
+    res.status(500).json({
+      error: err instanceof Error ? err.message : 'Erro ao consultar consumo do Vercel Blob.',
+    });
+  }
+});
+
+router.post('/blob/delete', requireAdminAuth, async (req: AuthenticatedRequest, res: Response) => {
+  if (!process.env.BLOB_READ_WRITE_TOKEN) {
+    res.status(503).json({ error: 'BLOB_READ_WRITE_TOKEN não configurado.' });
+    return;
+  }
+  const { url } = req.body || {};
+  if (typeof url !== 'string' || !url.startsWith('https://')) {
+    res.status(400).json({ error: 'URL do arquivo inválida.' });
+    return;
+  }
+  try {
+    await del(url);
+    res.json({ ok: true });
+  } catch (err) {
+    res.status(500).json({ error: err instanceof Error ? err.message : 'Falha ao excluir arquivo do Blob.' });
+  }
+});
+
+// ============================================================================
+// REAL PAYMENT GATEWAY CHECKOUT & VERIFIED WEBHOOK
+// ============================================================================
+
+router.post('/payments/create-checkout', async (req: Request, res: Response) => {
+  const { planName, amount, companyName, contactEmail, method } = req.body || {};
+  if (typeof planName !== 'string' || typeof companyName !== 'string' || typeof amount !== 'number' || amount <= 0) {
+    res.status(400).json({ error: 'Dados inválidos para criação de pagamento.' });
+    return;
+  }
+
+  const mpToken = process.env.MERCADOPAGO_ACCESS_TOKEN;
+  const stripeKey = process.env.STRIPE_SECRET_KEY;
+
+  if (!mpToken && !stripeKey) {
+    res.status(503).json({
+      code: 'PAYMENT_GATEWAY_NOT_CONFIGURED',
+      error:
+        'Gateway de pagamento não configurado neste ambiente. Nossa equipe comercial finalizará seu plano diretamente pelo WhatsApp (88) 9 8822-2140.',
+    });
+    return;
+  }
+
+  if (mpToken) {
+    try {
+      const appUrl = process.env.APP_URL || `${req.protocol}://${req.get('host')}`;
+      const mpRes = await fetch('https://api.mercadopago.com/checkout/preferences', {
+        method: 'POST',
+        headers: {
+          Authorization: `Bearer ${mpToken}`,
+          'Content-Type': 'application/json',
+        },
+        body: JSON.stringify({
+          items: [
+            {
+              title: `Folha Serrana TV — Plano ${planName} (${companyName})`,
+              quantity: 1,
+              currency_id: 'BRL',
+              unit_price: Number(amount.toFixed(2)),
+            },
+          ],
+          payer: {
+            email: typeof contactEmail === 'string' && contactEmail.includes('@') ? contactEmail : undefined,
+          },
+          back_urls: {
+            success: `${appUrl}/anuncie?pagamento=sucesso`,
+            failure: `${appUrl}/anuncie?pagamento=falha`,
+            pending: `${appUrl}/anuncie?pagamento=pendente`,
+          },
+          auto_return: 'approved',
+          notification_url: `${appUrl}/api/payments/webhook`,
+          metadata: { companyName, planName, method: method || 'pix' },
+        }),
+      });
+
+      const mpData = await mpRes.json();
+      if (!mpRes.ok) {
+        res.status(502).json({ error: mpData.message || 'Erro no provedor Mercado Pago.' });
+        return;
+      }
+
+      res.json({
+        provider: 'mercadopago',
+        checkoutUrl: mpData.init_point,
+        preferenceId: mpData.id,
+      });
+      return;
+    } catch (err) {
+      res.status(502).json({
+        error: err instanceof Error ? err.message : 'Falha de comunicação com Mercado Pago.',
+      });
+      return;
+    }
+  }
+
+  res.status(503).json({
+    error: 'Provedor Stripe requer endpoint de checkout configurado com STRIPE_SECRET_KEY.',
+  });
+});
+
+router.post('/payments/webhook', (req: Request, res: Response) => {
+  const webhookSecret = process.env.PAYMENT_WEBHOOK_SECRET;
+  if (!webhookSecret) {
+    res.status(503).json({ error: 'PAYMENT_WEBHOOK_SECRET não configurado no servidor.' });
+    return;
+  }
+
+  const signature = String(req.headers['x-signature'] || req.headers['stripe-signature'] || '');
+  if (!signature) {
+    res.status(401).json({ error: 'Assinatura do webhook ausente.' });
+    return;
+  }
+
+  const expected = crypto
+    .createHmac('sha256', webhookSecret)
+    .update(JSON.stringify(req.body || {}))
+    .digest('hex');
+
+  const sigBuf = Buffer.from(signature);
+  const expBuf = Buffer.from(expected);
+  if (sigBuf.length !== expBuf.length || !crypto.timingSafeEqual(sigBuf, expBuf)) {
+    res.status(401).json({ error: 'Assinatura de webhook inválida.' });
+    return;
+  }
+
+  res.json({ received: true });
+});
+
+// ============================================================================
+// REAL WEATHER (IRACEMA-CE) & ZERO-KEY YOUTUBE OFFICIAL CHANNEL RSS FEED
+// ============================================================================
+
+router.get('/weather', async (_req: Request, res: Response) => {
+  if (weatherCache && Date.now() < weatherCache.expiresAt) {
+    res.json(weatherCache.data);
+    return;
+  }
+
+  try {
+    const url =
+      'https://api.open-meteo.com/v1/forecast?latitude=-5.8092&longitude=-38.3039&current=temperature_2m,relative_humidity_2m,weather_code,wind_speed_10m&daily=temperature_2m_max,temperature_2m_min&timezone=America%2FFortaleza&forecast_days=1';
+    const response = await fetch(url, { signal: AbortSignal.timeout(5000) });
+    if (!response.ok) throw new Error('Weather API unavailable');
+    const json = await response.json();
+
+    const payload = {
+      city: 'Iracema — CE',
+      temperature: Math.round(json.current?.temperature_2m ?? 0),
+      humidity: json.current?.relative_humidity_2m ?? null,
+      windSpeed: Math.round(json.current?.wind_speed_10m ?? 0),
+      weatherCode: json.current?.weather_code ?? 0,
+      maxTemp: Math.round(json.daily?.temperature_2m_max?.[0] ?? 0),
+      minTemp: Math.round(json.daily?.temperature_2m_min?.[0] ?? 0),
+      updatedAt: new Date().toISOString(),
+    };
+    weatherCache = { data: payload, expiresAt: Date.now() + 15 * 60 * 1000 };
+    res.json(payload);
+  } catch {
+    res.status(503).json({ error: 'Previsão do tempo temporariamente indisponível.' });
+  }
+});
+
+function decodeXmlEntities(text: string): string {
+  return text
+    .replace(/&amp;/g, '&')
+    .replace(/&lt;/g, '<')
+    .replace(/&gt;/g, '>')
+    .replace(/&quot;/g, '"')
+    .replace(/&#39;/g, "'");
+}
+
+function parseYouTubeRssXml(xml: string) {
+  const entries = xml.match(/<entry>[\s\S]*?<\/entry>/g) || [];
+  return entries
+    .map((entry) => {
+      const videoId = entry.match(/<yt:videoId>([^<]+)<\/yt:videoId>/)?.[1]?.trim();
+      const title = entry.match(/<title>([^<]*)<\/title>/)?.[1];
+      const publishedAt = entry.match(/<published>([^<]+)<\/published>/)?.[1]?.trim();
+      const desc = entry.match(/<media:description>([\s\S]*?)<\/media:description>/)?.[1];
+      const thumb = entry.match(/<media:thumbnail[^>]*url="([^"]+)"/)?.[1];
+      if (!videoId || !title) return null;
+      return {
+        id: videoId,
+        youtubeId: videoId,
+        title: decodeXmlEntities(title.trim()),
+        description: desc ? decodeXmlEntities(desc.trim()) : '',
+        thumbnailUrl: thumb || `https://i.ytimg.com/vi/${videoId}/hqdefault.jpg`,
+        publishedAt: publishedAt || new Date().toISOString(),
+        youtubeUrl: `https://www.youtube.com/watch?v=${videoId}`,
+      };
+    })
+    .filter(Boolean);
+}
+
+router.get('/youtube/videos', async (_req: Request, res: Response) => {
+  if (youtubeCache && Date.now() < youtubeCache.expiresAt) {
+    res.json(youtubeCache.data);
+    return;
+  }
+
+  const apiKey = process.env.YOUTUBE_API_KEY;
+  if (apiKey) {
+    try {
+      const chRes = await fetch(
+        `https://www.googleapis.com/youtube/v3/channels?part=contentDetails&forHandle=FolhaSerranaTV&key=${encodeURIComponent(apiKey)}`,
+        { signal: AbortSignal.timeout(5000) }
+      );
+      const chData = await chRes.json();
+      const uploadsPlaylistId = chData?.items?.[0]?.contentDetails?.relatedPlaylists?.uploads;
+      if (uploadsPlaylistId) {
+        const plRes = await fetch(
+          `https://www.googleapis.com/youtube/v3/playlistItems?part=snippet&maxResults=12&playlistId=${encodeURIComponent(uploadsPlaylistId)}&key=${encodeURIComponent(apiKey)}`,
+          { signal: AbortSignal.timeout(5000) }
+        );
+        const plData = await plRes.json();
+        const videos = (plData.items || []).map((item: any) => ({
+          id: item.snippet?.resourceId?.videoId || item.id,
+          youtubeId: item.snippet?.resourceId?.videoId,
+          title: item.snippet?.title,
+          description: item.snippet?.description,
+          thumbnailUrl: item.snippet?.thumbnails?.high?.url || item.snippet?.thumbnails?.medium?.url,
+          publishedAt: item.snippet?.publishedAt,
+          youtubeUrl: `https://www.youtube.com/watch?v=${item.snippet?.resourceId?.videoId}`,
+        }));
+        const payload = { source: 'youtube_api', videos };
+        youtubeCache = { data: payload, expiresAt: Date.now() + 15 * 60 * 1000 };
+        res.json(payload);
+        return;
+      }
+    } catch {
+      // Fall through to zero-key public Atom feed
+    }
+  }
+
+  // Zero-key public official YouTube Atom RSS feed for @FolhaSerranaTV
+  try {
+    const channelId = 'UCtD74iGld-WaDNnKcF_keTQ';
+    const rssRes = await fetch(
+      `https://www.youtube.com/feeds/videos.xml?channel_id=${channelId}`,
+      { signal: AbortSignal.timeout(6000) }
+    );
+    if (rssRes.ok) {
+      const xml = await rssRes.text();
+      const videos = parseYouTubeRssXml(xml);
+      const payload = {
+        source: 'youtube_rss_public',
+        channelUrl: 'https://www.youtube.com/@FolhaSerranaTV',
+        videos,
+      };
+      youtubeCache = { data: payload, expiresAt: Date.now() + 15 * 60 * 1000 };
+      res.json(payload);
+      return;
+    }
+  } catch {
+    // ignore RSS timeout
+  }
+
+  res.json({
+    source: 'manual_and_channel',
+    channelUrl: 'https://www.youtube.com/@FolhaSerranaTV',
+    videos: [],
+  });
+});
+
+// ============================================================================
+// SEO: SITEMAP.XML & ROBOTS.TXT
+// ============================================================================
+
+router.get('/sitemap', (req: Request, res: Response) => {
+  const baseUrl = (process.env.APP_URL || `${req.protocol}://${req.get('host')}`).replace(/\/$/, '');
+  const routes = [
+    '/',
+    '/noticias',
+    '/iracema',
+    '/ceara',
+    '/brasil',
+    '/politica',
+    '/policia',
+    '/agricultura',
+    '/saude',
+    '/educacao',
+    '/esportes',
+    '/cultura',
+    '/turismo',
+    '/guia-comercial',
+    '/restaurantes',
+    '/pousadas',
+    '/empregos',
+    '/classificados',
+    '/servicos-publicos',
+    '/curriculo',
+    '/web-radio',
+    '/web-tv',
+    '/sobre',
+    '/anuncie',
+    '/contato',
+  ];
+
+  const xml = `<?xml version="1.0" encoding="UTF-8"?>
+<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">
+${routes
+  .map(
+    (route) => `  <url>
+    <loc>${baseUrl}${route}</loc>
+    <changefreq>${route === '/' || route === '/noticias' ? 'hourly' : 'daily'}</changefreq>
+    <priority>${route === '/' ? '1.0' : '0.8'}</priority>
+  </url>`
+  )
+  .join('\n')}
+</urlset>`;
+
+  res.setHeader('Content-Type', 'application/xml; charset=utf-8');
+  res.send(xml);
+});
+
+router.get('/robots', (req: Request, res: Response) => {
+  const baseUrl = (process.env.APP_URL || `${req.protocol}://${req.get('host')}`).replace(/\/$/, '');
+  res.setHeader('Content-Type', 'text/plain; charset=utf-8');
+  res.send(`User-agent: *
+Allow: /
+Disallow: /admin/
+
+Sitemap: ${baseUrl}/sitemap.xml
+`);
+});
+
+export default router;

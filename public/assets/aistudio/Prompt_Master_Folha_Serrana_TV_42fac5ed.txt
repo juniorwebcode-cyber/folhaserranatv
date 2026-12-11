@@ -1,0 +1,1132 @@
+# PROMPT MASTER DEFINITIVO — FOLHA SERRANA TV
+## PORTAL DE NOTÍCIAS, WEB TV, WEB RÁDIO, COMÉRCIO, SERVIÇOS E ADMINISTRAÇÃO COMPLETA
+
+# 1. MISSÃO DO PROJETO
+
+Desenvolver uma plataforma digital completa, profissional, moderna e funcional com o nome:
+
+FOLHA SERRANA TV
+
+Slogan: UM CANAL A SERVIÇO DO POVO!
+
+Portal de notícias, negócios, turismo, comércio, serviços, entretenimento, Web TV e Web Rádio de Iracema-CE e do Vale do Jaguaribe.
+
+O projeto deverá ser desenvolvido no Google AI Studio Builder, utilizando arquitetura compatível com publicação na Vercel.
+
+Não desenvolver somente uma apresentação visual. Desenvolver uma plataforma real, com banco de dados, autenticação, armazenamento, painel administrativo, relatórios, integrações e funcionalidades operacionais.
+
+# 2. IDENTIDADE VISUAL
+
+Criar identidade visual de um grande portal jornalístico brasileiro.
+
+Cores:
+- Verde-escuro institucional.
+- Verde principal.
+- Branco.
+- Azul complementar.
+- Laranja para destaques.
+- Cinza-claro para áreas secundárias.
+
+Design:
+- Moderno.
+- Elegante.
+- Profissional.
+- Editorial.
+- Alta legibilidade.
+- Cards organizados.
+- Tipografia de qualidade.
+- Animações leves.
+- Ícones profissionais.
+- Excelente experiência mobile.
+
+Não utilizar aparência de template genérico de inteligência artificial.
+
+Criar identidade própria e consistente em todas as páginas.
+
+# 3. ESTRUTURA PÚBLICA DO PORTAL
+
+Criar as seguintes páginas:
+
+- Início.
+- Notícias.
+- Iracema.
+- Ceará.
+- Brasil.
+- Política.
+- Polícia.
+- Agricultura.
+- Saúde.
+- Educação.
+- Esportes.
+- Cultura.
+- Turismo.
+- Guia comercial.
+- Restaurantes.
+- Pousadas.
+- Empregos.
+- Classificados.
+- Serviços públicos.
+- Currículo gratuito.
+- Web Rádio.
+- Web TV.
+- Anuncie.
+- Contato.
+
+Menu responsivo para celulares, tablets e computadores.
+
+# 4. PÁGINA INICIAL
+
+Criar página inicial editorial completa com:
+
+- Manchete principal.
+- Notícias em destaque.
+- Últimas notícias.
+- Notícias de Iracema.
+- Notícias do Ceará.
+- Notícias do Brasil.
+- Política.
+- Polícia.
+- Agricultura.
+- Saúde.
+- Educação.
+- Esportes.
+- Cultura.
+- Eventos.
+- Turismo.
+- Vídeos.
+- Web Rádio.
+- Web TV.
+- Empresas patrocinadoras.
+- Guia comercial.
+- Vagas de emprego.
+- Classificados.
+- Publicidade.
+- Previsão do tempo.
+
+Cada notícia deverá apresentar imagem, título, resumo, categoria, data, autor e botão para leitura completa.
+
+# 5. IDENTIDADE E CANAIS OFICIAIS
+
+Utilizar os canais:
+
+Instagram:
+https://www.instagram.com/folhaserranatv/
+
+Facebook:
+https://www.facebook.com/folhaserranatv
+
+YouTube:
+https://www.youtube.com/@FolhaSerranaTV
+
+Site:
+https://jornalfolhaserrana.com.br
+
+WhatsApp:
+(88) 9 8822-2140
+
+Não inventar publicações dos perfis oficiais. Utilizar integrações autorizadas, incorporações disponíveis e cadastro manual quando necessário.
+
+# 6. WEB RÁDIO AO VIVO
+
+Nome: Rádio Web Folha Serrana.
+
+Streaming oficial:
+https://stream.zeno.fm/6ghvx2nys4zuv
+
+Criar player real contendo:
+- Play.
+- Pause.
+- Volume.
+- Identificação da emissora.
+- Indicador AO VIVO.
+- Estado da conexão.
+- Reconexão.
+- Logotipo.
+- Animação de áudio.
+
+Criar mini player fixo na parte inferior do portal.
+
+A transmissão deverá continuar enquanto o visitante navega pelas páginas internas, sem recarregar o contexto do player.
+
+Não iniciar áudio automaticamente.
+
+Criar página exclusiva da rádio com programação, apresentadores e informações.
+
+Permitir alterar o endereço do streaming no painel administrativo.
+
+# 7. WEB TV
+
+Integrar o canal oficial do YouTube:
+https://www.youtube.com/@FolhaSerranaTV
+
+Criar:
+- Vídeos recentes.
+- Reportagens.
+- Entrevistas.
+- Programas.
+- Transmissões ao vivo.
+- Playlists.
+- Vídeos em destaque.
+
+Permitir cadastrar vídeos manualmente e utilizar API oficial quando configurada.
+
+Não criar transmissões fictícias.
+
+# 8. SISTEMA DE NOTÍCIAS
+
+Criar editor jornalístico completo.
+
+Permitir:
+- Criar.
+- Editar.
+- Excluir.
+- Publicar.
+- Agendar.
+- Salvar rascunhos.
+- Arquivar.
+- Corrigir.
+- Adicionar imagens.
+- Adicionar galerias.
+- Inserir vídeos.
+- Criar legendas.
+- Inserir créditos.
+- Adicionar palavras-chave.
+- Configurar SEO.
+- Criar URLs amigáveis.
+- Visualizar antes de publicar.
+
+Assinatura padrão:
+Repórter Francisco Filho — Folha Serrana TV.
+
+# 9. INTELIGÊNCIA ARTIFICIAL
+
+Integrar IA para:
+- Produção de matérias.
+- Correção.
+- Reescrita.
+- Títulos.
+- Resumos.
+- SEO.
+- Legendas.
+- Redes sociais.
+- Descrições de vídeos.
+- Textos comerciais.
+- Organização de informações.
+
+A IA não poderá inventar fatos.
+
+Toda matéria gerada deverá ser salva como rascunho e depender de aprovação humana.
+
+# 10. GUIA COMERCIAL
+
+Criar diretório de empresas de Iracema e região.
+
+Categorias:
+- Restaurantes.
+- Lanchonetes.
+- Farmácias.
+- Mercados.
+- Pousadas.
+- Clínicas.
+- Oficinas.
+- Autopeças.
+- Postos.
+- Lojas.
+- Construção.
+- Informática.
+- Tecnologia.
+- Internet.
+- Beleza.
+- Serviços.
+- Agricultura.
+- Transporte.
+- Turismo.
+- Bares.
+
+Cada empresa terá página própria com fotos, logotipo, descrição, endereço, mapa, telefone, WhatsApp, redes sociais, horários, serviços e promoções.
+
+# 11. TURISMO E RESTAURANTES
+
+Criar guia de turismo com:
+- Serra dos Bastiões.
+- Açudes.
+- Balneários.
+- Paisagens.
+- Comunidades rurais.
+- Trilhas.
+- Eventos.
+- Gastronomia.
+- Hospedagens.
+
+Criar cardápios digitais para restaurantes, com fotos, preços, combos e WhatsApp.
+
+# 12. EMPREGOS E CURRÍCULOS
+
+Criar sistema de vagas com cadastro, aprovação, filtros, requisitos, prazos e candidaturas.
+
+Criar ferramenta gratuita de currículos com IA.
+
+Permitir preenchimento, edição, modelos, pré-visualização, PDF e compartilhamento.
+
+Proteger os dados pessoais dos candidatos.
+
+# 13. CLASSIFICADOS E UTILIDADE PÚBLICA
+
+Criar classificados de imóveis, veículos, produtos, serviços e oportunidades.
+
+Criar seção de utilidade pública com hospitais, escolas, farmácias, órgãos públicos, telefones úteis e comunicados.
+
+Todos os conteúdos deverão ser administráveis.
+
+# 14. SISTEMA COMERCIAL E PAGAMENTOS
+
+Criar planos:
+- Básico.
+- Destaque.
+- Premium.
+- Patrocinador.
+- Empresarial.
+
+Permitir contratação, cadastro de empresa, envio de material, acompanhamento e pagamento.
+
+Implementar integração real com gateway de pagamentos, com Pix, boleto e cartão conforme disponibilidade do provedor.
+
+Utilizar webhooks verificados no servidor.
+
+Não simular pagamentos.
+
+# 15. PAINEL ADMINISTRATIVO — ACESSO PELO RODAPÉ
+
+Criar um botão discreto e profissional no rodapé do site, exatamente na região central.
+
+Nome do botão:
+PAINEL ADMINISTRATIVO
+
+Ao clicar, direcionar para:
+/admin/login
+
+### Login administrativo inicial
+
+E-mail:
+admin@x.com
+
+Senha inicial:
+admin4321
+
+Essas são as credenciais iniciais solicitadas pelo proprietário.
+
+### REQUISITOS DE SEGURANÇA DO LOGIN
+
+- Criar usuário administrador real no Firebase Authentication.
+- Criar perfil SUPERADMINISTRADOR no banco.
+- Nunca armazenar a senha em código frontend.
+- Nunca colocar a senha em arquivos públicos.
+- Criar o usuário inicial por processo seguro de inicialização no servidor ou configuração protegida.
+- Não disponibilizar cadastro público de administradores.
+- Exigir alteração da senha inicial no primeiro acesso.
+- Permitir recuperação segura de senha.
+- Implementar encerramento de sessão.
+- Proteger todas as rotas administrativas.
+- Verificar permissões também no servidor e no Firestore.
+- Registrar acessos e tentativas de login.
+- Aplicar proteção contra tentativas excessivas de autenticação.
+
+O login inicial deverá ser criado automaticamente quando o ambiente seguro for configurado.
+
+Se a criação automática depender de configuração externa, mostrar instrução objetiva para concluir a inicialização, sem fingir que o acesso já está funcionando.
+
+### TELA DE LOGIN
+
+Criar uma tela profissional com:
+- Logotipo Folha Serrana TV.
+- Título Administração.
+- Campo de e-mail.
+- Campo de senha.
+- Botão Entrar.
+- Mostrar/ocultar senha.
+- Recuperar senha.
+- Mensagens de erro.
+- Indicador de carregamento.
+
+Após login, abrir o dashboard.
+
+# 16. DASHBOARD ADMINISTRATIVO COMPLETO
+
+Criar um painel de alto padrão, com navegação lateral, menu responsivo e dashboard com indicadores em tempo real.
+
+### Indicadores principais
+
+Exibir cards com:
+
+- Total de visitantes.
+- Visitantes únicos.
+- Visualizações de páginas.
+- Sessões.
+- Notícias publicadas.
+- Notícias em rascunho.
+- Empresas cadastradas.
+- Anúncios ativos.
+- Anúncios pendentes.
+- Vagas publicadas.
+- Classificados ativos.
+- Usuários cadastrados.
+- Leads comerciais.
+- Assinaturas ativas.
+- Pagamentos recebidos.
+- Pagamentos pendentes.
+- Faturamento mensal.
+- Faturamento anual.
+- Consumo do armazenamento.
+- Quantidade de arquivos.
+- Espaço utilizado no Vercel Blob.
+
+Todos os indicadores deverão utilizar dados reais do banco, Analytics ou integrações disponíveis.
+
+Nunca preencher gráficos com números aleatórios.
+
+Se não houver dados suficientes, exibir zero ou mensagem de que ainda não existem dados registrados.
+
+### Filtros do dashboard
+
+Permitir selecionar:
+- Hoje.
+- Ontem.
+- Últimos 7 dias.
+- Últimos 30 dias.
+- Últimos 90 dias.
+- Este mês.
+- Mês anterior.
+- Este ano.
+- Período personalizado.
+
+Os filtros deverão atualizar os indicadores e gráficos correspondentes.
+
+# 17. RELATÓRIOS COMPLETOS
+
+Criar uma central exclusiva de relatórios.
+
+Nome:
+RELATÓRIOS E INTELIGÊNCIA DO PORTAL
+
+Todos os relatórios deverão permitir filtros, consulta, visualização detalhada e exportação.
+
+### 17.1 Relatórios de audiência
+
+- Visitantes por dia.
+- Visitantes por mês.
+- Visitantes únicos.
+- Visualizações.
+- Sessões.
+- Tempo médio de permanência.
+- Páginas mais acessadas.
+- Notícias mais lidas.
+- Origem do tráfego.
+- Acessos por dispositivo.
+- Acessos por localização geográfica agregada, quando disponível.
+- Evolução da audiência.
+- Horários de maior movimento.
+
+### 17.2 Relatórios jornalísticos
+
+- Notícias publicadas.
+- Notícias por categoria.
+- Notícias por autor.
+- Notícias mais acessadas.
+- Notícias mais compartilhadas, quando mensurável.
+- Notícias agendadas.
+- Rascunhos.
+- Notícias atualizadas.
+- Desempenho editorial por período.
+
+### 17.3 Relatórios comerciais
+
+- Empresas cadastradas.
+- Empresas ativas.
+- Empresas pendentes.
+- Empresas por categoria.
+- Novos anunciantes.
+- Planos contratados.
+- Anúncios ativos.
+- Anúncios vencidos.
+- Renovações.
+- Leads comerciais.
+- Propostas enviadas.
+- Propostas aprovadas.
+- Conversão comercial.
+
+### 17.4 Relatórios financeiros
+
+- Faturamento diário.
+- Faturamento mensal.
+- Faturamento anual.
+- Pagamentos aprovados.
+- Pagamentos pendentes.
+- Pagamentos recusados.
+- Reembolsos.
+- Assinaturas ativas.
+- Assinaturas vencidas.
+- Receita por plano.
+- Receita por empresa.
+- Histórico de transações.
+- Previsão de vencimentos baseada em contratos registrados.
+
+Não misturar receita prevista com dinheiro efetivamente recebido.
+
+### 17.5 Relatórios de empregos
+
+- Vagas publicadas.
+- Vagas pendentes.
+- Vagas encerradas.
+- Empresas contratantes.
+- Candidaturas recebidas.
+- Vagas mais visualizadas.
+
+### 17.6 Relatórios de publicidade
+
+- Impressões de banners.
+- Cliques.
+- CTR.
+- Anúncios mais visualizados.
+- Anúncios mais clicados.
+- Desempenho por campanha.
+- Desempenho por patrocinador.
+
+### 17.7 Relatórios de armazenamento
+
+- Total de arquivos.
+- Fotos.
+- Vídeos.
+- Documentos.
+- Tamanho total.
+- Arquivos por categoria.
+- Arquivos por mês.
+- Arquivos não utilizados.
+- Uploads com falha.
+- Arquivos excluídos.
+- Consumo estimado de armazenamento.
+
+### 17.8 Relatórios de rádio e TV
+
+- Cliques no player.
+- Inícios de reprodução.
+- Eventos de erro.
+- Acessos à página da rádio.
+- Acessos à Web TV.
+- Visualizações dos vídeos incorporados quando mensuráveis.
+
+Não apresentar número de ouvintes simultâneos sem integração com estatísticas reais do provedor de streaming.
+
+### 17.9 Exportação de relatórios
+
+Permitir:
+- Exportar CSV.
+- Exportar PDF.
+- Imprimir.
+- Filtrar por datas.
+- Consultar histórico.
+- Baixar relatórios.
+
+Criar layout profissional para PDFs, com identificação da Folha Serrana TV, período, data de geração e totais.
+
+# 18. GESTOR UNIVERSAL DE ARQUIVOS — VERCEL BLOB
+
+Criar um sistema central de gerenciamento de arquivos integrado ao Vercel Blob.
+
+Todos os uploads realizados pelo portal deverão utilizar o armazenamento Vercel Blob.
+
+Não utilizar armazenamento local do navegador como destino definitivo.
+
+Não utilizar base64 dentro do Firestore para guardar fotografias ou vídeos.
+
+O banco de dados deverá armazenar apenas metadados, identificadores, URLs e informações necessárias dos arquivos.
+
+### 18.1 Upload diretamente do dispositivo
+
+Em todas as telas de cadastro e edição, criar botão:
+
+SELECIONAR ARQUIVO DO DISPOSITIVO
+
+Permitir selecionar arquivos diretamente:
+- Do celular Android.
+- Do iPhone.
+- Do computador Windows.
+- Do Mac.
+- Do tablet.
+
+Utilizar seletor de arquivos nativo do dispositivo.
+
+Permitir:
+- Selecionar uma foto.
+- Selecionar várias fotos.
+- Selecionar vídeos.
+- Selecionar documentos.
+- Selecionar banners.
+- Selecionar logotipos.
+- Selecionar capas.
+- Selecionar galerias.
+
+Permitir também arrastar e soltar arquivos no computador.
+
+### 18.2 Onde utilizar os uploads
+
+Implementar upload integrado em:
+- Notícias.
+- Manchetes.
+- Galerias.
+- Vídeos.
+- Web TV.
+- Empresas.
+- Logotipos.
+- Fotografias comerciais.
+- Turismo.
+- Restaurantes.
+- Cardápios.
+- Promoções.
+- Vagas.
+- Classificados.
+- Banners.
+- Publicidade.
+- Perfil do usuário.
+- Configurações do portal.
+
+Nenhum módulo deverá exigir que o administrador hospede arquivos manualmente em outro serviço e cole links.
+
+### 18.3 Integração real com Vercel Blob
+
+Utilizar SDK oficial:
+@vercel/blob
+
+Criar armazenamento conectado ao projeto Vercel.
+
+Utilizar variável de ambiente:
+BLOB_READ_WRITE_TOKEN
+
+Implementar upload seguro utilizando o mecanismo oficial de client uploads.
+
+Fluxo obrigatório:
+
+1. Usuário seleciona o arquivo no dispositivo.
+2. Sistema verifica formato e tamanho.
+3. Sistema apresenta pré-visualização.
+4. Sistema aplica compressão quando possível.
+5. Servidor autentica o usuário e verifica suas permissões.
+6. Servidor autoriza o upload.
+7. Navegador envia o arquivo diretamente ao Vercel Blob.
+8. Sistema recebe a URL real.
+9. Sistema registra metadados no Firestore.
+10. Sistema apresenta confirmação de sucesso.
+
+O token secreto jamais deverá ser exposto no frontend.
+
+Para arquivos maiores que 4,5 MB, utilizar client uploads, evitando enviar todo o arquivo através de uma função tradicional da Vercel.
+
+Para arquivos muito grandes, implementar multipart upload quando apropriado.
+
+### 18.4 ORGANIZAÇÃO DO STORAGE
+
+Criar estrutura de identificação por pastas lógicas:
+
+/folha-serrana/noticias/
+/folha-serrana/capas/
+/folha-serrana/galerias/
+/folha-serrana/videos/
+/folha-serrana/empresas/
+/folha-serrana/logotipos/
+/folha-serrana/turismo/
+/folha-serrana/restaurantes/
+/folha-serrana/cardapios/
+/folha-serrana/banners/
+/folha-serrana/publicidade/
+/folha-serrana/documentos/
+/folha-serrana/curriculos/
+
+Utilizar identificadores exclusivos e nomes seguros.
+
+Registrar:
+- Nome original.
+- Nome armazenado.
+- URL.
+- Tipo MIME.
+- Tamanho original.
+- Tamanho final.
+- Data de envio.
+- Usuário responsável.
+- Categoria.
+- Referência do cadastro.
+- Estado do arquivo.
+
+### 18.5 GERENCIADOR DE MÍDIA
+
+Criar uma biblioteca de mídia dentro do painel administrativo.
+
+Nome:
+GERENCIADOR DE ARQUIVOS E MÍDIA
+
+Recursos:
+- Visualizar todos os arquivos.
+- Buscar por nome.
+- Filtrar por categoria.
+- Filtrar por data.
+- Filtrar por formato.
+- Visualizar tamanho.
+- Visualizar miniaturas.
+- Abrir arquivo.
+- Copiar URL.
+- Substituir arquivo.
+- Excluir arquivo.
+- Ver onde está sendo utilizado.
+- Ordenar por data.
+- Selecionar vários arquivos.
+
+Antes de excluir, verificar se o arquivo está sendo utilizado em notícias, empresas, banners ou outras páginas.
+
+Não excluir automaticamente um arquivo que ainda esteja vinculado a algum conteúdo.
+
+Criar confirmação de exclusão.
+
+# 19. SISTEMA DE COMPRESSÃO AUTOMÁTICA
+
+Criar um módulo inteligente de compressão de arquivos integrado ao gerenciador de mídia.
+
+O objetivo é reduzir o consumo de armazenamento e a transferência de dados, mantendo excelente qualidade visual.
+
+### 19.1 Compressão de imagens
+
+Antes do envio:
+- Identificar formato.
+- Verificar dimensões.
+- Verificar tamanho.
+- Redimensionar imagens muito grandes.
+- Comprimir.
+- Converter para WebP quando adequado.
+- Utilizar AVIF quando houver compatibilidade.
+- Preservar proporções.
+- Evitar distorções.
+- Preservar a orientação correta.
+- Remover metadados EXIF desnecessários, especialmente dados de localização.
+
+Não destruir a qualidade da imagem.
+
+Criar opções de qualidade:
+- Alta.
+- Equilibrada.
+- Econômica.
+
+Configuração padrão: qualidade equilibrada com aparência profissional.
+
+### 19.2 Tamanhos de imagem recomendados
+
+Criar versões otimizadas:
+
+- Miniatura: até 400 px.
+- Card: até 800 px.
+- Notícia: até 1280 px.
+- Capa principal: até 1920 px.
+
+Não gerar versões maiores que o necessário.
+
+Criar miniaturas para o portal, evitando carregar imagens originais gigantes.
+
+### 19.3 Compressão de vídeos
+
+Criar processamento otimizado para vídeos.
+
+- Verificar tamanho.
+- Verificar duração.
+- Verificar resolução.
+- Validar formato.
+- Evitar uploads desnecessariamente pesados.
+- Oferecer recomendação de compressão.
+- Priorizar MP4 com H.264 para compatibilidade.
+- Gerar miniatura quando possível.
+- Preservar áudio.
+- Não degradar excessivamente a qualidade.
+
+Não executar conversões pesadas na interface do navegador que possam travar celulares ou computadores.
+
+Para vídeos que necessitem transcodificação avançada, utilizar processamento especializado no servidor ou serviço externo configurado.
+
+Permitir também incorporar vídeos do YouTube sem armazenar novamente os arquivos.
+
+### 19.4 Documentos
+
+Aceitar PDF e formatos documentais autorizados.
+
+Comprimir PDFs quando possível, preservando:
+- Textos.
+- Legibilidade.
+- Imagens necessárias.
+- Formatação.
+- Integridade do documento.
+
+Não modificar documentos originais silenciosamente.
+
+### 19.5 Comparação de compressão
+
+Depois de comprimir, mostrar:
+- Tamanho original.
+- Tamanho final.
+- Espaço economizado.
+- Percentual de redução.
+- Qualidade selecionada.
+
+Os valores deverão ser calculados a partir do arquivo real, nunca inventados.
+
+# 20. CONTROLE DE LIMITES E ARMAZENAMENTO
+
+Criar sistema de monitoramento de consumo do Vercel Blob.
+
+Exibir:
+- Espaço utilizado.
+- Espaço disponível, quando a informação estiver disponível.
+- Quantidade de arquivos.
+- Consumo por categoria.
+- Evolução mensal.
+- Estimativa de armazenamento.
+- Alertas de consumo elevado.
+
+Criar avisos configuráveis:
+- 70% de utilização.
+- 85% de utilização.
+- 95% de utilização.
+
+Os limites deverão ser configuráveis conforme o plano e as cotas reais da conta Vercel.
+
+Não prometer armazenamento ilimitado ou gratuito.
+
+Não permitir uploads quando o sistema identificar que a operação excederá os limites configurados.
+
+Apresentar mensagem clara ao administrador.
+
+# 21. SEGURANÇA DOS ARQUIVOS
+
+Criar validação de:
+- Tipo MIME.
+- Extensão.
+- Tamanho.
+- Permissão do usuário.
+- Autorização do upload.
+- Nome do arquivo.
+- Integridade básica.
+
+Impedir arquivos perigosos e executáveis.
+
+Criar proteção contra uploads não autorizados.
+
+Separar os arquivos públicos dos privados.
+
+Arquivos públicos:
+- Notícias.
+- Fotos.
+- Banners.
+- Logotipos.
+- Vídeos públicos.
+
+Arquivos privados:
+- Currículos.
+- Documentos pessoais.
+- Relatórios financeiros restritos.
+- Arquivos internos.
+
+Arquivos privados somente poderão ser acessados após autenticação e verificação de permissão.
+
+Não disponibilizar documentos pessoais em URLs públicas.
+
+# 22. CONTROLE DE EXCLUSÃO E LIMPEZA
+
+Criar mecanismo para:
+- Excluir arquivos.
+- Substituir arquivos.
+- Identificar arquivos sem vínculo.
+- Identificar arquivos duplicados.
+- Detectar uploads incompletos.
+- Limpar registros órfãos.
+- Registrar exclusões.
+
+Implementar exclusão lógica ou lixeira administrativa com possibilidade de recuperação, quando tecnicamente viável.
+
+A exclusão definitiva deverá ser confirmada.
+
+Nunca apagar arquivos vinculados a notícias ou empresas sem autorização.
+
+# 23. MENU DO PAINEL ADMINISTRATIVO
+
+Criar menu lateral completo:
+
+1. Dashboard.
+2. Relatórios.
+3. Notícias.
+4. Categorias.
+5. Gerenciador de mídia.
+6. Web Rádio.
+7. Web TV.
+8. Redes sociais.
+9. Empresas.
+10. Guia comercial.
+11. Turismo.
+12. Restaurantes.
+13. Cardápios.
+14. Empregos.
+15. Currículos.
+16. Classificados.
+17. Banners.
+18. Publicidade.
+19. Planos comerciais.
+20. Assinaturas.
+21. Pagamentos.
+22. Clientes.
+23. CRM comercial.
+24. Usuários.
+25. Comentários.
+26. Utilidade pública.
+27. Inteligência artificial.
+28. SEO.
+29. Armazenamento Vercel Blob.
+30. Configurações.
+31. Segurança.
+32. Logs do sistema.
+
+# 24. CONTROLE DE USUÁRIOS E PERMISSÕES
+
+Criar níveis:
+
+SUPERADMINISTRADOR:
+Acesso total.
+
+EDITOR:
+Gerencia conteúdo editorial.
+
+JORNALISTA:
+Cria e edita notícias.
+
+COMERCIAL:
+Gerencia empresas, propostas e publicidade.
+
+ANUNCIANTE:
+Gerencia seus próprios dados, anúncios e pagamentos.
+
+Criar permissões individuais e controle de acesso no backend.
+
+Registrar ações administrativas importantes.
+
+# 25. CRM COMERCIAL
+
+Criar ferramentas para:
+- Cadastro de empresas.
+- Cadastro de contatos autorizados.
+- Prospecção.
+- Visitas.
+- Negociações.
+- Propostas.
+- Contratos.
+- Acompanhamento.
+- Histórico.
+- Status.
+- Lembretes.
+- Mensagens comerciais com IA.
+
+# 26. CONFIGURAÇÕES GERAIS
+
+Criar área para alterar:
+- Logotipo.
+- Nome.
+- Slogan.
+- Cores.
+- WhatsApp.
+- Redes sociais.
+- Domínio.
+- Dados institucionais.
+- Endereço.
+- E-mail.
+- Streaming.
+- YouTube.
+- Banners.
+- SEO.
+- Integrações.
+- Configurações de armazenamento.
+
+Alterações de conteúdo deverão aparecer no site sem necessidade de novo deploy.
+
+# 27. TECNOLOGIA
+
+Utilizar:
+- Google AI Studio.
+- React.
+- TypeScript.
+- Firebase Authentication.
+- Firebase Firestore.
+- Vercel Blob.
+- Vercel.
+- APIs seguras no servidor.
+- Integração de IA.
+
+Criar arquitetura modular e organizada.
+
+Coleções do banco:
+
+users, roles, permissions, news, categories, media, videos, radio_settings, radio_programs, social_links, companies, advertisements, plans, subscriptions, payments, job_vacancies, resumes, tourism, restaurants, menus, classifieds, banners, contacts, commercial_leads, comments, public_services, settings, audit_logs, analytics_events.
+
+Criar índices necessários, regras de segurança e relacionamentos.
+
+# 28. SEGURANÇA, BACKUP E AUDITORIA
+
+Implementar:
+- Autenticação segura.
+- Proteção de rotas.
+- Regras Firestore.
+- Validação no servidor.
+- Proteção de credenciais.
+- Logs administrativos.
+- Histórico de alterações.
+- Controle de sessões.
+- Proteção contra acessos indevidos.
+- Política de privacidade.
+- Termos de uso.
+- LGPD.
+
+Criar rotinas de backup dos dados e procedimentos de restauração.
+
+Não considerar o Vercel Blob como substituto do backup do Firestore.
+
+# 29. SEO E DESEMPENHO
+
+Implementar:
+- Sitemap XML.
+- Robots.txt.
+- URLs amigáveis.
+- Metadados.
+- Open Graph.
+- Schema.org.
+- NewsArticle.
+- LocalBusiness.
+- Breadcrumbs.
+- Google Analytics.
+- Google Search Console.
+- Lazy loading.
+- Imagens otimizadas.
+- Cache.
+- Paginação.
+- Core Web Vitals.
+
+# 30. RODAPÉ INSTITUCIONAL
+
+Criar rodapé profissional contendo:
+
+FOLHA SERRANA TV
+
+UM CANAL A SERVIÇO DO POVO!
+
+Iracema — Ceará.
+
+Links institucionais, redes sociais, contato, privacidade e termos.
+
+Na região central inferior do rodapé, incluir discretamente:
+
+PAINEL ADMINISTRATIVO
+
+Ao clicar, abrir /admin/login.
+
+# 31. TESTES OBRIGATÓRIOS
+
+Antes de considerar o projeto concluído, testar:
+
+1. Login administrativo.
+2. Autenticação.
+3. Permissões.
+4. Criação de notícias.
+5. Edição de notícias.
+6. Publicação.
+7. Upload de imagens do celular.
+8. Upload de imagens do computador.
+9. Upload múltiplo.
+10. Compressão de imagens.
+11. Upload de vídeos.
+12. Vercel Blob.
+13. Registro de arquivos no Firestore.
+14. Exclusão de arquivos.
+15. Player da rádio.
+16. Navegação com rádio ativa.
+17. Vídeos do YouTube.
+18. Cadastro de empresas.
+19. Planos comerciais.
+20. Relatórios.
+21. Filtros.
+22. Exportação CSV.
+23. Exportação PDF.
+24. Responsividade.
+25. Segurança.
+
+Corrigir todos os erros identificados.
+
+# 32. RESULTADO FINAL
+
+Entregar a FOLHA SERRANA TV como uma plataforma completa de comunicação regional, com:
+
+- Portal jornalístico.
+- Web Rádio.
+- Web TV.
+- Redes sociais.
+- Guia comercial.
+- Turismo.
+- Restaurantes.
+- Empregos.
+- Currículos.
+- Classificados.
+- Publicidade.
+- Pagamentos.
+- CRM.
+- Inteligência artificial.
+- Painel administrativo.
+- Relatórios completos.
+- Biblioteca de mídia.
+- Upload pelo dispositivo.
+- Vercel Blob.
+- Compressão automática.
+- Segurança.
+- Banco de dados.
+- SEO.
+
+O administrador deverá conseguir controlar todo o portal em um único painel, sem precisar editar códigos para publicar notícias, cadastrar empresas, alterar banners, gerenciar arquivos ou acompanhar os resultados.
+
+# 33. ORDEM FINAL DE EXECUÇÃO PARA O GOOGLE AI STUDIO
+
+Não simplifique o projeto.
+
+Não entregue apenas uma interface demonstrativa.
+
+Desenvolva o sistema completo e suas integrações reais.
+
+Priorize nesta ordem:
+
+1. Estrutura técnica e arquitetura.
+2. Identidade visual.
+3. Banco de dados.
+4. Autenticação e administrador inicial.
+5. Painel administrativo.
+6. Vercel Blob e uploads.
+7. Compressão automática.
+8. Sistema de notícias.
+9. Rádio Web.
+10. Web TV.
+11. Guia comercial.
+12. Módulos comerciais.
+13. Relatórios.
+14. SEO.
+15. Segurança.
+16. Testes completos.
+
+Não remova módulos para simplificar a implementação.
+
+Não crie botões decorativos.
+
+Não invente dados.
+
+Não simule integrações.
+
+Quando uma integração depender de credenciais, informar exatamente o que precisa ser configurado.
+
+Manter todo o sistema funcional e consistente entre frontend, backend e banco de dados.
+
+A ENTREGA DEVERÁ SER UMA PLATAFORMA PROFISSIONAL, PRONTA PARA CONFIGURAÇÃO FINAL E PUBLICAÇÃO NA VERCEL.
+
+FOLHA SERRANA TV — UM CANAL A SERVIÇO DO POVO!
