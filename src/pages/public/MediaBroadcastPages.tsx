@@ -224,7 +224,22 @@ export const WebTvPage: React.FC = () => {
       .catch(() => {});
   }, []);
 
-  const combinedVideos = [...state.videos.filter((v) => v.status === 'published'), ...youtubeVideos];
+  const combinedVideos = React.useMemo(() => {
+    const published = state.videos.filter((v) => v.status === 'published');
+    const customVideos = published.filter((v) => !v.id?.startsWith('vid-default-'));
+    const merged =
+      youtubeVideos.length > 0 ? [...customVideos, ...youtubeVideos] : published;
+    const seenIds = new Set<string>();
+    const seenYtIds = new Set<string>();
+    return merged.filter((v) => {
+      const key = v.id || v.youtubeId;
+      if (key && seenIds.has(key)) return false;
+      if (v.youtubeId && seenYtIds.has(v.youtubeId)) return false;
+      if (key) seenIds.add(key);
+      if (v.youtubeId) seenYtIds.add(v.youtubeId);
+      return true;
+    });
+  }, [state.videos, youtubeVideos]);
   const filteredVideos =
     filter === 'todos' ? combinedVideos : combinedVideos.filter((v) => v.category === filter);
 

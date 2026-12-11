@@ -146,9 +146,23 @@ export const HomePage: React.FC<HomePageProps> = ({ onNavigate, onOpenArticle })
   }, [publishedNews]);
 
   const combinedVideos = useMemo(() => {
-    const manual = state.videos.filter((v) => v.status === 'published');
-    const dynamic = youtubeFeed.length > 0 ? youtubeFeed : DEFAULT_VIDEOS;
-    return [...manual, ...dynamic];
+    const published = state.videos.filter((v) => v.status === 'published');
+    const customVideos = published.filter((v) => !v.id?.startsWith('vid-default-'));
+    const fallbackDefaults = published.length > 0 ? published : DEFAULT_VIDEOS;
+    const merged =
+      youtubeFeed.length > 0
+        ? [...customVideos, ...youtubeFeed]
+        : fallbackDefaults;
+    const seenIds = new Set<string>();
+    const seenYtIds = new Set<string>();
+    return merged.filter((v) => {
+      const key = v.id || v.youtubeId;
+      if (key && seenIds.has(key)) return false;
+      if (v.youtubeId && seenYtIds.has(v.youtubeId)) return false;
+      if (key) seenIds.add(key);
+      if (v.youtubeId) seenYtIds.add(v.youtubeId);
+      return true;
+    });
   }, [state.videos, youtubeFeed]);
 
   const featuredVideo = activeVideo || combinedVideos[0] || null;

@@ -1,6 +1,8 @@
 {
-  "name": "Folha Serrana TV",
+  "name": "Remix Remix Remix Folha Serrana TV",
   "description": "Um canal a serviço do povo! Portal de notícias, Web TV, Web Rádio, guia comercial, turismo e serviços de Iracema-CE e Vale do Jaguaribe.",
   "requestFramePermissions": [],
-  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+  "majorCapabilities": [
+    "MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"
+  ]
 }

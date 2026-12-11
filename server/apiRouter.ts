@@ -5,10 +5,25 @@ import crypto from 'crypto';
 import express, { type NextFunction, type Request, type Response } from 'express';
 import fs from 'fs';
 
+import path from 'path';
+
 const router = express.Router();
 router.use(express.json({ limit: '2mb' }));
 
-const FIREBASE_PROJECT_ID = 'gen-lang-client-0854807078';
+function resolveFirebaseProjectId(): string {
+  try {
+    const cfgPath = path.resolve(process.cwd(), 'firebase-applet-config.json');
+    if (fs.existsSync(cfgPath)) {
+      const parsed = JSON.parse(fs.readFileSync(cfgPath, 'utf8')) as { projectId?: string };
+      if (parsed.projectId) return parsed.projectId;
+    }
+  } catch {
+    // ignore config read failure
+  }
+  return 'augmented-cedar-fbpf3';
+}
+
+const FIREBASE_PROJECT_ID = resolveFirebaseProjectId();
 const SECRET_FILE_PATH = '/tmp/fstv_session_secret.key';
 const CLAIMED_ADMIN_FILE_PATH = '/tmp/fstv_claimed_admin.json';
 
@@ -1018,7 +1033,46 @@ function parseYouTubeRssXml(xml: string) {
     .filter(Boolean);
 }
 
+function extractYouTubeVideosFromHtml(html: string) {
+  const results: Array<{
+    id: string;
+    youtubeId: string;
+    title: string;
+    description: string;
+    thumbnailUrl: string;
+    publishedAt: string;
+    youtubeUrl: string;
+  }> = [];
+  const seen = new Set<string>();
+  const regex =
+    /"videoRenderer":\{"videoId":"([a-zA-Z0-9_-]{11})"[\s\S]*?"title":\{"runs":\[\{"text":"((?:\\.|[^"\\])*)"\}/g;
+  let match: RegExpExecArray | null;
+  while ((match = regex.exec(html)) !== null && results.length < 15) {
+    const videoId = match[1];
+    if (!videoId || seen.has(videoId)) continue;
+    seen.add(videoId);
+    let title = match[2];
+    try {
+      title = JSON.parse(`"${title}"`) as string;
+    } catch {
+      // keep raw title if unescaping fails
+    }
+    results.push({
+      id: videoId,
+      youtubeId: videoId,
+      title,
+      description: '',
+      thumbnailUrl: `https://i.ytimg.com/vi/${videoId}/hqdefault.jpg`,
+      publishedAt: new Date().toISOString(),
+      youtubeUrl: `https://www.youtube.com/watch?v=${videoId}`,
+    });
+  }
+  return results;
+}
+
 router.get('/youtube/videos', async (_req: Request, res: Response) => {
+  res.setHeader('Cache-Control', 'public, s-maxage=300, stale-while-revalidate=900');
+
   if (youtubeCache && Date.now() < youtubeCache.expiresAt) {
     res.json(youtubeCache.data);
     return;
@@ -1058,27 +1112,60 @@ router.get('/youtube/videos', async (_req: Request, res: Response) => {
     }
   }
 
+  const channelId = 'UCtD74iGld-WaDNnKcF_keTQ';
+  const fetchHeaders = {
+    'User-Agent':
+      'Mozilla/5.0 (compatible; FolhaSerranaTV/1.0; +https://www.youtube.com/@FolhaSerranaTV)',
+    Accept: 'application/atom+xml, application/xml, text/xml, text/html',
+    'Accept-Language': 'pt-BR,pt;q=0.9,en;q=0.8',
+  };
+
   // Zero-key public official YouTube Atom RSS feed for @FolhaSerranaTV
   try {
-    const channelId = 'UCtD74iGld-WaDNnKcF_keTQ';
     const rssRes = await fetch(
       `https://www.youtube.com/feeds/videos.xml?channel_id=${channelId}`,
-      { signal: AbortSignal.timeout(6000) }
+      { headers: fetchHeaders, signal: AbortSignal.timeout(6000) }
     );
     if (rssRes.ok) {
       const xml = await rssRes.text();
       const videos = parseYouTubeRssXml(xml);
-      const payload = {
-        source: 'youtube_rss_public',
-        channelUrl: 'https://www.youtube.com/@FolhaSerranaTV',
-        videos,
-      };
-      youtubeCache = { data: payload, expiresAt: Date.now() + 15 * 60 * 1000 };
-      res.json(payload);
-      return;
+      if (videos.length > 0) {
+        const payload = {
+          source: 'youtube_rss_public',
+          channelUrl: 'https://www.youtube.com/@FolhaSerranaTV',
+          videos,
+        };
+        youtubeCache = { data: payload, expiresAt: Date.now() + 15 * 60 * 1000 };
+        res.json(payload);
+        return;
+      }
     }
   } catch {
-    // ignore RSS timeout
+    // try channel HTML fallback below
+  }
+
+  // Secondary zero-key fallback via public YouTube channel page
+  try {
+    const pageRes = await fetch(
+      `https://www.youtube.com/channel/${channelId}/videos`,
+      { headers: fetchHeaders, signal: AbortSignal.timeout(6000) }
+    );
+    if (pageRes.ok) {
+      const html = await pageRes.text();
+      const videos = extractYouTubeVideosFromHtml(html);
+      if (videos.length > 0) {
+        const payload = {
+          source: 'youtube_channel_public',
+          channelUrl: 'https://www.youtube.com/@FolhaSerranaTV',
+          videos,
+        };
+        youtubeCache = { data: payload, expiresAt: Date.now() + 15 * 60 * 1000 };
+        res.json(payload);
+        return;
+      }
+    }
+  } catch {
+    // ignore channel HTML timeout
   }
 
   res.json({
