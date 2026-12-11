@@ -1,6 +1,6 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { AnimatePresence, motion } from 'motion/react';
-import { ArrowUpRight, Send, X } from 'lucide-react';
+import { ArrowUp, ArrowUpRight, Send, X } from 'lucide-react';
 import { usePortal } from '../context/PortalContext';
 
 interface FloatingPortalActionsProps {
@@ -45,6 +45,12 @@ const WhatsAppOfficialIcon: React.FC<{ className?: string }> = ({ className = 'w
   </svg>
 );
 
+const FacebookOfficialIcon: React.FC<{ className?: string }> = ({ className = 'w-5 h-5' }) => (
+  <svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true" className={className}>
+    <path d="M24 12.073c0-6.627-5.373-12-12-12s-12 5.373-12 12c0 5.99 4.388 10.954 10.125 11.854v-8.385H7.078v-3.47h3.047V9.43c0-3.007 1.792-4.669 4.533-4.669 1.312 0 2.686.235 2.686.235v2.953H15.83c-1.491 0-1.956.925-1.956 1.874v2.25h3.328l-.532 3.47h-2.796v8.385C19.612 23.027 24 18.062 24 12.073z" />
+  </svg>
+);
+
 const QUICK_PROMPTS = [
   'Falar no WhatsApp',
   'Instagram e Redes Sociais',
@@ -78,6 +84,16 @@ export const FloatingPortalActions: React.FC<FloatingPortalActionsProps> = ({ on
 
   const instagramHandle = useMemo(() => {
     const found = state.socialLinks.find((s) => s.platform === 'instagram' && s.active);
+    return found?.handle || '@folhaserranatv';
+  }, [state.socialLinks]);
+
+  const facebookLink = useMemo(() => {
+    const found = state.socialLinks.find((s) => s.platform === 'facebook' && s.active);
+    return found?.url || 'https://www.facebook.com/folhaserranatv';
+  }, [state.socialLinks]);
+
+  const facebookHandle = useMemo(() => {
+    const found = state.socialLinks.find((s) => s.platform === 'facebook' && s.active);
     return found?.handle || '@folhaserranatv';
   }, [state.socialLinks]);
 
@@ -336,7 +352,7 @@ export const FloatingPortalActions: React.FC<FloatingPortalActionsProps> = ({ on
         ? 'bg-[#25D366] hover:bg-[#1ebe5d] text-white border-transparent'
         : action.kind === 'instagram'
         ? 'bg-gradient-to-tr from-[#f09433] via-[#dc2743] to-[#bc1888] hover:opacity-95 text-white border-transparent'
-        : 'bg-white hover:bg-stone-100 text-[#0C3B24] border-stone-300';
+        : 'bg-white hover:bg-stone-100 text-[#006a4f] border-stone-300';
 
     if (action.internalPath) {
       return (
@@ -383,6 +399,20 @@ export const FloatingPortalActions: React.FC<FloatingPortalActionsProps> = ({ on
             transition={{ duration: 0.18 }}
             className="fixed right-3 sm:right-5 bottom-[64px] z-40 flex flex-col items-end gap-2.5 no-print pointer-events-none"
           >
+            {/* Back to Top Floating Button */}
+            <button
+              type="button"
+              onClick={() => window.scrollTo({ top: 0, behavior: 'smooth' })}
+              aria-label="Voltar ao topo da página"
+              title="Voltar ao topo"
+              className="pointer-events-auto group relative w-10 h-10 rounded-full flex items-center justify-center text-white bg-[#006a4f] hover:bg-[#205d39] shadow-lg ring-1 ring-black/10 hover:scale-105 active:scale-95 transition-transform duration-150"
+            >
+              <ArrowUp className="w-4 h-4" />
+              <span className="hidden md:block pointer-events-none opacity-0 group-hover:opacity-100 transition-opacity duration-150 absolute right-full mr-2.5 px-2.5 py-1 rounded-md bg-[#222222] text-white text-[11px] font-semibold whitespace-nowrap shadow-md">
+                Voltar ao Topo
+              </span>
+            </button>
+
             {/* Official Instagram Floating Button */}
             <a
               href={instagramLink}
@@ -393,8 +423,23 @@ export const FloatingPortalActions: React.FC<FloatingPortalActionsProps> = ({ on
               className="pointer-events-auto group relative w-11 h-11 rounded-full flex items-center justify-center text-white shadow-lg ring-1 ring-black/10 hover:scale-105 active:scale-95 transition-transform duration-150 bg-[radial-gradient(circle_at_30%_107%,#fdf497_0%,#fdf497_5%,#fd5949_45%,#d6249f_60%,#285AEB_90%)]"
             >
               <InstagramOfficialIcon className="w-5 h-5" />
-              <span className="hidden md:block pointer-events-none opacity-0 group-hover:opacity-100 transition-opacity duration-150 absolute right-full mr-2.5 px-2.5 py-1 rounded-md bg-[#111412] text-white text-[11px] font-semibold whitespace-nowrap shadow-md">
+              <span className="hidden md:block pointer-events-none opacity-0 group-hover:opacity-100 transition-opacity duration-150 absolute right-full mr-2.5 px-2.5 py-1 rounded-md bg-[#222222] text-white text-[11px] font-semibold whitespace-nowrap shadow-md">
                 Instagram {instagramHandle}
+              </span>
+            </a>
+
+            {/* Official Facebook Floating Button */}
+            <a
+              href={facebookLink}
+              target="_blank"
+              rel="noopener noreferrer"
+              aria-label={`Facebook oficial ${facebookHandle}`}
+              title={`Facebook ${facebookHandle}`}
+              className="pointer-events-auto group relative w-11 h-11 rounded-full flex items-center justify-center text-white bg-[#1877F2] hover:bg-[#166fe5] shadow-lg ring-1 ring-black/10 hover:scale-105 active:scale-95 transition-transform duration-150"
+            >
+              <FacebookOfficialIcon className="w-5 h-5" />
+              <span className="hidden md:block pointer-events-none opacity-0 group-hover:opacity-100 transition-opacity duration-150 absolute right-full mr-2.5 px-2.5 py-1 rounded-md bg-[#222222] text-white text-[11px] font-semibold whitespace-nowrap shadow-md">
+                Facebook {facebookHandle}
               </span>
             </a>
 
@@ -408,7 +453,7 @@ export const FloatingPortalActions: React.FC<FloatingPortalActionsProps> = ({ on
               className="pointer-events-auto group relative w-11 h-11 rounded-full flex items-center justify-center text-white bg-[#25D366] hover:bg-[#1ebe5d] shadow-lg ring-1 ring-black/10 hover:scale-105 active:scale-95 transition-transform duration-150"
             >
               <WhatsAppOfficialIcon className="w-5 h-5" />
-              <span className="hidden md:block pointer-events-none opacity-0 group-hover:opacity-100 transition-opacity duration-150 absolute right-full mr-2.5 px-2.5 py-1 rounded-md bg-[#111412] text-white text-[11px] font-semibold whitespace-nowrap shadow-md">
+              <span className="hidden md:block pointer-events-none opacity-0 group-hover:opacity-100 transition-opacity duration-150 absolute right-full mr-2.5 px-2.5 py-1 rounded-md bg-[#222222] text-white text-[11px] font-semibold whitespace-nowrap shadow-md">
                 WhatsApp da Redação
               </span>
             </a>
@@ -418,9 +463,9 @@ export const FloatingPortalActions: React.FC<FloatingPortalActionsProps> = ({ on
               type="button"
               onClick={() => setChatOpen(true)}
               aria-label="Abrir atendimento com Clara Serrana, Assistente Virtual"
-              className="pointer-events-auto group flex items-center gap-2.5 bg-white hover:bg-[#FAF9F6] border border-stone-300 hover:border-[#0C3B24] rounded-full p-1 sm:pr-3.5 shadow-xl transition-all duration-150 hover:scale-[1.02] active:scale-[0.98]"
+              className="pointer-events-auto group flex items-center gap-2.5 bg-white hover:bg-[#F7F7F7] border border-stone-300 hover:border-[#006a4f] rounded-full p-1 sm:pr-3.5 shadow-xl transition-all duration-150 hover:scale-[1.02] active:scale-[0.98]"
             >
-              <div className="relative w-11 h-11 rounded-full overflow-hidden border-2 border-[#0C3B24] bg-[#0C3B24] shrink-0 flex items-center justify-center text-white text-xs font-bold">
+              <div className="relative w-11 h-11 rounded-full overflow-hidden border-2 border-[#006a4f] bg-[#006a4f] shrink-0 flex items-center justify-center text-white text-xs font-bold">
                 {!avatarFailed ? (
                   <img
                     src={CLARA_AVATAR_PATH}
@@ -434,15 +479,15 @@ export const FloatingPortalActions: React.FC<FloatingPortalActionsProps> = ({ on
                 )}
               </div>
               <div className="hidden sm:flex flex-col items-start text-left pr-0.5">
-                <span className="text-xs font-bold text-[#111412] leading-tight whitespace-nowrap">
+                <span className="text-xs font-bold text-[#222222] leading-tight whitespace-nowrap">
                   Clara Serrana
                 </span>
-                <span className="text-[10px] font-medium text-[#146C3E] leading-tight whitespace-nowrap">
+                <span className="text-[10px] font-medium text-[#205d39] leading-tight whitespace-nowrap">
                   Assistente Virtual
                 </span>
               </div>
             </button>
-            <span className="sm:hidden pointer-events-none -mt-1.5 px-1.5 py-0.5 rounded bg-white/95 border border-stone-200 text-[10px] font-bold text-[#0C3B24] shadow-sm">
+            <span className="sm:hidden pointer-events-none -mt-1.5 px-1.5 py-0.5 rounded bg-white/95 border border-stone-200 text-[10px] font-bold text-[#006a4f] shadow-sm">
               Clara
             </span>
           </motion.div>
@@ -459,10 +504,10 @@ export const FloatingPortalActions: React.FC<FloatingPortalActionsProps> = ({ on
             animate={{ opacity: 1, y: 0, scale: 1 }}
             exit={{ opacity: 0, y: 12, scale: 0.96 }}
             transition={{ duration: 0.18, ease: [0.16, 1, 0.3, 1] }}
-            className="fixed right-3 sm:right-5 bottom-[64px] z-50 w-[356px] max-w-[calc(100vw-1.5rem)] max-h-[min(520px,calc(100vh-92px))] bg-[#FAF9F6] border border-stone-300 rounded-xl shadow-2xl flex flex-col overflow-hidden no-print"
+            className="fixed right-3 sm:right-5 bottom-[64px] z-50 w-[356px] max-w-[calc(100vw-1.5rem)] max-h-[min(520px,calc(100vh-92px))] bg-[#F7F7F7] border border-stone-300 rounded-xl shadow-2xl flex flex-col overflow-hidden no-print"
           >
             {/* Assistant Header with Name & Photo */}
-            <div className="bg-[#0C3B24] text-white px-4 py-3 flex items-center justify-between gap-3 border-b border-emerald-900">
+            <div className="bg-[#006a4f] text-white px-4 py-3 flex items-center justify-between gap-3 border-b border-emerald-900">
               <div className="flex items-center gap-3 min-w-0">
                 <div className="w-10 h-10 rounded-full overflow-hidden border border-emerald-300/70 bg-emerald-900 shrink-0 flex items-center justify-center text-xs font-bold">
                   {!avatarFailed ? (
@@ -478,10 +523,10 @@ export const FloatingPortalActions: React.FC<FloatingPortalActionsProps> = ({ on
                   )}
                 </div>
                 <div className="min-w-0">
-                  <h2 className="font-editorial text-sm font-bold leading-tight truncate">
+                  <h2 className="font-editorial text-sm font-bold leading-tight truncate text-white">
                     Clara Serrana
                   </h2>
-                  <p className="text-[11px] text-emerald-200 truncate">
+                  <p className="text-[11px] font-semibold text-[#00df72] truncate">
                     Assistente do Portal · Folha Serrana TV
                   </p>
                 </div>
@@ -490,7 +535,7 @@ export const FloatingPortalActions: React.FC<FloatingPortalActionsProps> = ({ on
                 type="button"
                 onClick={() => setChatOpen(false)}
                 aria-label="Fechar assistente virtual"
-                className="p-1.5 rounded-lg text-emerald-100 hover:text-white hover:bg-emerald-900 transition-colors"
+                className="p-1.5 rounded-lg text-white hover:bg-[#205d39] transition-colors"
               >
                 <X className="w-4 h-4" />
               </button>
@@ -530,8 +575,8 @@ export const FloatingPortalActions: React.FC<FloatingPortalActionsProps> = ({ on
                   <div
                     className={`max-w-[88%] px-3.5 py-2.5 rounded-xl ${
                       msg.sender === 'user'
-                        ? 'bg-[#0C3B24] text-white rounded-br-sm'
-                        : 'bg-white border border-stone-200 text-[#111412] rounded-bl-sm shadow-xs'
+                        ? 'bg-[#006a4f] text-white rounded-br-sm'
+                        : 'bg-white border border-stone-200 text-[#222222] rounded-bl-sm shadow-xs'
                     }`}
                   >
                     <p>{msg.text}</p>
@@ -546,7 +591,7 @@ export const FloatingPortalActions: React.FC<FloatingPortalActionsProps> = ({ on
 
               {isSending && (
                 <div className="flex items-start">
-                  <div className="px-3.5 py-2 rounded-xl bg-white border border-stone-200 text-xs text-stone-500">
+                  <div className="px-3.5 py-2 rounded-xl bg-white border border-stone-200 text-xs font-medium text-[#1A1A1A]">
                     Clara está respondendo...
                   </div>
                 </div>
@@ -560,7 +605,7 @@ export const FloatingPortalActions: React.FC<FloatingPortalActionsProps> = ({ on
                     type="button"
                     disabled={isSending}
                     onClick={() => void handleSend(prompt)}
-                    className="px-2.5 py-1 text-[11px] font-medium bg-white hover:bg-emerald-50 text-[#0C3B24] border border-stone-200 hover:border-[#146C3E] rounded-lg transition-colors"
+                    className="px-2.5 py-1 text-[11px] font-medium bg-white hover:bg-emerald-50 text-[#006a4f] border border-stone-200 hover:border-[#205d39] rounded-lg transition-colors"
                   >
                     {prompt}
                   </button>
@@ -583,13 +628,13 @@ export const FloatingPortalActions: React.FC<FloatingPortalActionsProps> = ({ on
                 onChange={(e) => setInputValue(e.target.value)}
                 placeholder="Digite uma dúvida rápida..."
                 maxLength={240}
-                className="flex-1 px-3 py-2 text-xs bg-[#FAF9F6] border border-stone-200 rounded-lg focus:outline-none focus:border-[#0C3B24] text-[#111412]"
+                className="flex-1 px-3 py-2 text-xs bg-[#F7F7F7] border border-stone-200 rounded-lg focus:outline-none focus:border-[#006a4f] text-[#222222]"
               />
               <button
                 type="submit"
                 disabled={!inputValue.trim() || isSending}
                 aria-label="Enviar pergunta para Clara"
-                className="w-9 h-9 rounded-lg bg-[#0C3B24] hover:bg-[#146C3E] disabled:opacity-45 text-white flex items-center justify-center shrink-0 transition-colors"
+                className="w-9 h-9 rounded-lg bg-[#006a4f] hover:bg-[#205d39] disabled:opacity-45 text-white flex items-center justify-center shrink-0 transition-colors"
               >
                 <Send className="w-4 h-4" />
               </button>

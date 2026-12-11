@@ -88,25 +88,25 @@ export const PWAInstallNotification: React.FC = () => {
 
             <div className="min-w-0 flex-1 space-y-1">
               <div className="flex items-start justify-between gap-2">
-                <h3 className="font-editorial text-sm sm:text-base font-bold text-[#111412] leading-tight">
+                <h3 className="font-editorial text-sm sm:text-base font-bold text-[#222222] leading-tight">
                   Instalar App Folha Serrana TV
                 </h3>
                 <button
                   type="button"
                   onClick={handleDismiss}
                   aria-label="Fechar notificação de instalação"
-                  className="p-1 -mr-1 -mt-1 text-stone-400 hover:text-stone-700 shrink-0"
+                  className="p-1 -mr-1 -mt-1 text-zinc-700 hover:text-[#111111] shrink-0"
                 >
                   <X className="w-4 h-4" />
                 </button>
               </div>
 
-              <p className="text-xs text-stone-600 leading-snug">
+              <p className="text-xs text-[#1A1A1A] font-medium leading-snug">
                 Instale direto no seu aparelho para ler notícias em fluxo contínuo, sem paginação.
               </p>
 
               {fallbackHint && (
-                <p className="text-[11px] font-medium text-[#0C3B24] bg-emerald-50 border border-emerald-200 rounded-lg px-2.5 py-1.5 flex items-start gap-1.5">
+                <p className="text-[11px] font-semibold text-[#006a4f] bg-emerald-50 border border-emerald-200 rounded-lg px-2.5 py-1.5 flex items-start gap-1.5">
                   {isIOS && <Share className="w-3.5 h-3.5 shrink-0 mt-0.5" />}
                   <span>{fallbackHint}</span>
                 </p>
@@ -117,7 +117,7 @@ export const PWAInstallNotification: React.FC = () => {
                   type="button"
                   disabled={isInstalling}
                   onClick={() => void handleInstallClick()}
-                  className="inline-flex items-center gap-1.5 px-3.5 py-1.5 bg-[#0C3B24] hover:bg-[#146C3E] text-white text-xs font-bold rounded-lg transition-colors whitespace-nowrap"
+                  className="inline-flex items-center gap-1.5 px-3.5 py-1.5 bg-[#006a4f] hover:bg-[#205d39] text-white text-xs font-bold rounded-lg transition-colors whitespace-nowrap"
                 >
                   <Download className="w-3.5 h-3.5" />
                   {isInstalling ? 'Instalando...' : 'Instalar App'}
@@ -126,7 +126,7 @@ export const PWAInstallNotification: React.FC = () => {
                 <button
                   type="button"
                   onClick={handleDismiss}
-                  className="px-3 py-1.5 text-xs font-semibold text-stone-600 hover:text-[#111412] hover:bg-stone-100 rounded-lg transition-colors whitespace-nowrap"
+                  className="px-3 py-1.5 text-xs font-semibold text-[#1A1A1A] hover:text-[#111111] hover:bg-stone-100 rounded-lg transition-colors whitespace-nowrap"
                 >
                   Continuar no site
                 </button>
@@ -161,8 +161,8 @@ export const PWAInstallButton: React.FC<PWAInstallButtonProps> = ({ variant = 'c
           onClick={() => void handleClick()}
           className={
             variant === 'drawer'
-              ? 'w-full flex items-center justify-center gap-2 py-2.5 px-4 bg-[#0C3B24] hover:bg-[#146C3E] text-white text-xs font-bold rounded-lg transition-colors'
-              : 'inline-flex items-center gap-1.5 px-3 py-1.5 bg-[#0C3B24] hover:bg-[#146C3E] text-white text-xs font-semibold rounded-sm whitespace-nowrap shrink-0 transition-colors'
+              ? 'w-full flex items-center justify-center gap-2 py-2.5 px-4 bg-[#006a4f] hover:bg-[#205d39] text-white text-xs font-bold rounded-lg transition-colors'
+              : 'inline-flex items-center gap-1.5 px-3 py-1.5 bg-[#006a4f] hover:bg-[#205d39] text-white text-xs font-semibold rounded-sm whitespace-nowrap shrink-0 transition-colors'
           }
         >
           <Download className="w-3.5 h-3.5" />
@@ -173,23 +173,23 @@ export const PWAInstallButton: React.FC<PWAInstallButtonProps> = ({ variant = 'c
           <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/55 p-4">
             <div className="w-full max-w-sm bg-white border border-stone-200 rounded-xl p-5 shadow-2xl space-y-4">
               <div className="flex items-center justify-between gap-2">
-                <h3 className="font-editorial text-lg font-bold text-[#111412]">
+                <h3 className="font-editorial text-lg font-bold text-[#222222]">
                   Instalar Aplicativo
                 </h3>
                 <button
                   type="button"
                   onClick={() => setShowFallbackInfo(false)}
                   aria-label="Fechar"
-                  className="p-1 text-stone-500 hover:text-stone-900"
+                  className="p-1 text-zinc-700 hover:text-[#111111]"
                 >
                   <X className="w-4 h-4" />
                 </button>
               </div>
-              <p className="text-sm text-stone-600 leading-relaxed">
+              <p className="text-sm text-[#1A1A1A] leading-relaxed">
                 {isIOS ? (
                   <>
                     No Safari, toque em{' '}
-                    <span className="inline-flex items-center gap-1 font-semibold text-[#0C3B24]">
+                    <span className="inline-flex items-center gap-1 font-semibold text-[#006a4f]">
                       <Share className="w-3.5 h-3.5" /> Compartilhar
                     </span>{' '}
                     e escolha <strong>Adicionar à Tela de Início</strong>.
@@ -201,7 +201,7 @@ export const PWAInstallButton: React.FC<PWAInstallButtonProps> = ({ variant = 'c
               <button
                 type="button"
                 onClick={() => setShowFallbackInfo(false)}
-                className="w-full py-2.5 bg-[#0C3B24] text-white text-xs font-semibold rounded-lg"
+                className="w-full py-2.5 bg-[#006a4f] text-white text-xs font-semibold rounded-lg"
               >
                 Continuar no site
               </button>

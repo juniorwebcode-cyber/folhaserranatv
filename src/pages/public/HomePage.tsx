@@ -2,12 +2,18 @@ import React, { useEffect, useMemo, useState } from 'react';
 import { motion } from 'motion/react';
 import {
   ArrowRight,
+  Building2,
+  Clock,
   CloudSun,
   ExternalLink,
+  MapPin,
+  MessageCircle,
   Pause,
+  Phone,
   Play,
   Radio,
   Search,
+  Star,
   Tv,
   X,
 } from 'lucide-react';
@@ -16,7 +22,8 @@ import { useRadio } from '../../context/RadioContext';
 import { usePWAInstall } from '../../hooks/usePWAInstall';
 import { PWAInstallButton } from '../../components/PWAInstallControls';
 import { FounderHomeSection } from '../../components/FounderSpotlight';
-import type { NewsArticle, VideoItem } from '../../types/portal';
+import { ZODIAC_SIGNS, type ZodiacSign } from '../../data/horoscopeData';
+import type { Company, NewsArticle, VideoItem } from '../../types/portal';
 
 interface HomePageProps {
   onNavigate: (path: string) => void;
@@ -54,6 +61,30 @@ export const HomePage: React.FC<HomePageProps> = ({ onNavigate, onOpenArticle })
   const [youtubeFeed, setYoutubeFeed] = useState<VideoItem[]>([]);
   const [activeVideo, setActiveVideo] = useState<VideoItem | null>(null);
   const [playingInline, setPlayingInline] = useState(false);
+  const [guideCategoryFilter, setGuideCategoryFilter] = useState<string>('Todos');
+  const [selectedHomeCompany, setSelectedHomeCompany] = useState<Company | null>(null);
+  const [selectedHomeSign, setSelectedHomeSign] = useState<ZodiacSign | null>(null);
+  const [iracemaTime, setIracemaTime] = useState<string>('');
+
+  useEffect(() => {
+    const updateTime = () => {
+      try {
+        setIracemaTime(
+          new Date().toLocaleTimeString('pt-BR', {
+            timeZone: 'America/Fortaleza',
+            hour: '2-digit',
+            minute: '2-digit',
+            second: '2-digit',
+          })
+        );
+      } catch {
+        setIracemaTime(new Date().toLocaleTimeString('pt-BR'));
+      }
+    };
+    updateTime();
+    const t = setInterval(updateTime, 1000);
+    return () => clearInterval(t);
+  }, []);
 
   useEffect(() => {
     fetch('/api/weather')
@@ -130,6 +161,25 @@ export const HomePage: React.FC<HomePageProps> = ({ onNavigate, onOpenArticle })
     (a) => a.status === 'active' && a.placement === 'patrocinador'
   );
 
+  const activeAdvertisers = useMemo(() => {
+    return [...state.companies]
+      .filter((c) => c.status === 'active')
+      .sort((a, b) => Number(Boolean(b.featured)) - Number(Boolean(a.featured)));
+  }, [state.companies]);
+
+  const guideCategories = useMemo(() => {
+    const cats = Array.from(new Set(activeAdvertisers.map((c) => c.category).filter(Boolean)));
+    return ['Todos', ...cats];
+  }, [activeAdvertisers]);
+
+  const visibleAdvertisers = useMemo(() => {
+    const filtered =
+      guideCategoryFilter === 'Todos'
+        ? activeAdvertisers
+        : activeAdvertisers.filter((c) => c.category === guideCategoryFilter);
+    return filtered.slice(0, 8);
+  }, [activeAdvertisers, guideCategoryFilter]);
+
   const deskLocal = publishedNews.filter((n) =>
     ['iracema', 'agricultura'].includes(n.category.toLowerCase())
   );
@@ -179,23 +229,30 @@ export const HomePage: React.FC<HomePageProps> = ({ onNavigate, onOpenArticle })
     <div className="space-y-12">
       {/* 1. Masthead Edition & Weather Telemetry Strip */}
       <section className="max-w-[1320px] mx-auto px-4 md:px-6 pt-5 space-y-4">
-        <div className="border-b border-stone-300/80 pb-3 flex flex-wrap items-center justify-between gap-3 text-xs text-stone-600">
+        <div className="border-b border-stone-300 pb-3 flex flex-wrap items-center justify-between gap-3 text-xs font-medium text-[#1A1A1A]">
           <div className="flex flex-wrap items-center gap-2.5">
-            <span className="font-bold uppercase tracking-widest text-[#0C3B24]">
+            <span className="font-bold uppercase tracking-widest text-[#006a4f]">
               {state.settings.slogan || 'UM CANAL A SERVIÇO DO POVO!'}
             </span>
-            <span aria-hidden="true" className="text-stone-300">
+            <span aria-hidden="true" className="text-zinc-500">
               /
             </span>
-            <span className="capitalize">Iracema — CE · {todayEdition}</span>
+            <span className="capitalize text-zinc-800">Iracema, Vale do Jaguaribe e Ceará · {todayEdition}</span>
           </div>
 
           <div className="flex flex-wrap items-center gap-3 sm:gap-4">
+            {iracemaTime && (
+              <div className="inline-flex items-center gap-1.5 text-[#1A1A1A] font-mono-tabular">
+                <Clock className="w-4 h-4 text-[#ff5200]" />
+                <span className="font-bold text-[#111111]">{iracemaTime}</span>
+                <span className="text-zinc-500 text-[11px] hidden md:inline">Iracema/CE (BRT)</span>
+              </div>
+            )}
             {weather && (
-              <div className="inline-flex items-center gap-2 text-stone-700 font-mono-tabular">
-                <CloudSun className="w-4 h-4 text-[#146C3E]" />
-                <span className="font-semibold text-[#111412]">{weather.temperature}°C</span>
-                <span className="text-stone-400 hidden sm:inline">
+              <div className="inline-flex items-center gap-2 text-[#1A1A1A] font-mono-tabular">
+                <CloudSun className="w-4 h-4 text-[#006a4f]" />
+                <span className="font-bold text-[#111111]">{weather.temperature}°C</span>
+                <span className="text-zinc-700 font-medium hidden sm:inline">
                   Máx {weather.maxTemp}° · Mín {weather.minTemp}°
                 </span>
               </div>
@@ -204,7 +261,7 @@ export const HomePage: React.FC<HomePageProps> = ({ onNavigate, onOpenArticle })
             <button
               type="button"
               onClick={() => onNavigate('/anuncie')}
-              className="text-xs font-semibold text-[#C2410C] hover:underline whitespace-nowrap"
+              className="text-xs font-semibold text-[#ff5200] hover:underline whitespace-nowrap"
             >
               Anuncie no Portal
             </button>
@@ -219,17 +276,17 @@ export const HomePage: React.FC<HomePageProps> = ({ onNavigate, onOpenArticle })
               onClick={() => onOpenArticle(breakingStory)}
               className="flex items-center gap-3 min-w-0 text-left group"
             >
-              <span className="bg-[#C2410C] text-white text-[10px] font-bold uppercase tracking-wider px-2 py-0.5 shrink-0">
+              <span className="bg-[#ff5200] text-white text-[10px] font-bold uppercase tracking-wider px-2 py-0.5 shrink-0">
                 Urgente
               </span>
-              <span className="text-xs sm:text-sm font-semibold text-[#111412] group-hover:text-[#146C3E] truncate transition-colors">
+              <span className="text-xs sm:text-sm font-semibold text-[#222222] group-hover:text-[#205d39] truncate transition-colors">
                 {breakingStory.title}
               </span>
             </button>
             <button
               type="button"
               onClick={() => onOpenArticle(breakingStory)}
-              className="text-xs font-semibold text-[#0C3B24] hover:underline whitespace-nowrap shrink-0 hidden sm:inline-flex items-center gap-1"
+              className="text-xs font-semibold text-[#006a4f] hover:underline whitespace-nowrap shrink-0 hidden sm:inline-flex items-center gap-1"
             >
               Ler agora
               <ArrowRight className="w-3.5 h-3.5" />
@@ -292,15 +349,15 @@ export const HomePage: React.FC<HomePageProps> = ({ onNavigate, onOpenArticle })
                     />
                   </div>
                 )}
-                <div className="flex items-center gap-2 text-[11px] font-semibold uppercase tracking-wider text-stone-500">
-                  <span className="text-[#146C3E]">{story.category}</span>
+                <div className="flex items-center gap-2 text-[11px] font-bold uppercase tracking-wider text-zinc-700">
+                  <span className="text-[#006a4f]">{story.category}</span>
                   <span aria-hidden="true">·</span>
                   <span>{formatDate(story.publishedAt || story.createdAt)}</span>
                 </div>
-                <h2 className="editorial-headline font-editorial text-xl font-bold leading-snug text-[#111412] text-balance">
+                <h2 className="editorial-headline font-editorial text-xl font-bold leading-snug text-[#111111] text-balance">
                   {story.title}
                 </h2>
-                <p className="text-xs text-stone-600 leading-relaxed line-clamp-3">
+                <p className="text-[13px] text-zinc-800 leading-relaxed line-clamp-3">
                   {story.summary}
                 </p>
               </article>
@@ -315,8 +372,8 @@ export const HomePage: React.FC<HomePageProps> = ({ onNavigate, onOpenArticle })
                   onClick={() => onOpenArticle(leadStory)}
                   className="cursor-pointer space-y-3"
                 >
-                  <div className="flex flex-wrap items-center gap-2 text-xs text-stone-500">
-                    <span className="font-bold uppercase tracking-widest text-[#C2410C]">
+                  <div className="flex flex-wrap items-center gap-2 text-xs font-semibold text-zinc-700">
+                    <span className="font-bold uppercase tracking-widest text-[#ff5200]">
                       {leadStory.category}
                     </span>
                     <span aria-hidden="true">·</span>
@@ -327,11 +384,11 @@ export const HomePage: React.FC<HomePageProps> = ({ onNavigate, onOpenArticle })
                     </span>
                   </div>
 
-                  <h1 className="editorial-headline font-editorial text-[28px] sm:text-4xl lg:text-[42px] font-extrabold leading-[1.09] tracking-tight text-[#111412] text-balance break-words">
+                  <h1 className="editorial-headline font-editorial text-[28px] sm:text-4xl lg:text-[42px] font-extrabold leading-[1.09] tracking-tight text-[#111111] text-balance break-words">
                     {leadStory.title}
                   </h1>
 
-                  <p className="text-base sm:text-lg text-stone-600 leading-relaxed">
+                  <p className="text-base sm:text-lg font-medium text-[#1F2937] leading-relaxed">
                     {leadStory.summary}
                   </p>
                 </div>
@@ -352,7 +409,7 @@ export const HomePage: React.FC<HomePageProps> = ({ onNavigate, onOpenArticle })
                       />
                     </div>
                     {(leadStory.coverCaption || leadStory.coverCredit) && (
-                      <figcaption className="text-[11px] font-editorial italic text-stone-500">
+                      <figcaption className="text-xs font-editorial italic text-zinc-800">
                         {leadStory.coverCaption}
                         {leadStory.coverCredit ? ` — Foto: ${leadStory.coverCredit}` : ''}
                       </figcaption>
@@ -360,12 +417,12 @@ export const HomePage: React.FC<HomePageProps> = ({ onNavigate, onOpenArticle })
                   </figure>
                 )}
 
-                <div className="flex items-center justify-between text-xs text-stone-500 pt-1">
+                <div className="flex items-center justify-between text-xs font-medium text-zinc-800 pt-1">
                   <span>{leadStory.author}</span>
                   <button
                     type="button"
                     onClick={() => onOpenArticle(leadStory)}
-                    className="inline-flex items-center gap-1.5 font-semibold text-[#0C3B24] hover:underline"
+                    className="inline-flex items-center gap-1.5 font-bold text-[#006a4f] hover:underline"
                   >
                     Ler reportagem completa
                     <ArrowRight className="w-3.5 h-3.5" />
@@ -375,7 +432,7 @@ export const HomePage: React.FC<HomePageProps> = ({ onNavigate, onOpenArticle })
                 {/* BBC / Folha Related Links directly below main lead */}
                 {leadRelatedLinks.length > 0 && (
                   <div className="pt-4 mt-1 border-t border-stone-200 space-y-2">
-                    <p className="text-[11px] font-bold uppercase tracking-widest text-stone-400">
+                    <p className="text-[11px] font-bold uppercase tracking-widest text-[#006a4f]">
                       Leia também na edição
                     </p>
                     <ul className="space-y-2">
@@ -384,9 +441,9 @@ export const HomePage: React.FC<HomePageProps> = ({ onNavigate, onOpenArticle })
                           <button
                             type="button"
                             onClick={() => onOpenArticle(rel)}
-                            className="text-left text-sm font-semibold text-[#111412] hover:text-[#146C3E] inline-flex items-start gap-2 transition-colors"
+                            className="text-left text-sm font-semibold text-[#222222] hover:text-[#205d39] inline-flex items-start gap-2 transition-colors"
                           >
-                            <span className="text-[#C2410C] font-bold mt-0.5" aria-hidden="true">
+                            <span className="text-[#ff5200] font-bold mt-0.5" aria-hidden="true">
                               ›
                             </span>
                             <span>{rel.title}</span>
@@ -398,7 +455,7 @@ export const HomePage: React.FC<HomePageProps> = ({ onNavigate, onOpenArticle })
                 )}
               </article>
             ) : (
-              <div className="py-12 text-center text-sm text-stone-500">
+              <div className="py-12 text-center text-sm font-medium text-zinc-800">
                 Nenhuma manchete publicada ainda.
               </div>
             )}
@@ -407,14 +464,14 @@ export const HomePage: React.FC<HomePageProps> = ({ onNavigate, onOpenArticle })
           {/* Right Column (3 cols): Ranked "Mais Lidas" + Live Web Radio Desk */}
           <aside className="lg:col-span-3 lg:pl-7 flex flex-col justify-between gap-7 order-3 min-w-0">
             <div className="space-y-3">
-              <div className="flex items-center justify-between border-b-2 border-[#111412] pb-2">
-                <h2 className="font-editorial text-lg font-bold text-[#111412]">
+              <div className="flex items-center justify-between border-b-2 border-[#222222] pb-2">
+                <h2 className="font-editorial text-lg font-bold text-[#222222]">
                   Mais Lidas & Últimas
                 </h2>
                 <button
                   type="button"
                   onClick={() => onNavigate('/noticias')}
-                  className="text-[11px] font-semibold uppercase tracking-wider text-[#146C3E] hover:underline"
+                  className="text-[11px] font-semibold uppercase tracking-wider text-[#205d39] hover:underline"
                 >
                   Arquivo
                 </button>
@@ -428,14 +485,14 @@ export const HomePage: React.FC<HomePageProps> = ({ onNavigate, onOpenArticle })
                       onClick={() => onOpenArticle(item)}
                       className="group w-full text-left flex items-start gap-3"
                     >
-                      <span className="font-mono-tabular text-lg font-semibold text-[#C2410C] leading-none pt-0.5 shrink-0">
+                      <span className="font-mono-tabular text-lg font-semibold text-[#ff5200] leading-none pt-0.5 shrink-0">
                         {String(idx + 1).padStart(2, '0')}
                       </span>
                       <div className="min-w-0 space-y-1">
-                        <span className="block text-[10px] font-semibold uppercase tracking-wider text-stone-500">
+                        <span className="block text-[10px] font-bold uppercase tracking-wider text-[#006a4f]">
                           {item.category}
                         </span>
-                        <p className="text-sm font-semibold text-[#111412] group-hover:text-[#146C3E] leading-snug transition-colors line-clamp-2">
+                        <p className="text-sm font-semibold text-[#111111] group-hover:text-[#006a4f] leading-snug transition-colors line-clamp-2">
                           {item.title}
                         </p>
                       </div>
@@ -445,17 +502,17 @@ export const HomePage: React.FC<HomePageProps> = ({ onNavigate, onOpenArticle })
               </ol>
             </div>
 
-            {/* Live Web Radio Studio Module */}
-            <div className="bg-[#0C3B24] text-white p-5 space-y-4">
-              <div className="flex items-center justify-between text-[11px] uppercase tracking-widest text-emerald-200">
+            {/* Live Web Radio Studio Module (#web-radio-serrana identity) */}
+            <div className="bg-[#07110b] border border-[#17643a] text-white p-5 space-y-4">
+              <div className="flex items-center justify-between text-[11px] uppercase tracking-widest text-[#00df72] font-bold">
                 <span>Rádio Web 24h</span>
-                <Radio className="w-4 h-4 text-emerald-300" />
+                <Radio className="w-4 h-4 text-[#00df72]" />
               </div>
               <div>
-                <h3 className="font-editorial text-xl font-bold leading-snug">
+                <h3 className="font-editorial text-xl font-bold leading-snug text-white">
                   {radio.settings.currentProgram || 'Jornalismo & Informação Regional'}
                 </h3>
-                <p className="text-xs text-emerald-100/80 mt-1">
+                <p className="text-xs text-emerald-100 font-medium mt-1">
                   {radio.settings.currentHost || 'Repórter Francisco Filho'}
                 </p>
               </div>
@@ -463,7 +520,7 @@ export const HomePage: React.FC<HomePageProps> = ({ onNavigate, onOpenArticle })
                 <button
                   type="button"
                   onClick={radio.toggle}
-                  className="inline-flex items-center gap-2 px-4 py-2 bg-[#C2410C] hover:bg-[#EA580C] text-white text-xs font-semibold transition-colors"
+                  className="inline-flex items-center gap-2 px-4 py-2 bg-[#ff5200] hover:bg-[#e04800] text-white text-xs font-semibold transition-colors"
                 >
                   {radio.status === 'ao_vivo' || radio.status === 'conectando' ? (
                     <Pause className="w-3.5 h-3.5" />
@@ -489,29 +546,29 @@ export const HomePage: React.FC<HomePageProps> = ({ onNavigate, onOpenArticle })
       <section className="max-w-[1320px] mx-auto px-4 md:px-6 space-y-5">
         <div className="bg-white border border-stone-200 p-4 sm:p-5 flex flex-col md:flex-row items-stretch md:items-center justify-between gap-4">
           <div>
-            <p className="text-[11px] font-bold uppercase tracking-widest text-[#146C3E]">
+            <p className="text-[11px] font-bold uppercase tracking-widest text-[#006a4f]">
               Acervo Jornalístico Regional
             </p>
-            <h2 className="font-editorial text-lg font-bold text-[#111412]">
+            <h2 className="font-editorial text-lg font-bold text-[#111111]">
               Pesquise reportagens de Iracema, Ceará e Vale do Jaguaribe
             </h2>
           </div>
 
           <div className="relative w-full md:w-96">
-            <Search className="w-4 h-4 text-stone-400 absolute left-3.5 top-1/2 -translate-y-1/2" />
+            <Search className="w-4 h-4 text-zinc-600 absolute left-3.5 top-1/2 -translate-y-1/2" />
             <input
               type="search"
               value={searchTerm}
               onChange={(e) => setSearchTerm(e.target.value)}
               placeholder="Buscar assunto, bairro, política, agro..."
-              className="w-full pl-10 pr-9 py-2.5 text-sm bg-[#FAF9F6] border border-stone-200 focus:outline-none focus:border-[#0C3B24]"
+              className="w-full pl-10 pr-9 py-2.5 text-sm text-[#1A1A1A] bg-[#F7F7F7] border border-stone-300 focus:outline-none focus:border-[#006a4f]"
             />
             {searchTerm && (
               <button
                 type="button"
                 onClick={() => setSearchTerm('')}
                 aria-label="Limpar pesquisa"
-                className="absolute right-3 top-1/2 -translate-y-1/2 text-stone-400 hover:text-stone-700"
+                className="absolute right-3 top-1/2 -translate-y-1/2 text-zinc-700 hover:text-[#111111]"
               >
                 <X className="w-4 h-4" />
               </button>
@@ -522,19 +579,19 @@ export const HomePage: React.FC<HomePageProps> = ({ onNavigate, onOpenArticle })
         {searchTerm.trim().length > 0 && (
           <div className="bg-white border border-stone-200 p-5 space-y-4">
             <div className="flex items-center justify-between border-b border-stone-200 pb-2">
-              <p className="text-xs font-semibold text-stone-600">
+              <p className="text-xs font-bold text-[#1A1A1A]">
                 {searchResults.length} resultado(s) para “{searchTerm}”
               </p>
               <button
                 type="button"
                 onClick={() => setSearchTerm('')}
-                className="text-xs font-semibold text-[#C2410C] hover:underline"
+                className="text-xs font-semibold text-[#ff5200] hover:underline"
               >
                 Fechar busca
               </button>
             </div>
             {searchResults.length === 0 ? (
-              <p className="text-sm text-stone-500 py-4">
+              <p className="text-sm text-zinc-800 py-4">
                 Nenhuma reportagem encontrada com esse termo. Tente palavras como “Serra”, “Iracema”, “Saúde” ou “Ceará”.
               </p>
             ) : (
@@ -546,10 +603,10 @@ export const HomePage: React.FC<HomePageProps> = ({ onNavigate, onOpenArticle })
                     onClick={() => onOpenArticle(resArticle)}
                     className="text-left group space-y-1.5 pb-3 border-b border-stone-100"
                   >
-                    <span className="text-[11px] font-bold uppercase tracking-wider text-[#146C3E]">
+                    <span className="text-[11px] font-bold uppercase tracking-wider text-[#006a4f]">
                       {resArticle.category} · {formatDate(resArticle.publishedAt || resArticle.createdAt)}
                     </span>
-                    <h3 className="font-editorial text-base font-bold text-[#111412] group-hover:text-[#146C3E]">
+                    <h3 className="font-editorial text-base font-bold text-[#111111] group-hover:text-[#006a4f]">
                       {resArticle.title}
                     </h3>
                   </button>
@@ -561,14 +618,14 @@ export const HomePage: React.FC<HomePageProps> = ({ onNavigate, onOpenArticle })
       </section>
 
       {/* 4. Dark Cinema Band — Web TV @FolhaSerranaTV (Real YouTube Feed) */}
-      <section className="bg-[#101713] text-white py-12 border-t border-b border-emerald-950 cv-auto">
+      <section className="bg-[#07110b] text-white py-12 border-t border-b border-[#17643a] cv-auto">
         <div className="max-w-[1320px] mx-auto px-4 md:px-6 space-y-6">
-          <div className="flex flex-wrap items-end justify-between gap-4 border-b border-white/15 pb-4">
+          <div className="flex flex-wrap items-end justify-between gap-4 border-b border-white/20 pb-4">
             <div>
-              <p className="text-[11px] font-bold uppercase tracking-widest text-emerald-300">
+              <p className="text-[11px] font-bold uppercase tracking-widest text-[#00df72]">
                 Web TV Folha Serrana · Canal Oficial @FolhaSerranaTV
               </p>
-              <h2 className="font-editorial text-2xl sm:text-3xl font-bold mt-1">
+              <h2 className="font-editorial text-2xl sm:text-3xl font-bold mt-1 text-white">
                 Reportagens em Vídeo, Entrevistas & Ao Vivo
               </h2>
             </div>
@@ -577,7 +634,7 @@ export const HomePage: React.FC<HomePageProps> = ({ onNavigate, onOpenArticle })
               <button
                 type="button"
                 onClick={() => onNavigate('/web-tv')}
-                className="font-semibold text-emerald-300 hover:text-white inline-flex items-center gap-1"
+                className="font-bold text-[#00df72] hover:text-white inline-flex items-center gap-1"
               >
                 Abrir Estúdio Completo
                 <ArrowRight className="w-3.5 h-3.5" />
@@ -586,7 +643,7 @@ export const HomePage: React.FC<HomePageProps> = ({ onNavigate, onOpenArticle })
                 href="https://www.youtube.com/@FolhaSerranaTV"
                 target="_blank"
                 rel="noopener noreferrer"
-                className="px-3.5 py-2 bg-[#C2410C] hover:bg-[#EA580C] text-white font-semibold inline-flex items-center gap-1.5 transition-colors"
+                className="px-3.5 py-2 bg-[#ff5200] hover:bg-[#e04800] text-white font-semibold inline-flex items-center gap-1.5 transition-colors"
               >
                 <Tv className="w-3.5 h-3.5" />
                 Inscrever-se no YouTube
@@ -640,12 +697,12 @@ export const HomePage: React.FC<HomePageProps> = ({ onNavigate, onOpenArticle })
                     />
                     <div className="absolute inset-0 bg-gradient-to-t from-black/85 via-black/25 to-transparent" />
                     <div className="absolute inset-0 flex items-center justify-center">
-                      <div className="w-16 h-16 rounded-full bg-[#C2410C] group-hover:bg-[#EA580C] text-white flex items-center justify-center shadow-xl transition-transform group-hover:scale-105">
+                      <div className="w-16 h-16 rounded-full bg-[#ff5200] group-hover:bg-[#ff5200] text-white flex items-center justify-center shadow-xl transition-transform group-hover:scale-105">
                         <Play className="w-7 h-7 ml-1" />
                       </div>
                     </div>
                     <div className="absolute bottom-0 inset-x-0 p-5">
-                      <span className="text-[11px] font-bold uppercase tracking-wider text-emerald-300">
+                      <span className="text-[11px] font-bold uppercase tracking-wider text-[#00df72]">
                         {featuredVideo ? 'Reproduzir agora' : 'Estúdio Folha Serrana TV'}
                       </span>
                       <h3 className="font-editorial text-xl sm:text-2xl font-bold text-white mt-1 leading-snug">
@@ -659,7 +716,7 @@ export const HomePage: React.FC<HomePageProps> = ({ onNavigate, onOpenArticle })
             </div>
 
             {/* Right Playlist Rail (5 cols) */}
-            <div className="lg:col-span-5 flex flex-col justify-between divide-y divide-white/10">
+            <div className="lg:col-span-5 flex flex-col justify-between divide-y divide-white/15">
               {playlistVideos.length > 0 ? (
                 playlistVideos.map((vid, idx) => {
                   const active = featuredVideo?.id === vid.id;
@@ -679,10 +736,10 @@ export const HomePage: React.FC<HomePageProps> = ({ onNavigate, onOpenArticle })
                         trackEvent('tv_view', '/', vid.id);
                       }}
                       className={`w-full text-left py-3 first:pt-0 flex items-center gap-3.5 group transition-colors ${
-                        active ? 'bg-white/5 px-2' : 'hover:bg-white/5 px-2'
+                        active ? 'bg-white/10 px-2' : 'hover:bg-white/10 px-2'
                       }`}
                     >
-                      <span className="font-mono-tabular text-xs font-semibold text-emerald-300 shrink-0">
+                      <span className="font-mono-tabular text-xs font-bold text-[#00df72] shrink-0">
                         {String(idx + 1).padStart(2, '0')}
                       </span>
                       <div className="w-24 aspect-video bg-black shrink-0 overflow-hidden relative">
@@ -695,10 +752,10 @@ export const HomePage: React.FC<HomePageProps> = ({ onNavigate, onOpenArticle })
                         />
                       </div>
                       <div className="min-w-0 flex-1">
-                        <p className="text-sm font-semibold text-white group-hover:text-emerald-300 line-clamp-2 leading-snug">
+                        <p className="text-sm font-semibold text-white group-hover:text-[#00df72] line-clamp-2 leading-snug">
                           {vid.title}
                         </p>
-                        <span className="text-[11px] text-white/55">
+                        <span className="text-[11px] font-medium text-emerald-100">
                           {formatDate(vid.createdAt)}
                         </span>
                       </div>
@@ -706,14 +763,14 @@ export const HomePage: React.FC<HomePageProps> = ({ onNavigate, onOpenArticle })
                   );
                 })
               ) : (
-                <div className="py-8 space-y-3 text-sm text-white/75">
+                <div className="py-8 space-y-3 text-sm text-white">
                   <p>
-                    Conectado ao canal oficial <strong className="text-white">@FolhaSerranaTV</strong> no YouTube.
+                    Conectado ao canal oficial <strong className="text-[#00df72]">@FolhaSerranaTV</strong> no YouTube.
                   </p>
                   <button
                     type="button"
                     onClick={() => onNavigate('/web-tv')}
-                    className="px-4 py-2 bg-white text-[#101713] text-xs font-semibold"
+                    className="px-4 py-2 bg-white text-[#07110b] text-xs font-semibold"
                   >
                     Ver galeria de vídeos
                   </button>
@@ -730,16 +787,16 @@ export const HomePage: React.FC<HomePageProps> = ({ onNavigate, onOpenArticle })
           {[
             {
               title: 'Iracema & Campo',
-              accentBorder: 'border-[#0C3B24]',
-              accentText: 'text-[#0C3B24]',
+              accentBorder: 'border-[#006a4f]',
+              accentText: 'text-[#006a4f]',
               linkPath: '/iracema',
               linkLabel: 'Ver Iracema',
               stories: iracemaDesk,
             },
             {
               title: 'Política, Ceará & Segurança',
-              accentBorder: 'border-[#C2410C]',
-              accentText: 'text-[#C2410C]',
+              accentBorder: 'border-[#ff5200]',
+              accentText: 'text-[#ff5200]',
               linkPath: '/politica',
               linkLabel: 'Ver Política & Estado',
               stories: stateDesk,
@@ -769,7 +826,7 @@ export const HomePage: React.FC<HomePageProps> = ({ onNavigate, onOpenArticle })
                   <button
                     type="button"
                     onClick={() => onNavigate(desk.linkPath)}
-                    className="text-xs font-semibold text-stone-500 hover:text-[#111412]"
+                    className="text-xs font-bold text-[#006a4f] hover:underline"
                   >
                     {desk.linkLabel} →
                   </button>
@@ -795,10 +852,10 @@ export const HomePage: React.FC<HomePageProps> = ({ onNavigate, onOpenArticle })
                     <span className={`block text-[11px] font-bold uppercase tracking-wider ${desk.accentText}`}>
                       {lead.category}
                     </span>
-                    <h3 className="editorial-headline font-editorial text-lg font-bold leading-snug text-[#111412]">
+                    <h3 className="editorial-headline font-editorial text-lg font-bold leading-snug text-[#111111]">
                       {lead.title}
                     </h3>
-                    <p className="text-xs text-stone-600 line-clamp-2 leading-relaxed">
+                    <p className="text-[13px] text-zinc-800 line-clamp-2 leading-relaxed">
                       {lead.summary}
                     </p>
                   </article>
@@ -812,10 +869,10 @@ export const HomePage: React.FC<HomePageProps> = ({ onNavigate, onOpenArticle })
                       onClick={() => onOpenArticle(item)}
                       className="w-full text-left py-3 first:pt-0 group space-y-1"
                     >
-                      <span className="block text-[10px] font-semibold uppercase tracking-wider text-stone-500">
+                      <span className="block text-[10px] font-bold uppercase tracking-wider text-zinc-700">
                         {item.category} · {formatDate(item.publishedAt || item.createdAt)}
                       </span>
-                      <p className="text-sm font-semibold text-[#111412] group-hover:text-[#146C3E] leading-snug transition-colors">
+                      <p className="text-sm font-semibold text-[#111111] group-hover:text-[#006a4f] leading-snug transition-colors">
                         {item.title}
                       </p>
                     </button>
@@ -855,21 +912,235 @@ export const HomePage: React.FC<HomePageProps> = ({ onNavigate, onOpenArticle })
         </section>
       )}
 
+      {/* 5B. Guia Comercial Oficial — Anunciantes em Destaque com Logo */}
+      <section className="max-w-[1320px] mx-auto px-4 md:px-6 border-t border-stone-200 pt-10 cv-auto">
+        <div className="flex flex-col md:flex-row md:items-end justify-between gap-4 mb-6">
+          <div>
+            <p className="text-[11px] font-bold uppercase tracking-widest text-[#006a4f]">
+              Guia Comercial Oficial · Iracema e Região
+            </p>
+            <h2 className="font-editorial text-2xl sm:text-3xl font-bold text-[#111111]">
+              Empresas & Anunciantes em Destaque
+            </h2>
+            <p className="text-sm font-medium text-[#1A1A1A] mt-1">
+              Valorize o comércio local. Conheça lojas, serviços, saúde e gastronomia parceiros da Folha Serrana TV.
+            </p>
+          </div>
+
+          <div className="flex flex-wrap items-center gap-3 shrink-0">
+            <button
+              type="button"
+              onClick={() => onNavigate('/guia-comercial')}
+              className="px-4 py-2.5 border border-[#006a4f] text-[#006a4f] hover:bg-[#006a4f] hover:text-white text-xs font-bold uppercase tracking-wider transition-colors whitespace-nowrap"
+            >
+              Ver Guia Completo ({activeAdvertisers.length})
+            </button>
+            <button
+              type="button"
+              onClick={() => onNavigate('/anuncie')}
+              className="px-4 py-2.5 bg-[#ff5200] hover:bg-[#e04800] text-white text-xs font-bold uppercase tracking-wider transition-colors whitespace-nowrap"
+            >
+              Anunciar Empresa
+            </button>
+          </div>
+        </div>
+
+        {guideCategories.length > 2 && (
+          <div className="flex flex-wrap items-center gap-2 mb-6">
+            {guideCategories.map((cat) => (
+              <button
+                key={cat}
+                type="button"
+                onClick={() => setGuideCategoryFilter(cat)}
+                className={`px-3 py-1.5 text-xs font-semibold border transition-colors ${
+                  guideCategoryFilter === cat
+                    ? 'bg-[#006a4f] border-[#006a4f] text-white'
+                    : 'bg-white border-stone-300 text-[#1A1A1A] hover:border-[#006a4f]'
+                }`}
+              >
+                {cat}
+              </button>
+            ))}
+          </div>
+        )}
+
+        {visibleAdvertisers.length === 0 ? (
+          <div className="bg-white border border-stone-200 p-8 text-center space-y-3">
+            <Building2 className="w-8 h-8 text-[#006a4f] mx-auto" />
+            <p className="text-sm font-medium text-[#1A1A1A]">
+              Sua marca pode ser destaque nesta vitrine do Guia Comercial de Iracema.
+            </p>
+            <button
+              type="button"
+              onClick={() => onNavigate('/anuncie')}
+              className="px-4 py-2 bg-[#006a4f] text-white text-xs font-semibold hover:bg-[#205d39]"
+            >
+              Cadastrar minha empresa
+            </button>
+          </div>
+        ) : (
+          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-5">
+            {visibleAdvertisers.map((company) => (
+              <article
+                key={company.id || company.slug}
+                onClick={() => setSelectedHomeCompany(company)}
+                className="cursor-pointer bg-white border border-stone-200 hover:border-[#006a4f] transition-colors flex flex-col justify-between group"
+              >
+                <div>
+                  {company.coverUrl ? (
+                    <div className="relative h-32 bg-stone-100 overflow-hidden border-b border-stone-200">
+                      <img
+                        src={company.coverUrl}
+                        alt={company.name}
+                        loading="lazy"
+                        decoding="async"
+                        referrerPolicy="no-referrer"
+                        className="w-full h-full object-cover group-hover:scale-[1.03] transition-transform duration-500"
+                      />
+                      {company.featured && (
+                        <span className="absolute top-2.5 left-2.5 inline-flex items-center gap-1 px-2 py-0.5 bg-[#ff5200] text-white text-[10px] font-bold uppercase tracking-wider shadow-sm">
+                          <Star className="w-3 h-3 fill-white" />
+                          Destaque
+                        </span>
+                      )}
+                    </div>
+                  ) : null}
+
+                  <div className="p-4 space-y-3">
+                    <div className="flex items-center gap-3.5">
+                      <div className="w-16 h-16 rounded-xl bg-white border border-stone-200 p-2 flex items-center justify-center shrink-0 shadow-xs">
+                        {company.logoUrl ? (
+                          <img
+                            src={company.logoUrl}
+                            alt={`Logo ${company.name}`}
+                            loading="lazy"
+                            referrerPolicy="no-referrer"
+                            className="w-full h-full object-contain"
+                          />
+                        ) : (
+                          <span className="font-editorial text-xl font-bold text-[#006a4f]">
+                            {company.name.slice(0, 2).toUpperCase()}
+                          </span>
+                        )}
+                      </div>
+
+                      <div className="min-w-0 flex-1">
+                        <span className="block text-[11px] font-bold uppercase tracking-wider text-[#006a4f] truncate">
+                          {company.category}
+                        </span>
+                        <h3 className="font-editorial text-base font-bold text-[#111111] group-hover:text-[#006a4f] leading-snug line-clamp-2 transition-colors">
+                          {company.name}
+                        </h3>
+                      </div>
+                    </div>
+
+                    {company.description && (
+                      <p className="text-[13px] text-[#1A1A1A] leading-relaxed line-clamp-2">
+                        {company.description}
+                      </p>
+                    )}
+
+                    <div className="space-y-1 text-xs text-zinc-700 font-medium">
+                      {company.address && (
+                        <p className="flex items-start gap-1.5 line-clamp-1">
+                          <MapPin className="w-3.5 h-3.5 text-[#006a4f] shrink-0 mt-0.5" />
+                          <span className="truncate">{company.address}</span>
+                        </p>
+                      )}
+                      {company.hours && (
+                        <p className="flex items-start gap-1.5 line-clamp-1">
+                          <Clock className="w-3.5 h-3.5 text-[#ff5200] shrink-0 mt-0.5" />
+                          <span className="truncate">{company.hours}</span>
+                        </p>
+                      )}
+                    </div>
+                  </div>
+                </div>
+
+                <div className="px-4 py-3 border-t border-stone-200 bg-stone-50/70 flex items-center justify-between gap-2">
+                  <span className="text-xs font-bold text-[#006a4f] group-hover:underline">
+                    Ver detalhes →
+                  </span>
+                  {company.whatsapp && (
+                    <a
+                      href={`https://wa.me/${company.whatsapp.replace(/\D/g, '')}?text=${encodeURIComponent(
+                        `Olá ${company.name}, vi sua empresa em destaque no Guia Comercial da Folha Serrana TV!`
+                      )}`}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        trackEvent('banner_click', '/', company.id);
+                      }}
+                      className="inline-flex items-center gap-1 px-2.5 py-1.5 bg-[#006a4f] hover:bg-[#205d39] text-white text-[11px] font-semibold transition-colors"
+                    >
+                      <MessageCircle className="w-3 h-3" />
+                      WhatsApp
+                    </a>
+                  )}
+                </div>
+              </article>
+            ))}
+          </div>
+        )}
+      </section>
+
+      {/* 5C. Horóscopo do Dia — Astrologia & Previsões na Home */}
+      <section className="max-w-[1320px] mx-auto px-4 md:px-6 border-t border-stone-200 pt-10 cv-auto">
+        <div className="flex flex-col md:flex-row md:items-end justify-between gap-4 mb-6">
+          <div>
+            <p className="text-[11px] font-bold uppercase tracking-widest text-[#006a4f]">
+              Astrologia & Previsões Diárias
+            </p>
+            <h2 className="font-editorial text-2xl sm:text-3xl font-bold text-[#111111]">
+              Horóscopo do Dia · Escolha seu Signo
+            </h2>
+            <p className="text-sm font-medium text-[#1A1A1A] mt-1">
+              Consulte as previsões para amor, carreira e bem-estar para iniciar o dia com boas energias.
+            </p>
+          </div>
+          <button
+            type="button"
+            onClick={() => onNavigate('/horoscopo')}
+            className="text-xs font-bold text-[#006a4f] hover:underline whitespace-nowrap"
+          >
+            Ver todos os 12 signos completos →
+          </button>
+        </div>
+
+        <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-6 gap-3">
+          {ZODIAC_SIGNS.map((sign) => (
+            <button
+              key={sign.id}
+              type="button"
+              onClick={() => setSelectedHomeSign(sign)}
+              className="bg-white border border-stone-200 hover:border-[#006a4f] p-4 rounded-xl text-center flex flex-col items-center justify-center gap-1.5 transition-colors group"
+            >
+              <span className="text-2xl group-hover:scale-110 transition-transform">{sign.symbol}</span>
+              <span className="font-editorial text-sm font-bold text-[#111111] group-hover:text-[#006a4f]">
+                {sign.name}
+              </span>
+              <span className="text-[10px] text-zinc-500">{sign.dates}</span>
+            </button>
+          ))}
+        </div>
+      </section>
+
       {/* 6. Magazine Spread: Turismo, Gastronomia, Guia Comercial & Empregos */}
       <section className="max-w-[1320px] mx-auto px-4 md:px-6 border-t border-stone-200 pt-10 cv-auto">
         <div className="flex flex-wrap items-end justify-between gap-4 mb-6">
           <div>
-            <p className="text-[11px] font-bold uppercase tracking-widest text-[#146C3E]">
+            <p className="text-[11px] font-bold uppercase tracking-widest text-[#006a4f]">
               Cidade, Economia & Utilidade Pública
             </p>
-            <h2 className="font-editorial text-2xl sm:text-3xl font-bold text-[#111412]">
+            <h2 className="font-editorial text-2xl sm:text-3xl font-bold text-[#111111]">
               Guia da Região & Serviços ao Cidadão
             </h2>
           </div>
           <button
             type="button"
             onClick={() => onNavigate('/servicos-publicos')}
-            className="text-xs font-semibold text-[#0C3B24] hover:underline"
+            className="text-xs font-bold text-[#006a4f] hover:underline"
           >
             Telefones de emergência e serviços públicos →
           </button>
@@ -892,13 +1163,13 @@ export const HomePage: React.FC<HomePageProps> = ({ onNavigate, onOpenArticle })
             </div>
             <div className="p-6 flex-1 flex flex-col justify-between gap-4">
               <div className="space-y-2">
-                <span className="text-[11px] font-bold uppercase tracking-widest text-[#146C3E]">
+                <span className="text-[11px] font-bold uppercase tracking-widest text-[#006a4f]">
                   Roteiros & Culinária do Sertão
                 </span>
-                <h3 className="font-editorial text-2xl font-bold text-[#111412]">
+                <h3 className="font-editorial text-2xl font-bold text-[#111111]">
                   Turismo na Serra dos Bastiões, Açudes, Pousadas e Cardápios Digitais
                 </h3>
-                <p className="text-sm text-stone-600 leading-relaxed">
+                <p className="text-sm text-[#1A1A1A] leading-relaxed">
                   Conheça os atrativos naturais de Iracema, reserve pousadas e peça pratos típicos regionais diretamente pelo WhatsApp dos restaurantes parceiros.
                 </p>
               </div>
@@ -906,21 +1177,21 @@ export const HomePage: React.FC<HomePageProps> = ({ onNavigate, onOpenArticle })
                 <button
                   type="button"
                   onClick={() => onNavigate('/turismo')}
-                  className="text-[#0C3B24] hover:underline"
+                  className="text-[#006a4f] hover:underline"
                 >
                   Explorar Turismo →
                 </button>
                 <button
                   type="button"
                   onClick={() => onNavigate('/restaurantes')}
-                  className="text-[#C2410C] hover:underline"
+                  className="text-[#ff5200] hover:underline"
                 >
                   Restaurantes & Cardápios →
                 </button>
                 <button
                   type="button"
                   onClick={() => onNavigate('/pousadas')}
-                  className="text-stone-700 hover:underline"
+                  className="text-[#1A1A1A] hover:underline"
                 >
                   Pousadas →
                 </button>
@@ -968,18 +1239,18 @@ export const HomePage: React.FC<HomePageProps> = ({ onNavigate, onOpenArticle })
                 className={`${i === 0 ? 'pb-4' : 'py-4'} last:pb-0 flex flex-col sm:flex-row items-start sm:items-center justify-between gap-3 sm:gap-4`}
               >
                 <div className="space-y-1 min-w-0">
-                  <span className="text-[10px] font-bold uppercase tracking-widest text-[#146C3E]">
+                  <span className="text-[10px] font-bold uppercase tracking-widest text-[#006a4f]">
                     {row.kicker}
                   </span>
-                  <h3 className="font-editorial text-lg font-bold text-[#111412] leading-snug">
+                  <h3 className="font-editorial text-lg font-bold text-[#111111] leading-snug">
                     {row.title}
                   </h3>
-                  <p className="text-xs text-stone-600 leading-relaxed">{row.desc}</p>
+                  <p className="text-[13px] text-zinc-800 leading-relaxed">{row.desc}</p>
                 </div>
                 <button
                   type="button"
                   onClick={() => onNavigate(row.path)}
-                  className="px-3.5 py-2 border border-stone-300 hover:border-[#0C3B24] hover:bg-[#0C3B24] hover:text-white text-xs font-semibold text-[#111412] whitespace-nowrap shrink-0 transition-colors"
+                  className="px-3.5 py-2 border border-stone-400 hover:border-[#006a4f] hover:bg-[#006a4f] hover:text-white text-xs font-bold text-[#1A1A1A] whitespace-nowrap shrink-0 transition-colors"
                 >
                   {row.cta}
                 </button>
@@ -991,15 +1262,15 @@ export const HomePage: React.FC<HomePageProps> = ({ onNavigate, onOpenArticle })
 
       {/* 7. Institutional Commercial & Sponsors Callout */}
       <section className="max-w-[1320px] mx-auto px-4 md:px-6 cv-auto">
-        <div className="bg-white border-t-2 border-b border-stone-200 border-t-[#0C3B24] py-8 px-6 flex flex-col md:flex-row items-start md:items-center justify-between gap-6">
+        <div className="bg-white border-t-2 border-b border-stone-200 border-t-[#006a4f] py-8 px-6 flex flex-col md:flex-row items-start md:items-center justify-between gap-6">
           <div className="space-y-1.5 max-w-2xl">
-            <p className="text-[11px] font-bold uppercase tracking-widest text-[#C2410C]">
+            <p className="text-[11px] font-bold uppercase tracking-widest text-[#ff5200]">
               Departamento Comercial & Patrocinadores
             </p>
-            <h2 className="font-editorial text-2xl font-bold text-[#111412]">
+            <h2 className="font-editorial text-2xl font-bold text-[#111111]">
               Anuncie sua marca no portal, na Rádio Web e na Web TV Folha Serrana
             </h2>
-            <p className="text-sm text-stone-600">
+            <p className="text-sm text-[#1A1A1A]">
               {sponsors.length > 0
                 ? `${sponsors.length} empresas patrocinadoras ativas conectadas ao público de Iracema e Vale do Jaguaribe.`
                 : 'Planos comerciais completos com página própria no Guia Comercial, banners editoriais e inserções na Rádio Web.'}
@@ -1008,10 +1279,44 @@ export const HomePage: React.FC<HomePageProps> = ({ onNavigate, onOpenArticle })
           <button
             type="button"
             onClick={() => onNavigate('/anuncie')}
-            className="px-5 py-3 bg-[#C2410C] hover:bg-[#EA580C] text-white text-xs font-semibold uppercase tracking-wider whitespace-nowrap shrink-0 transition-colors"
+            className="px-5 py-3 bg-[#ff5200] hover:bg-[#e04800] text-white text-xs font-semibold uppercase tracking-wider whitespace-nowrap shrink-0 transition-colors"
           >
             Conhecer Planos Comerciais
           </button>
+        </div>
+      </section>
+
+      {/* 7A. Voz do Povo — Authentic Community Desk from Jornal Folha Serrana */}
+      <section className="max-w-[1320px] mx-auto px-4 md:px-6 cv-auto">
+        <div className="bg-[#006a4f] text-white p-6 sm:p-8 flex flex-col md:flex-row items-start md:items-center justify-between gap-6 border-b-4 border-[#ff5200]">
+          <div className="space-y-2 max-w-2xl">
+            <p className="text-[11px] font-bold uppercase tracking-widest text-[#00df72]">
+              Espaço Comunitário · Folha Serrana TV
+            </p>
+            <h2 className="font-editorial text-2xl sm:text-3xl font-bold text-white">
+              Voz do Povo — Aqui, o povo de Iracema tem vez e tem voz!
+            </h2>
+            <p className="text-sm text-white font-medium leading-relaxed">
+              Este espaço é dedicado às reivindicações, denúncias, desabafos e sugestões da população. Se você tem uma notícia, denúncia, sugestão ou registro da sua comunidade, fale direto com nossa equipe.
+            </p>
+          </div>
+          <div className="flex flex-wrap items-center gap-3 shrink-0">
+            <a
+              href="https://wa.me/5588988222140?text=Ol%C3%A1%20Voz%20do%20Povo%20Folha%20Serrana%20TV!%20Gostaria%20de%20enviar%20uma%20reivindica%C3%A7%C3%A3o%20ou%20sugest%C3%A3o."
+              target="_blank"
+              rel="noopener noreferrer"
+              className="px-5 py-3 bg-[#ff5200] hover:bg-[#e04800] text-white text-xs font-semibold uppercase tracking-wider whitespace-nowrap transition-colors"
+            >
+              Enviar no WhatsApp
+            </a>
+            <button
+              type="button"
+              onClick={() => onNavigate('/contato')}
+              className="px-5 py-3 bg-white text-[#006a4f] hover:bg-emerald-50 text-xs font-semibold uppercase tracking-wider whitespace-nowrap transition-colors"
+            >
+              Formulário de Contato
+            </button>
+          </div>
         </div>
       </section>
 
@@ -1023,14 +1328,14 @@ export const HomePage: React.FC<HomePageProps> = ({ onNavigate, onOpenArticle })
         <section className="max-w-[1320px] mx-auto px-4 md:px-6 border-t border-stone-200 pt-8 space-y-5">
           <div className="flex items-center justify-between border-b border-stone-200 pb-3">
             <div>
-              <p className="text-[11px] font-bold uppercase tracking-widest text-[#146C3E]">
+              <p className="text-[11px] font-bold uppercase tracking-widest text-[#006a4f]">
                 Leitura Contínua do Aplicativo
               </p>
-              <h2 className="font-editorial text-2xl font-bold text-[#111412]">
+              <h2 className="font-editorial text-2xl font-bold text-[#111111]">
                 Todas as Matérias em Fluxo Único
               </h2>
             </div>
-            <span className="text-xs font-mono-tabular text-stone-500">
+            <span className="text-xs font-mono-tabular font-semibold text-zinc-800">
               {publishedNews.length} reportagens
             </span>
           </div>
@@ -1052,13 +1357,13 @@ export const HomePage: React.FC<HomePageProps> = ({ onNavigate, onOpenArticle })
                   />
                 )}
                 <div className="min-w-0 flex-1 space-y-1">
-                  <span className="block text-[10px] font-bold uppercase tracking-wider text-[#146C3E]">
+                  <span className="block text-[10px] font-bold uppercase tracking-wider text-[#006a4f]">
                     {item.category} · {formatDate(item.publishedAt || item.createdAt)}
                   </span>
-                  <h3 className="editorial-headline font-editorial text-base sm:text-lg font-bold text-[#111412] leading-snug">
+                  <h3 className="editorial-headline font-editorial text-base sm:text-lg font-bold text-[#111111] leading-snug">
                     {item.title}
                   </h3>
-                  <p className="text-xs text-stone-600 line-clamp-2 hidden sm:block">
+                  <p className="text-[13px] text-zinc-800 line-clamp-2 hidden sm:block">
                     {item.summary}
                   </p>
                 </div>
@@ -1066,6 +1371,218 @@ export const HomePage: React.FC<HomePageProps> = ({ onNavigate, onOpenArticle })
             ))}
           </div>
         </section>
+      )}
+
+      {/* Quick-View Advertiser Detail Modal from Home Guia Comercial */}
+      {selectedHomeCompany && (
+        <div
+          className="fixed inset-0 z-50 bg-black/60 flex items-center justify-center p-4"
+          onClick={() => setSelectedHomeCompany(null)}
+        >
+          <div
+            className="bg-white rounded-2xl max-w-2xl w-full max-h-[90vh] overflow-y-auto p-6 space-y-5 shadow-2xl"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="flex items-start justify-between gap-4 border-b border-stone-200 pb-4">
+              <div className="flex items-center gap-4 min-w-0">
+                <div className="w-16 h-16 sm:w-20 sm:h-20 rounded-xl bg-white border border-stone-200 p-2 flex items-center justify-center shrink-0">
+                  {selectedHomeCompany.logoUrl ? (
+                    <img
+                      src={selectedHomeCompany.logoUrl}
+                      alt={selectedHomeCompany.name}
+                      referrerPolicy="no-referrer"
+                      className="w-full h-full object-contain"
+                    />
+                  ) : (
+                    <span className="font-editorial text-2xl font-bold text-[#006a4f]">
+                      {selectedHomeCompany.name.slice(0, 2).toUpperCase()}
+                    </span>
+                  )}
+                </div>
+                <div className="min-w-0">
+                  <span className="text-xs font-bold uppercase tracking-wider text-[#006a4f]">
+                    {selectedHomeCompany.category}
+                  </span>
+                  <h2 className="font-editorial text-2xl font-bold text-[#111111]">
+                    {selectedHomeCompany.name}
+                  </h2>
+                </div>
+              </div>
+              <button
+                type="button"
+                onClick={() => setSelectedHomeCompany(null)}
+                aria-label="Fechar detalhes da empresa"
+                className="p-2 rounded-lg text-zinc-700 hover:bg-stone-100 shrink-0"
+              >
+                <X className="w-5 h-5" />
+              </button>
+            </div>
+
+            {selectedHomeCompany.coverUrl && (
+              <img
+                src={selectedHomeCompany.coverUrl}
+                alt={selectedHomeCompany.name}
+                referrerPolicy="no-referrer"
+                className="w-full h-52 object-cover rounded-xl bg-stone-100"
+              />
+            )}
+
+            {selectedHomeCompany.description && (
+              <p className="text-sm text-[#1A1A1A] leading-relaxed">
+                {selectedHomeCompany.description}
+              </p>
+            )}
+
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 text-xs text-[#1A1A1A] bg-stone-50 border border-stone-200 p-4 rounded-xl">
+              {selectedHomeCompany.address && (
+                <div className="flex items-start gap-2">
+                  <MapPin className="w-4 h-4 text-[#006a4f] shrink-0" />
+                  <span>{selectedHomeCompany.address}</span>
+                </div>
+              )}
+              {selectedHomeCompany.hours && (
+                <div className="flex items-start gap-2">
+                  <Clock className="w-4 h-4 text-[#006a4f] shrink-0" />
+                  <span>{selectedHomeCompany.hours}</span>
+                </div>
+              )}
+              {(selectedHomeCompany.phone || selectedHomeCompany.whatsapp) && (
+                <div className="flex items-start gap-2">
+                  <Phone className="w-4 h-4 text-[#006a4f] shrink-0" />
+                  <span>{selectedHomeCompany.phone || selectedHomeCompany.whatsapp}</span>
+                </div>
+              )}
+            </div>
+
+            {selectedHomeCompany.services && (
+              <div>
+                <h3 className="text-xs font-bold uppercase tracking-wider text-[#006a4f] mb-1">
+                  Serviços e Diferenciais
+                </h3>
+                <p className="text-sm text-[#1A1A1A]">{selectedHomeCompany.services}</p>
+              </div>
+            )}
+
+            {selectedHomeCompany.promotions && (
+              <div className="bg-orange-50 border border-orange-200 rounded-xl p-4">
+                <h3 className="text-xs font-bold uppercase tracking-wider text-[#ff5200] mb-1">
+                  Promoções Ativas
+                </h3>
+                <p className="text-sm text-[#111111] font-medium">
+                  {selectedHomeCompany.promotions}
+                </p>
+              </div>
+            )}
+
+            <div className="flex flex-wrap items-center gap-3 pt-2">
+              {selectedHomeCompany.whatsapp && (
+                <a
+                  href={`https://wa.me/${selectedHomeCompany.whatsapp.replace(/\D/g, '')}?text=${encodeURIComponent(
+                    `Olá ${selectedHomeCompany.name}, vi seu perfil no Guia Comercial da Folha Serrana TV!`
+                  )}`}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  onClick={() => trackEvent('banner_click', '/', selectedHomeCompany.id)}
+                  className="inline-flex items-center gap-2 px-4 py-2.5 bg-[#006a4f] text-white text-xs font-semibold rounded-lg hover:bg-[#205d39]"
+                >
+                  <MessageCircle className="w-4 h-4" />
+                  Chamar no WhatsApp
+                </a>
+              )}
+              {selectedHomeCompany.address && (
+                <a
+                  href={`https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(
+                    `${selectedHomeCompany.name} ${selectedHomeCompany.address} Iracema CE`
+                  )}`}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="px-4 py-2.5 border border-stone-300 text-[#1A1A1A] text-xs font-semibold rounded-lg hover:bg-stone-50"
+                >
+                  Ver no Mapa
+                </a>
+              )}
+              <button
+                type="button"
+                onClick={() => {
+                  setSelectedHomeCompany(null);
+                  onNavigate('/guia-comercial');
+                }}
+                className="px-4 py-2.5 text-xs font-bold text-[#006a4f] hover:underline ml-auto"
+              >
+                Abrir Guia Comercial →
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* Home Horoscope Modal Preview */}
+      {selectedHomeSign && (
+        <div
+          className="fixed inset-0 z-50 bg-black/60 flex items-center justify-center p-4"
+          onClick={() => setSelectedHomeSign(null)}
+        >
+          <div
+            className="bg-white rounded-3xl max-w-xl w-full p-6 sm:p-7 space-y-5 shadow-2xl relative"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="flex items-start justify-between gap-4 border-b border-stone-200 pb-4">
+              <div className="flex items-center gap-3">
+                <span className="text-4xl bg-emerald-50 text-[#006a4f] w-14 h-14 rounded-2xl flex items-center justify-center border border-emerald-200">
+                  {selectedHomeSign.symbol}
+                </span>
+                <div>
+                  <span className="text-xs font-bold text-[#ff5200]">
+                    {selectedHomeSign.element} · {selectedHomeSign.dates}
+                  </span>
+                  <h3 className="font-editorial text-2xl font-bold text-[#111111]">
+                    {selectedHomeSign.name}
+                  </h3>
+                </div>
+              </div>
+              <button
+                type="button"
+                onClick={() => setSelectedHomeSign(null)}
+                aria-label="Fechar"
+                className="p-2 rounded-lg text-zinc-700 hover:bg-stone-100"
+              >
+                <X className="w-5 h-5" />
+              </button>
+            </div>
+
+            <p className="text-sm text-[#1A1A1A] leading-relaxed font-medium bg-emerald-50/70 p-3.5 rounded-xl border border-emerald-200">
+              {selectedHomeSign.summary}
+            </p>
+
+            <div className="space-y-3 text-xs text-[#1A1A1A]">
+              <div className="p-3 bg-stone-50 rounded-xl border border-stone-200 space-y-1">
+                <span className="font-bold text-[#ff5200] uppercase tracking-wider">Amor:</span>
+                <p>{selectedHomeSign.love}</p>
+              </div>
+              <div className="p-3 bg-stone-50 rounded-xl border border-stone-200 space-y-1">
+                <span className="font-bold text-[#006a4f] uppercase tracking-wider">Trabalho:</span>
+                <p>{selectedHomeSign.career}</p>
+              </div>
+            </div>
+
+            <div className="flex items-center justify-between pt-2">
+              <span className="text-xs text-zinc-600">
+                Cor: <strong>{selectedHomeSign.color}</strong> · Número:{' '}
+                <strong className="text-[#006a4f]">{selectedHomeSign.luckyNumber}</strong>
+              </span>
+              <button
+                type="button"
+                onClick={() => {
+                  setSelectedHomeSign(null);
+                  onNavigate('/horoscopo');
+                }}
+                className="px-4 py-2 bg-[#006a4f] text-white text-xs font-semibold rounded-lg hover:bg-[#205d39]"
+              >
+                Ver Página Completa →
+              </button>
+            </div>
+          </div>
+        </div>
       )}
     </div>
   );

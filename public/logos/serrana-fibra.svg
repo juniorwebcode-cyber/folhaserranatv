@@ -1,0 +1,7 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 120 120" fill="none">
+  <rect width="120" height="120" rx="22" fill="#07110b"/>
+  <path d="M30 68C38 52 50 44 60 44C70 44 82 52 90 68" stroke="#00df72" stroke-width="7" stroke-linecap="round"/>
+  <path d="M41 72C46 61 53 56 60 56C67 56 74 61 79 72" stroke="#FFFFFF" stroke-width="6" stroke-linecap="round"/>
+  <circle cx="60" cy="74" r="6" fill="#ff5200"/>
+  <text x="60" y="99" text-anchor="middle" fill="#00df72" font-family="system-ui,sans-serif" font-size="12" font-weight="800">SERRANA FIBRA</text>
+</svg>

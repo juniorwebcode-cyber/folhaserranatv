@@ -1,0 +1,7 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 120 120" fill="none">
+  <rect width="120" height="120" rx="22" fill="#ff5200"/>
+  <circle cx="60" cy="48" r="24" fill="#FFFFFF"/>
+  <path d="M48 48C48 41 53 36 60 36C67 36 72 41 72 48H48Z" fill="#006a4f"/>
+  <rect x="44" y="51" width="32" height="6" rx="3" fill="#07110b"/>
+  <text x="60" y="97" text-anchor="middle" fill="#FFFFFF" font-family="system-ui,sans-serif" font-size="13" font-weight="800">SABOR SERTAO</text>
+</svg>

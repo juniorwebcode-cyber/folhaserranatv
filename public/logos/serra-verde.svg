@@ -1,0 +1,6 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 120 120" fill="none">
+  <rect width="120" height="120" rx="22" fill="#006a4f"/>
+  <path d="M26 74L44 46L59 64L74 42L94 74H26Z" fill="#00df72"/>
+  <circle cx="80" cy="34" r="9" fill="#ff5200"/>
+  <text x="60" y="98" text-anchor="middle" fill="#FFFFFF" font-family="system-ui,sans-serif" font-size="14" font-weight="800" letter-spacing="1">SERRA VERDE</text>
+</svg>

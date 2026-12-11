@@ -143,7 +143,7 @@ export const AdminMediaManager: React.FC<{ storageOnly?: boolean }> = ({ storage
     <div className="space-y-6">
       <div className="bg-white border border-stone-200 rounded-xl p-5 flex flex-wrap items-center justify-between gap-4">
         <div>
-          <h1 className="font-editorial text-2xl font-bold text-[#111814]">
+          <h1 className="font-editorial text-2xl font-bold text-[#222222]">
             {storageOnly ? 'Armazenamento Vercel Blob' : 'GERENCIADOR DE ARQUIVOS E MÍDIA'}
           </h1>
           <p className="text-xs text-stone-500">
@@ -165,8 +165,8 @@ export const AdminMediaManager: React.FC<{ storageOnly?: boolean }> = ({ storage
       <div className="bg-white border border-stone-200 rounded-xl p-5 space-y-3">
         <div className="flex flex-wrap items-center justify-between gap-3">
           <div className="flex items-center gap-2">
-            <HardDrive className="w-5 h-5 text-[#146C3E]" />
-            <span className="text-sm font-bold text-[#111814]">
+            <HardDrive className="w-5 h-5 text-[#205d39]" />
+            <span className="text-sm font-bold text-[#222222]">
               Consumo de Armazenamento ({usagePct}%)
             </span>
           </div>
@@ -187,7 +187,7 @@ export const AdminMediaManager: React.FC<{ storageOnly?: boolean }> = ({ storage
                 ? 'bg-amber-500'
                 : usagePct >= 70
                 ? 'bg-yellow-500'
-                : 'bg-[#146C3E]'
+                : 'bg-[#205d39]'
             }`}
           />
         </div>
@@ -213,7 +213,7 @@ export const AdminMediaManager: React.FC<{ storageOnly?: boolean }> = ({ storage
           {/* Quick Upload Block */}
           <div className="bg-white border border-stone-200 rounded-xl p-5 space-y-3">
             <div className="flex items-center justify-between gap-2">
-              <h2 className="text-sm font-bold text-[#111814]">Enviar Novos Arquivos</h2>
+              <h2 className="text-sm font-bold text-[#222222]">Enviar Novos Arquivos</h2>
               <select
                 value={uploadCat}
                 onChange={(e) => setUploadCat(e.target.value as MediaCategory)}
@@ -322,7 +322,7 @@ export const AdminMediaManager: React.FC<{ storageOnly?: boolean }> = ({ storage
                           {asset.category} · {formatBytes(asset.finalSize)}
                         </p>
                         {usages.length > 0 && (
-                          <p className="text-[11px] text-[#146C3E] mt-1">
+                          <p className="text-[11px] text-[#205d39] mt-1">
                             Em uso: {usages.join(', ')}
                           </p>
                         )}
@@ -352,7 +352,7 @@ export const AdminMediaManager: React.FC<{ storageOnly?: boolean }> = ({ storage
                             <ExternalLink className="w-3.5 h-3.5" />
                           </a>
                           {copiedId === asset.id && (
-                            <span className="text-[10px] text-[#146C3E] font-semibold">Copiado!</span>
+                            <span className="text-[10px] text-[#205d39] font-semibold">Copiado!</span>
                           )}
                         </div>
 
@@ -363,7 +363,7 @@ export const AdminMediaManager: React.FC<{ storageOnly?: boolean }> = ({ storage
                               onClick={() =>
                                 void saveItem('media', 'media', { ...asset, status: 'active' })
                               }
-                              className="p-1.5 rounded hover:bg-emerald-50 text-[#146C3E]"
+                              className="p-1.5 rounded hover:bg-emerald-50 text-[#205d39]"
                               title="Restaurar"
                             >
                               <RotateCcw className="w-3.5 h-3.5" />

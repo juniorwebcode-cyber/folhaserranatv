@@ -21,35 +21,35 @@ export const WebRadioPage: React.FC = () => {
 
   return (
     <div className="max-w-[1280px] mx-auto px-4 md:px-6 py-8 space-y-10">
-      <div className="bg-[#0C3B24] text-white rounded-2xl overflow-hidden grid grid-cols-1 lg:grid-cols-12 items-stretch">
+      <div className="bg-[#07110b] border border-[#17643a] text-white rounded-2xl overflow-hidden grid grid-cols-1 lg:grid-cols-12 items-stretch">
         <div className="lg:col-span-7 p-6 md:p-10 flex flex-col justify-between gap-6">
           <div className="space-y-3">
-            <div className="flex items-center gap-3 text-xs text-emerald-200 font-semibold uppercase tracking-widest">
+            <div className="flex items-center gap-3 text-xs text-[#00df72] font-bold uppercase tracking-widest">
               <Radio className="w-4 h-4" />
               <span>Emissora Digital Oficial</span>
               {radio.status === 'ao_vivo' && (
-                <span className="inline-flex items-center gap-1.5 text-emerald-300">
-                  <span className="w-2 h-2 rounded-full bg-emerald-400 animate-pulse" />
+                <span className="inline-flex items-center gap-1.5 text-[#00df72]">
+                  <span className="w-2 h-2 rounded-full bg-[#00df72] animate-pulse" />
                   AO VIVO
                 </span>
               )}
             </div>
-            <h1 className="font-editorial text-3xl md:text-5xl font-bold leading-tight text-balance">
+            <h1 className="font-editorial text-3xl md:text-5xl font-bold leading-tight text-balance text-white">
               {radio.settings.stationName}
             </h1>
-            <p className="text-emerald-100/90 text-sm md:text-base max-w-xl">
+            <p className="text-white font-medium text-sm md:text-base max-w-xl">
               {radio.settings.tagline || 'A voz de Iracema e do Vale do Jaguaribe — Jornalismo, serviços e cultura.'}
             </p>
           </div>
 
           {/* Audio Visualizer & Controls */}
-          <div className="bg-emerald-950/60 border border-emerald-800/70 rounded-xl p-5 space-y-4">
+          <div className="bg-[#101d15] border border-[#17643a] rounded-xl p-5 space-y-4">
             <div className="flex flex-wrap items-center justify-between gap-4">
               <div className="flex items-center gap-4">
                 <button
                   type="button"
                   onClick={radio.toggle}
-                  className="w-14 h-14 rounded-full bg-[#EA580C] hover:bg-orange-500 active:scale-[0.97] text-white flex items-center justify-center transition-all shadow-md"
+                  className="w-14 h-14 rounded-full bg-[#ff5200] hover:bg-[#e04800] active:scale-[0.97] text-white flex items-center justify-center transition-all shadow-md"
                 >
                   {radio.status === 'ao_vivo' || radio.status === 'conectando' ? (
                     <Pause className="w-6 h-6" />
@@ -58,7 +58,7 @@ export const WebRadioPage: React.FC = () => {
                   )}
                 </button>
                 <div>
-                  <p className="text-xs uppercase tracking-wider text-emerald-300 font-semibold">
+                  <p className="text-xs uppercase tracking-wider text-[#00df72] font-bold">
                     {radio.status === 'ao_vivo'
                       ? 'Transmitindo Ao Vivo'
                       : radio.status === 'conectando'
@@ -70,7 +70,7 @@ export const WebRadioPage: React.FC = () => {
                   <p className="text-base font-bold text-white">
                     {radio.settings.currentProgram || 'Programação Folha Serrana'}
                   </p>
-                  <p className="text-xs text-emerald-200/80">
+                  <p className="text-xs text-emerald-100 font-medium">
                     Apresentação: {radio.settings.currentHost || 'Repórter Francisco Filho'}
                   </p>
                 </div>
@@ -118,7 +118,7 @@ export const WebRadioPage: React.FC = () => {
                   step={0.05}
                   value={radio.isMuted ? 0 : radio.volume}
                   onChange={(e) => radio.setVolume(Number(e.target.value))}
-                  className="w-32 accent-[#EA580C] cursor-pointer"
+                  className="w-32 accent-[#ff5200] cursor-pointer"
                 />
                 <span className="text-xs text-emerald-200 tabular-nums">
                   {Math.round((radio.isMuted ? 0 : radio.volume) * 100)}%
@@ -153,7 +153,7 @@ export const WebRadioPage: React.FC = () => {
       {/* Radio Schedule */}
       <section className="space-y-4">
         <div className="border-b border-stone-200 pb-3">
-          <h2 className="font-editorial text-2xl font-bold text-[#111814]">
+          <h2 className="font-editorial text-2xl font-bold text-[#222222]">
             Grade de Programação & Apresentadores
           </h2>
         </div>
@@ -164,9 +164,9 @@ export const WebRadioPage: React.FC = () => {
             .map((program) => (
               <div
                 key={program.id}
-                className="bg-white border border-stone-200 rounded-xl p-5 space-y-2 hover:border-[#146C3E] transition-colors"
+                className="bg-white border border-stone-200 rounded-xl p-5 space-y-2 hover:border-[#205d39] transition-colors"
               >
-                <div className="flex items-center gap-2 text-xs font-semibold text-[#146C3E] tabular-nums">
+                <div className="flex items-center gap-2 text-xs font-bold text-[#006a4f] tabular-nums">
                   <Clock className="w-3.5 h-3.5" />
                   <span>
                     {program.startTime} – {program.endTime}
@@ -174,14 +174,14 @@ export const WebRadioPage: React.FC = () => {
                   <span aria-hidden="true">·</span>
                   <span>{program.days}</span>
                 </div>
-                <h3 className="font-editorial text-lg font-bold text-[#111814]">
+                <h3 className="font-editorial text-lg font-bold text-[#111111]">
                   {program.title}
                 </h3>
-                <p className="text-xs font-medium text-stone-700">
+                <p className="text-xs font-semibold text-zinc-800">
                   Apresentação: {program.host}
                 </p>
                 {program.description && (
-                  <p className="text-sm text-stone-600 leading-relaxed pt-1">
+                  <p className="text-sm text-[#1A1A1A] leading-relaxed pt-1">
                     {program.description}
                   </p>
                 )}
@@ -239,10 +239,10 @@ export const WebTvPage: React.FC = () => {
     <div className="max-w-[1280px] mx-auto px-4 md:px-6 py-8 space-y-8">
       <div className="flex flex-col md:flex-row md:items-end justify-between gap-4 border-b border-stone-200 pb-6">
         <div>
-          <p className="text-xs font-semibold uppercase tracking-widest text-[#146C3E] mb-1">
+          <p className="text-xs font-bold uppercase tracking-widest text-[#006a4f] mb-1">
             Canal Oficial @FolhaSerranaTV
           </p>
-          <h1 className="font-editorial text-3xl md:text-4xl font-bold text-[#111814]">
+          <h1 className="font-editorial text-3xl md:text-4xl font-bold text-[#111111]">
             Web TV Folha Serrana
           </h1>
         </div>
@@ -251,7 +251,7 @@ export const WebTvPage: React.FC = () => {
           href="https://www.youtube.com/@FolhaSerranaTV"
           target="_blank"
           rel="noopener noreferrer"
-          className="inline-flex items-center gap-2 px-4 py-2.5 bg-[#0C3B24] text-white text-xs font-semibold rounded-lg hover:bg-[#146C3E] transition-colors whitespace-nowrap shrink-0"
+          className="inline-flex items-center gap-2 px-4 py-2.5 bg-[#006a4f] text-white text-xs font-semibold rounded-lg hover:bg-[#205d39] transition-colors whitespace-nowrap shrink-0"
         >
           <Tv className="w-4 h-4" />
           Abrir Canal no YouTube
@@ -261,7 +261,7 @@ export const WebTvPage: React.FC = () => {
 
       {/* Active Video Player Stage */}
       {selectedVideo && (
-        <div className="bg-stone-950 text-white rounded-2xl overflow-hidden border border-stone-800">
+        <div className="bg-[#07110b] text-white rounded-2xl overflow-hidden border border-[#17643a]">
           <div className="aspect-video bg-black">
             {extractYtId(selectedVideo) ? (
               <iframe
@@ -273,16 +273,16 @@ export const WebTvPage: React.FC = () => {
             ) : selectedVideo.videoUrl ? (
               <video src={selectedVideo.videoUrl} controls className="w-full h-full" />
             ) : (
-              <div className="w-full h-full flex items-center justify-center text-stone-400 text-sm">
+              <div className="w-full h-full flex items-center justify-center text-white text-sm">
                 Vídeo indisponível para reprodução incorporada.
               </div>
             )}
           </div>
           <div className="p-5 flex items-center justify-between gap-4">
             <div>
-              <h2 className="font-editorial text-xl font-bold">{selectedVideo.title}</h2>
+              <h2 className="font-editorial text-xl font-bold text-white">{selectedVideo.title}</h2>
               {selectedVideo.description && (
-                <p className="text-xs text-stone-300 mt-1 line-clamp-2">
+                <p className="text-xs text-emerald-100 mt-1 line-clamp-2">
                   {selectedVideo.description}
                 </p>
               )}
@@ -315,8 +315,8 @@ export const WebTvPage: React.FC = () => {
             onClick={() => setFilter(tab.id)}
             className={`px-3 py-1.5 text-xs font-medium rounded-md transition-colors whitespace-nowrap ${
               filter === tab.id
-                ? 'bg-[#0C3B24] text-white'
-                : 'bg-white border border-stone-200 text-stone-700 hover:border-[#146C3E]'
+                ? 'bg-[#006a4f] text-white'
+                : 'bg-white border border-stone-200 text-stone-700 hover:border-[#205d39]'
             }`}
           >
             {tab.label}
@@ -332,17 +332,17 @@ export const WebTvPage: React.FC = () => {
             className="w-full max-w-xl mx-auto rounded-xl object-cover aspect-video"
           />
           <div className="max-w-lg mx-auto space-y-2">
-            <h2 className="font-editorial text-xl font-bold text-[#111814]">
+            <h2 className="font-editorial text-xl font-bold text-[#111111]">
               Acompanhe as transmissões oficiais em @FolhaSerranaTV
             </h2>
-            <p className="text-sm text-stone-600">
+            <p className="text-sm text-[#1A1A1A]">
               Cadastre reportagens e vídeos do YouTube diretamente pelo Painel Administrativo ou conecte a chave YOUTUBE_API_KEY na Vercel para sincronização automática.
             </p>
             <a
               href="https://www.youtube.com/@FolhaSerranaTV"
               target="_blank"
               rel="noopener noreferrer"
-              className="inline-flex items-center gap-2 px-5 py-2.5 bg-[#EA580C] text-white text-xs font-semibold rounded-lg hover:bg-orange-600 transition-colors"
+              className="inline-flex items-center gap-2 px-5 py-2.5 bg-[#ff5200] text-white text-xs font-semibold rounded-lg hover:bg-[#e04800] transition-colors"
             >
               Assistir no YouTube @FolhaSerranaTV
               <ExternalLink className="w-3.5 h-3.5" />
@@ -363,7 +363,7 @@ export const WebTvPage: React.FC = () => {
                   setSelectedVideo(video);
                   trackEvent('tv_view', '/web-tv', video.id);
                 }}
-                className="cursor-pointer bg-white border border-stone-200 rounded-xl overflow-hidden hover:border-[#146C3E] transition-colors flex flex-col"
+                className="cursor-pointer bg-white border border-stone-200 rounded-xl overflow-hidden hover:border-[#006a4f] transition-colors flex flex-col"
               >
                 <div className="aspect-video bg-stone-900 relative">
                   <img
@@ -374,16 +374,16 @@ export const WebTvPage: React.FC = () => {
                     className="w-full h-full object-cover"
                   />
                   <div className="absolute inset-0 bg-black/25 flex items-center justify-center">
-                    <div className="w-12 h-12 rounded-full bg-white/90 text-[#0C3B24] flex items-center justify-center shadow">
+                    <div className="w-12 h-12 rounded-full bg-white/95 text-[#006a4f] flex items-center justify-center shadow">
                       <Play className="w-5 h-5 ml-0.5" />
                     </div>
                   </div>
                 </div>
                 <div className="p-4 flex-1 flex flex-col justify-between gap-2">
-                  <h3 className="font-semibold text-sm text-[#111814] line-clamp-2">
+                  <h3 className="font-semibold text-sm text-[#111111] line-clamp-2">
                     {video.title}
                   </h3>
-                  <span className="text-xs text-stone-500">
+                  <span className="text-xs font-medium text-zinc-700">
                     {new Date(video.createdAt).toLocaleDateString('pt-BR')}
                   </span>
                 </div>

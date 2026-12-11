@@ -2,8 +2,12 @@ import tailwindcss from '@tailwindcss/vite';
 import react from '@vitejs/plugin-react';
 import fs from 'fs';
 import path from 'path';
+import {fileURLToPath} from 'url';
 import {defineConfig} from 'vite';
 import {VitePWA} from 'vite-plugin-pwa';
+
+const __filename = fileURLToPath(import.meta.url);
+const __dirname = path.dirname(__filename);
 
 export default defineConfig(() => {
   return {
@@ -25,8 +29,8 @@ export default defineConfig(() => {
           short_name: 'FolhaSerrana',
           description:
             'Portal de notícias de Iracema-CE e Vale do Jaguaribe, Web TV, Web Rádio 24h, guia comercial e serviços.',
-          theme_color: '#0C3B24',
-          background_color: '#FAF9F6',
+          theme_color: '#006a4f',
+          background_color: '#F7F7F7',
           display: 'standalone',
           orientation: 'portrait-primary',
           lang: 'pt-BR',
@@ -57,7 +61,7 @@ export default defineConfig(() => {
           maximumFileSizeToCacheInBytes: 5 * 1024 * 1024,
           globPatterns: ['**/*.{js,css,html,ico,png,jpg,svg,woff,woff2}'],
           navigateFallback: '/index.html',
-          navigateFallbackDenylist: [/^\/api\//, /^\/sitemap\.xml/, /^\/robots\.txt/],
+          navigateFallbackDenylist: [/^\/api\//, /^\/logos\//, /^\/sitemap\.xml/, /^\/robots\.txt/],
           runtimeCaching: [
             {
               urlPattern: /^https:\/\/fonts\.googleapis\.com\/.*/i,

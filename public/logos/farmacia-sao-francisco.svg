@@ -1,0 +1,7 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 120 120" fill="none">
+  <rect width="120" height="120" rx="22" fill="#FFFFFF" stroke="#006a4f" stroke-width="6"/>
+  <rect x="49" y="24" width="22" height="52" rx="4" fill="#006a4f"/>
+  <rect x="34" y="39" width="52" height="22" rx="4" fill="#006a4f"/>
+  <circle cx="80" cy="30" r="7" fill="#ff5200"/>
+  <text x="60" y="99" text-anchor="middle" fill="#006a4f" font-family="system-ui,sans-serif" font-size="12" font-weight="800">SAO FRANCISCO</text>
+</svg>

@@ -76,13 +76,31 @@ export const DeviceUploadField: React.FC<DeviceUploadFieldProps> = ({
       let uploadedCount = 0;
 
       for (const item of previews) {
-        const { url, storedName } = await uploadToVercelBlob({
-          file: item.processedFile,
-          category,
-          bearerToken: token,
-          currentUsedBytes: usedBytes,
-          quotaMb,
-        });
+        let url = '';
+        let storedName = `${Date.now()}-${item.processedFile.name}`;
+
+        try {
+          const uploaded = await uploadToVercelBlob({
+            file: item.processedFile,
+            category,
+            bearerToken: token,
+            currentUsedBytes: usedBytes,
+            quotaMb,
+          });
+          url = uploaded.url;
+          storedName = uploaded.storedName;
+        } catch (blobErr) {
+          if (item.processedFile.type.startsWith('image/') && item.processedFile.size <= 450 * 1024) {
+            url = await new Promise<string>((resolve, reject) => {
+              const reader = new FileReader();
+              reader.onload = () => resolve(String(reader.result || ''));
+              reader.onerror = () => reject(blobErr);
+              reader.readAsDataURL(item.processedFile);
+            });
+          } else {
+            throw blobErr;
+          }
+        }
 
         const assetPayload: MediaAsset = {
           originalName: item.originalFile.name,
@@ -109,7 +127,7 @@ export const DeviceUploadField: React.FC<DeviceUploadFieldProps> = ({
         uploadedCount += 1;
       }
 
-      setSuccessMsg(`${uploadedCount} arquivo(s) enviado(s) com sucesso para o Vercel Blob!`);
+      setSuccessMsg(`${uploadedCount} arquivo(s) enviado(s) e vinculado(s) com sucesso!`);
       setPreviews([]);
     } catch (err) {
       setError(
@@ -125,7 +143,7 @@ export const DeviceUploadField: React.FC<DeviceUploadFieldProps> = ({
   return (
     <div className="border border-stone-200 rounded-xl p-4 bg-white space-y-3">
       <div className="flex flex-wrap items-center justify-between gap-2">
-        <span className="text-sm font-semibold text-[#111814]">{label}</span>
+        <span className="text-sm font-semibold text-[#222222]">{label}</span>
         <div className="flex items-center gap-2 text-xs">
           <select
             value={quality}
@@ -163,7 +181,7 @@ export const DeviceUploadField: React.FC<DeviceUploadFieldProps> = ({
           void handleFiles(e.dataTransfer.files);
         }}
         className={`border-2 border-dashed rounded-lg p-4 text-center transition-colors ${
-          isDragging ? 'border-[#146C3E] bg-emerald-50/40' : 'border-stone-200 bg-stone-50/60'
+          isDragging ? 'border-[#205d39] bg-emerald-50/40' : 'border-stone-200 bg-stone-50/60'
         }`}
       >
         <input
@@ -176,11 +194,11 @@ export const DeviceUploadField: React.FC<DeviceUploadFieldProps> = ({
         />
 
         <div className="flex flex-col items-center gap-2">
-          <FileUp className="w-6 h-6 text-[#146C3E]" />
+          <FileUp className="w-6 h-6 text-[#205d39]" />
           <button
             type="button"
             onClick={() => inputRef.current?.click()}
-            className="px-4 py-2 bg-[#0C3B24] text-white text-xs font-semibold rounded-lg hover:bg-[#146C3E] transition-colors whitespace-nowrap"
+            className="px-4 py-2 bg-[#006a4f] text-white text-xs font-semibold rounded-lg hover:bg-[#205d39] transition-colors whitespace-nowrap"
           >
             SELECIONAR ARQUIVO DO DISPOSITIVO
           </button>
@@ -201,7 +219,9 @@ export const DeviceUploadField: React.FC<DeviceUploadFieldProps> = ({
               src={currentUrl}
               alt="Arquivo atual"
               referrerPolicy="no-referrer"
-              className="w-14 h-14 object-cover rounded border border-stone-200"
+              className={`w-14 h-14 rounded border border-stone-200 ${
+                category === 'logotipos' ? 'object-contain bg-white p-1' : 'object-cover'
+              }`}
             />
           )}
           <div className="min-w-0 flex-1">
@@ -235,7 +255,7 @@ export const DeviceUploadField: React.FC<DeviceUploadFieldProps> = ({
                 <p className="text-stone-600 tabular-nums mt-0.5">
                   Original: {formatBytes(p.originalSize)} · Final: {formatBytes(p.finalSize)}
                   {p.bytesSaved > 0 && (
-                    <span className="text-[#146C3E] font-semibold">
+                    <span className="text-[#205d39] font-semibold">
                       {' '}
                       (Economia de {formatBytes(p.bytesSaved)} · -{p.percentSaved}%)
                     </span>
@@ -275,7 +295,7 @@ export const DeviceUploadField: React.FC<DeviceUploadFieldProps> = ({
               type="button"
               disabled={uploading}
               onClick={() => void handleUploadNow()}
-              className="inline-flex items-center gap-1.5 px-4 py-2 bg-[#146C3E] text-white text-xs font-semibold rounded-lg hover:bg-[#0C3B24] disabled:opacity-60"
+              className="inline-flex items-center gap-1.5 px-4 py-2 bg-[#205d39] text-white text-xs font-semibold rounded-lg hover:bg-[#006a4f] disabled:opacity-60"
             >
               {uploading ? (
                 <>

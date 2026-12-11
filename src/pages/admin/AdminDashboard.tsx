@@ -198,7 +198,7 @@ export const AdminDashboard: React.FC = () => {
       {firebaseUser && !firestoreSeeded && (
         <div className="bg-emerald-50 border border-emerald-200 rounded-xl p-4 flex flex-wrap items-center justify-between gap-4">
           <div className="flex items-center gap-3 text-xs text-emerald-950">
-            <Database className="w-5 h-5 text-[#146C3E] shrink-0" />
+            <Database className="w-5 h-5 text-[#205d39] shrink-0" />
             <span>
               Seu banco Firebase Firestore recém-criado está pronto. Clique ao lado para gravar as categorias, planos, rádio e matérias iniciais na nuvem.
             </span>
@@ -207,7 +207,7 @@ export const AdminDashboard: React.FC = () => {
             type="button"
             disabled={seeding}
             onClick={() => void handleSeed()}
-            className="inline-flex items-center gap-2 px-4 py-2 bg-[#0C3B24] text-white text-xs font-semibold rounded-lg hover:bg-[#146C3E] disabled:opacity-60"
+            className="inline-flex items-center gap-2 px-4 py-2 bg-[#006a4f] text-white text-xs font-semibold rounded-lg hover:bg-[#205d39] disabled:opacity-60"
           >
             <RefreshCw className={`w-3.5 h-3.5 ${seeding ? 'animate-spin' : ''}`} />
             {seeding ? 'Sincronizando...' : 'Sincronizar Base Inicial no Firestore'}
@@ -216,7 +216,7 @@ export const AdminDashboard: React.FC = () => {
       )}
 
       {seedMsg && (
-        <div className="bg-white border border-stone-200 rounded-xl p-3 text-xs text-[#146C3E] font-medium">
+        <div className="bg-white border border-stone-200 rounded-xl p-3 text-xs text-[#205d39] font-medium">
           {seedMsg}
         </div>
       )}
@@ -224,7 +224,7 @@ export const AdminDashboard: React.FC = () => {
       {/* Filter Bar */}
       <div className="bg-white border border-stone-200 rounded-xl p-4 flex flex-wrap items-center justify-between gap-3">
         <div>
-          <h1 className="font-editorial text-2xl font-bold text-[#111814]">
+          <h1 className="font-editorial text-2xl font-bold text-[#222222]">
             Dashboard Administrativo
           </h1>
           <p className="text-xs text-stone-500">
@@ -273,7 +273,7 @@ export const AdminDashboard: React.FC = () => {
         {kpiCards.map((card) => (
           <div key={card.label} className="bg-white border border-stone-200 rounded-xl p-3.5">
             <p className="text-[11px] text-stone-500 truncate">{card.label}</p>
-            <p className="text-lg font-bold text-[#111814] tabular-nums mt-1">{card.value}</p>
+            <p className="text-lg font-bold text-[#222222] tabular-nums mt-1">{card.value}</p>
           </div>
         ))}
       </div>
@@ -281,7 +281,7 @@ export const AdminDashboard: React.FC = () => {
       {/* Real Data Charts */}
       <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
         <div className="bg-white border border-stone-200 rounded-xl p-5 space-y-3">
-          <h2 className="text-sm font-bold text-[#111814]">
+          <h2 className="text-sm font-bold text-[#222222]">
             Evolução de Visualizações e Sessões
           </h2>
           {audienceSeries.length === 0 ? (
@@ -300,7 +300,7 @@ export const AdminDashboard: React.FC = () => {
                     type="monotone"
                     dataKey="visualizacoes"
                     name="Visualizações"
-                    stroke="#146C3E"
+                    stroke="#205d39"
                     fill="#DCFCE7"
                   />
                   <Area
@@ -317,7 +317,7 @@ export const AdminDashboard: React.FC = () => {
         </div>
 
         <div className="bg-white border border-stone-200 rounded-xl p-5 space-y-3">
-          <h2 className="text-sm font-bold text-[#111814]">Matérias por Categoria</h2>
+          <h2 className="text-sm font-bold text-[#222222]">Matérias por Categoria</h2>
           {categoryBreakdown.length === 0 ? (
             <div className="h-64 flex items-center justify-center text-xs text-stone-500 border border-dashed border-stone-200 rounded-lg">
               Ainda não existem matérias registradas.
@@ -330,7 +330,7 @@ export const AdminDashboard: React.FC = () => {
                   <XAxis dataKey="categoria" tick={{ fontSize: 11 }} />
                   <YAxis tick={{ fontSize: 11 }} allowDecimals={false} />
                   <Tooltip />
-                  <Bar dataKey="total" name="Matérias" fill="#0C3B24" radius={[4, 4, 0, 0]} />
+                  <Bar dataKey="total" name="Matérias" fill="#006a4f" radius={[4, 4, 0, 0]} />
                 </BarChart>
               </ResponsiveContainer>
             </div>

@@ -9,6 +9,7 @@ import { HomePage } from './pages/public/HomePage';
 import { WebRadioPage, WebTvPage } from './pages/public/MediaBroadcastPages';
 import { ArticleDetailPage, NewsSectionPage } from './pages/public/NewsPages';
 import { CommercialGuidePage, TourismRestaurantsPage } from './pages/public/RegionalGuidePages';
+import { HoroscopePage } from './pages/public/HoroscopePage';
 import {
   AdvertiseContactLegalPage,
   ClassifiedsUtilityPage,
@@ -93,8 +94,8 @@ const PortalRouter: React.FC = () => {
   if (currentPath === '/admin/login' || currentPath === '/admin') {
     const loadingFallback = (
       <div className="min-h-screen bg-[#F3F6F4] flex items-center justify-center p-6">
-        <div className="flex items-center gap-3 text-sm font-medium text-[#0C3B24]">
-          <span className="w-4 h-4 rounded-full border-2 border-[#0C3B24] border-t-transparent animate-spin" />
+        <div className="flex items-center gap-3 text-sm font-medium text-[#006a4f]">
+          <span className="w-4 h-4 rounded-full border-2 border-[#006a4f] border-t-transparent animate-spin" />
           Carregando painel administrativo...
         </div>
       </div>
@@ -139,7 +140,7 @@ const PortalRouter: React.FC = () => {
       }
       return (
         <div className="max-w-3xl mx-auto px-4 py-16 text-center space-y-4">
-          <h1 className="font-editorial text-2xl font-bold text-[#111814]">
+          <h1 className="font-editorial text-2xl font-bold text-[#222222]">
             Reportagem não encontrada
           </h1>
           <p className="text-sm text-stone-600">
@@ -148,7 +149,7 @@ const PortalRouter: React.FC = () => {
           <button
             type="button"
             onClick={() => navigate('/noticias')}
-            className="px-4 py-2 bg-[#0C3B24] text-white text-xs font-semibold rounded-lg"
+            className="px-4 py-2 bg-[#006a4f] text-white text-xs font-semibold rounded-lg"
           >
             Ver todas as notícias
           </button>
@@ -174,6 +175,7 @@ const PortalRouter: React.FC = () => {
     if (currentPath === '/pousadas') return <TourismRestaurantsPage mode="pousadas" />;
     if (currentPath === '/empregos') return <JobsPage onNavigate={navigate} />;
     if (currentPath === '/curriculo') return <ResumeBuilderPage />;
+    if (currentPath === '/horoscopo') return <HoroscopePage onNavigate={navigate} />;
     if (currentPath === '/classificados') return <ClassifiedsUtilityPage mode="classificados" />;
     if (currentPath === '/servicos-publicos') {
       return <ClassifiedsUtilityPage mode="servicos-publicos" />;

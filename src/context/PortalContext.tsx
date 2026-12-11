@@ -103,17 +103,59 @@ export interface PortalState {
   analyticsEvents: AnalyticsEvent[];
 }
 
+const LOCAL_STATE_KEY = 'fstv_portal_local_overrides_v1';
+
+function readLocalOverride<K extends keyof PortalState>(key: K): PortalState[K] | null {
+  try {
+    if (typeof window === 'undefined') return null;
+    const raw = localStorage.getItem(LOCAL_STATE_KEY);
+    if (!raw) return null;
+    const map = JSON.parse(raw) as Partial<PortalState>;
+    return key in map ? (map[key] as PortalState[K]) : null;
+  } catch {
+    return null;
+  }
+}
+
+function writeLocalOverride<K extends keyof PortalState>(key: K, value: PortalState[K]): void {
+  try {
+    if (typeof window === 'undefined') return;
+    const raw = localStorage.getItem(LOCAL_STATE_KEY);
+    const map = raw ? (JSON.parse(raw) as Record<string, unknown>) : {};
+    map[key as string] = value;
+    localStorage.setItem(LOCAL_STATE_KEY, JSON.stringify(map));
+  } catch {
+    // ignore storage quota errors
+  }
+}
+
 const INITIAL_PORTAL_STATE: PortalState = {
-  news: DEFAULT_NEWS,
-  categories: DEFAULT_CATEGORIES,
-  media: [],
-  videos: DEFAULT_VIDEOS,
-  radioSettings: DEFAULT_RADIO_SETTINGS,
-  radioPrograms: DEFAULT_RADIO_PROGRAMS,
-  socialLinks: DEFAULT_SOCIAL_LINKS,
-  companies: DEFAULT_COMPANIES,
-  advertisements: [],
+  news: readLocalOverride('news') ?? DEFAULT_NEWS,
+  categories: readLocalOverride('categories') ?? DEFAULT_CATEGORIES,
+  media: readLocalOverride('media') ?? [],
+  videos: readLocalOverride('videos') ?? DEFAULT_VIDEOS,
+  radioSettings: readLocalOverride('radioSettings') ?? DEFAULT_RADIO_SETTINGS,
+  radioPrograms: readLocalOverride('radioPrograms') ?? DEFAULT_RADIO_PROGRAMS,
+  socialLinks: readLocalOverride('socialLinks') ?? DEFAULT_SOCIAL_LINKS,
+  companies: (() => {
+    const overridden = readLocalOverride('companies');
+    if (Array.isArray(overridden)) return overridden;
+    try {
+      const saved =
+        typeof window !== 'undefined' ? localStorage.getItem('fstv_companies_local') : null;
+      if (saved !== null) {
+        const parsed = JSON.parse(saved);
+        if (Array.isArray(parsed)) return parsed;
+      }
+    } catch {
+      // ignore local storage read errors
+    }
+    return DEFAULT_COMPANIES;
+  })(),
+  advertisements: readLocalOverride('advertisements') ?? [],
   plans: (() => {
+    const overridden = readLocalOverride('plans');
+    if (Array.isArray(overridden) && overridden.length > 0) return overridden;
     try {
       const saved = typeof window !== 'undefined' ? localStorage.getItem('fstv_plans_local') : null;
       if (saved) {
@@ -127,18 +169,18 @@ const INITIAL_PORTAL_STATE: PortalState = {
   })(),
   subscriptions: [],
   payments: [],
-  jobs: DEFAULT_JOBS,
+  jobs: readLocalOverride('jobs') ?? DEFAULT_JOBS,
   resumes: [],
-  tourism: DEFAULT_TOURISM,
-  restaurants: DEFAULT_RESTAURANTS,
-  menus: DEFAULT_MENUS,
-  classifieds: DEFAULT_CLASSIFIEDS,
-  banners: DEFAULT_BANNERS,
-  contacts: [],
-  commercialLeads: [],
-  comments: [],
-  publicServices: DEFAULT_PUBLIC_SERVICES,
-  settings: DEFAULT_SETTINGS,
+  tourism: readLocalOverride('tourism') ?? DEFAULT_TOURISM,
+  restaurants: readLocalOverride('restaurants') ?? DEFAULT_RESTAURANTS,
+  menus: readLocalOverride('menus') ?? DEFAULT_MENUS,
+  classifieds: readLocalOverride('classifieds') ?? DEFAULT_CLASSIFIEDS,
+  banners: readLocalOverride('banners') ?? DEFAULT_BANNERS,
+  contacts: readLocalOverride('contacts') ?? [],
+  commercialLeads: readLocalOverride('commercialLeads') ?? [],
+  comments: readLocalOverride('comments') ?? [],
+  publicServices: readLocalOverride('publicServices') ?? DEFAULT_PUBLIC_SERVICES,
+  settings: readLocalOverride('settings') ?? DEFAULT_SETTINGS,
   users: [],
   roles: [],
   permissions: [],
@@ -290,7 +332,8 @@ export const PortalProvider: React.FC<{ children: React.ReactNode }> = ({ childr
         newsDocs.length > 0 || catDocs.length > 0 || settingsDocs.length > 0;
       setFirestoreSeeded(hasFirestoreContent);
 
-      const resolvedRadio = radioSetDocs[0] || DEFAULT_RADIO_SETTINGS;
+      const resolvedRadio =
+        radioSetDocs[0] || readLocalOverride('radioSettings') || DEFAULT_RADIO_SETTINGS;
       setRadioContextSettings(resolvedRadio);
 
       setState((prev) => ({
@@ -302,17 +345,17 @@ export const PortalProvider: React.FC<{ children: React.ReactNode }> = ({ childr
         radioPrograms: radioProgDocs.length > 0 ? radioProgDocs : prev.radioPrograms,
         socialLinks: socialDocs.length > 0 ? socialDocs : prev.socialLinks,
         companies: compDocs.length > 0 ? compDocs : prev.companies,
-        advertisements: adDocs,
+        advertisements: adDocs.length > 0 ? adDocs : prev.advertisements,
         plans: planDocs.length > 0 ? planDocs : prev.plans,
         jobs: jobDocs.length > 0 ? jobDocs : prev.jobs,
         tourism: tourDocs.length > 0 ? tourDocs : prev.tourism,
         restaurants: restDocs.length > 0 ? restDocs : prev.restaurants,
         menus: menuDocs.length > 0 ? menuDocs : prev.menus,
         classifieds: classDocs.length > 0 ? classDocs : prev.classifieds,
-        banners: bannerDocs,
+        banners: bannerDocs.length > 0 ? bannerDocs : prev.banners,
         publicServices: srvDocs.length > 0 ? srvDocs : prev.publicServices,
         settings: settingsDocs[0] || prev.settings,
-        comments: commentDocs,
+        comments: commentDocs.length > 0 ? commentDocs : prev.comments,
       }));
     } finally {
       setLoadingData(false);
@@ -516,9 +559,17 @@ export const PortalProvider: React.FC<{ children: React.ReactNode }> = ({ childr
           const updated = exists
             ? list.map((x: any) => (x.id === id ? withId : x))
             : [withId, ...list];
+          writeLocalOverride(stateKey, updated as PortalState[typeof stateKey]);
           if (stateKey === 'plans') {
             try {
               localStorage.setItem('fstv_plans_local', JSON.stringify(updated));
+            } catch {
+              // ignore storage quota errors
+            }
+          }
+          if (stateKey === 'companies') {
+            try {
+              localStorage.setItem('fstv_companies_local', JSON.stringify(updated));
             } catch {
               // ignore storage quota errors
             }
@@ -555,9 +606,17 @@ export const PortalProvider: React.FC<{ children: React.ReactNode }> = ({ childr
         const list = prev[stateKey];
         if (Array.isArray(list)) {
           const updated = list.filter((x: any) => x.id !== id);
+          writeLocalOverride(stateKey, updated as PortalState[typeof stateKey]);
           if (stateKey === 'plans') {
             try {
               localStorage.setItem('fstv_plans_local', JSON.stringify(updated));
+            } catch {
+              // ignore storage errors
+            }
+          }
+          if (stateKey === 'companies') {
+            try {
+              localStorage.setItem('fstv_companies_local', JSON.stringify(updated));
             } catch {
               // ignore storage errors
             }
@@ -586,6 +645,7 @@ export const PortalProvider: React.FC<{ children: React.ReactNode }> = ({ childr
           handleFirestoreError(err, OperationType.WRITE, 'settings/default');
         }
       }
+      writeLocalOverride('settings', updated);
       setState((prev) => ({ ...prev, settings: updated }));
       void logAudit('Atualizar configurações gerais', 'settings', 'Configurações do portal atualizadas.');
     },
@@ -604,6 +664,7 @@ export const PortalProvider: React.FC<{ children: React.ReactNode }> = ({ childr
           handleFirestoreError(err, OperationType.WRITE, 'radio_settings/default');
         }
       }
+      writeLocalOverride('radioSettings', updated);
       setState((prev) => ({ ...prev, radioSettings: updated }));
       setRadioContextSettings(updated);
       void logAudit('Atualizar Rádio Web', 'radio_settings', `Streaming: ${updated.streamUrl}`);
@@ -637,6 +698,7 @@ export const PortalProvider: React.FC<{ children: React.ReactNode }> = ({ childr
       DEFAULT_RADIO_PROGRAMS.forEach((p) => addDocToBatch('radio_programs', p.id!, p as unknown as Record<string, unknown>));
       DEFAULT_SOCIAL_LINKS.forEach((s) => addDocToBatch('social_links', s.id!, s as unknown as Record<string, unknown>));
       DEFAULT_PLANS.forEach((pl) => addDocToBatch('plans', pl.id!, pl as unknown as Record<string, unknown>));
+      DEFAULT_COMPANIES.forEach((co) => addDocToBatch('companies', co.id!, co as unknown as Record<string, unknown>));
       DEFAULT_TOURISM.forEach((t) => addDocToBatch('tourism', t.id!, t as unknown as Record<string, unknown>));
       DEFAULT_RESTAURANTS.forEach((r) => addDocToBatch('restaurants', r.id!, r as unknown as Record<string, unknown>));
       DEFAULT_MENUS.forEach((m) => addDocToBatch('menus', m.id!, m as unknown as Record<string, unknown>));

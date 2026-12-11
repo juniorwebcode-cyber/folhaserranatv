@@ -95,7 +95,7 @@ export const AdminShell: React.FC<{ onExitToPortal: () => void }> = ({ onExitToP
   return (
     <div className="min-h-screen bg-[#F3F6F4] flex">
       {/* Desktop Sidebar */}
-      <aside className="hidden lg:flex w-64 bg-[#0C3B24] text-white flex-col shrink-0 no-print">
+      <aside className="hidden lg:flex w-64 bg-[#006a4f] text-white flex-col shrink-0 no-print">
         <div className="p-5 border-b border-emerald-800/70 flex items-center gap-3">
           <img
             src={OFFICIAL_LOGO_URL}
@@ -122,7 +122,7 @@ export const AdminShell: React.FC<{ onExitToPortal: () => void }> = ({ onExitToP
                 onClick={() => setActiveId(item.id)}
                 className={`w-full flex items-center gap-2.5 px-3 py-2 rounded-lg text-xs font-medium text-left transition-colors ${
                   active
-                    ? 'bg-white text-[#0C3B24] font-semibold'
+                    ? 'bg-white text-[#006a4f] font-semibold'
                     : 'text-emerald-100/90 hover:bg-emerald-900/70'
                 }`}
               >
@@ -160,7 +160,7 @@ export const AdminShell: React.FC<{ onExitToPortal: () => void }> = ({ onExitToP
       {mobileMenuOpen && (
         <div className="fixed inset-0 z-50 lg:hidden flex">
           <div className="fixed inset-0 bg-black/50" onClick={() => setMobileMenuOpen(false)} />
-          <aside className="relative z-10 w-72 bg-[#0C3B24] text-white h-full flex flex-col">
+          <aside className="relative z-10 w-72 bg-[#006a4f] text-white h-full flex flex-col">
             <div className="p-4 flex justify-between items-center border-b border-emerald-800">
               <span className="font-editorial font-bold">Menu Administrativo</span>
               <button type="button" onClick={() => setMobileMenuOpen(false)}>
@@ -179,7 +179,7 @@ export const AdminShell: React.FC<{ onExitToPortal: () => void }> = ({ onExitToP
                       setMobileMenuOpen(false);
                     }}
                     className={`w-full flex items-center gap-2.5 px-3 py-2 rounded-lg text-xs text-left ${
-                      activeId === item.id ? 'bg-white text-[#0C3B24] font-semibold' : 'text-emerald-100'
+                      activeId === item.id ? 'bg-white text-[#006a4f] font-semibold' : 'text-emerald-100'
                     }`}
                   >
                     <Icon className="w-3.5 h-3.5 shrink-0" />

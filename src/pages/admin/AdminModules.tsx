@@ -7,6 +7,7 @@ import {
   Save,
   Shield,
   Sparkles,
+  Star,
   Trash2,
 } from 'lucide-react';
 import { DeviceUploadField } from '../../components/DeviceUploadField';
@@ -73,18 +74,70 @@ export const AdminModules: React.FC<{ sectionId: string }> = ({ sectionId }) => 
     description: '',
   });
 
+  const [editingCompanyId, setEditingCompanyId] = useState<string | null>(null);
   const [companyForm, setCompanyForm] = useState<Partial<Company>>({
     name: '',
     category: BUSINESS_CATEGORIES[0],
     address: 'Iracema — CE',
+    city: 'Iracema — CE',
+    phone: '',
     whatsapp: '',
+    instagram: '',
     hours: '08:00 às 18:00',
     description: '',
     services: '',
     promotions: '',
     logoUrl: '',
     coverUrl: '',
+    planId: '',
+    status: 'active',
+    featured: true,
   });
+
+  const resetCompanyForm = () => {
+    setEditingCompanyId(null);
+    setCompanyForm({
+      name: '',
+      category: BUSINESS_CATEGORIES[0],
+      address: 'Iracema — CE',
+      city: 'Iracema — CE',
+      phone: '',
+      whatsapp: '',
+      instagram: '',
+      hours: '08:00 às 18:00',
+      description: '',
+      services: '',
+      promotions: '',
+      logoUrl: '',
+      coverUrl: '',
+      planId: '',
+      status: 'active',
+      featured: true,
+    });
+  };
+
+  const startEditCompany = (company: Company) => {
+    setEditingCompanyId(company.id || null);
+    setCompanyForm({
+      name: company.name || '',
+      category: company.category || BUSINESS_CATEGORIES[0],
+      address: company.address || 'Iracema — CE',
+      city: company.city || 'Iracema — CE',
+      phone: company.phone || '',
+      whatsapp: company.whatsapp || '',
+      instagram: company.instagram || '',
+      hours: company.hours || '08:00 às 18:00',
+      description: company.description || '',
+      services: company.services || '',
+      promotions: company.promotions || '',
+      logoUrl: company.logoUrl || '',
+      coverUrl: company.coverUrl || '',
+      planId: company.planId || '',
+      status: company.status || 'active',
+      featured: Boolean(company.featured),
+    });
+    window.scrollTo({ top: 0, behavior: 'smooth' });
+  };
 
   const [tourForm, setTourForm] = useState<Partial<TourismSpot>>({
     name: '',
@@ -256,12 +309,12 @@ export const AdminModules: React.FC<{ sectionId: string }> = ({ sectionId }) => 
                 setCatName('');
                 flash('Categoria salva!');
               }}
-              className="px-4 py-2 bg-[#0C3B24] text-white text-xs font-semibold rounded-lg"
+              className="px-4 py-2 bg-[#006a4f] text-white text-xs font-semibold rounded-lg"
             >
               Adicionar Categoria
             </button>
           </div>
-          {notice && <p className="text-xs text-[#146C3E] font-semibold">{notice}</p>}
+          {notice && <p className="text-xs text-[#205d39] font-semibold">{notice}</p>}
         </div>
 
         <div className="bg-white border border-stone-200 rounded-xl divide-y divide-stone-100">
@@ -333,14 +386,14 @@ export const AdminModules: React.FC<{ sectionId: string }> = ({ sectionId }) => 
               />
             </div>
           </div>
-          {notice && <p className="text-xs text-[#146C3E] font-semibold">{notice}</p>}
+          {notice && <p className="text-xs text-[#205d39] font-semibold">{notice}</p>}
           <button
             type="button"
             onClick={async () => {
               await saveRadioSettings(radioForm);
               flash('Configurações da Rádio Web atualizadas no player!');
             }}
-            className="inline-flex items-center gap-2 px-5 py-2.5 bg-[#0C3B24] text-white text-xs font-semibold rounded-lg"
+            className="inline-flex items-center gap-2 px-5 py-2.5 bg-[#006a4f] text-white text-xs font-semibold rounded-lg"
           >
             <Save className="w-4 h-4" />
             Salvar Streaming & Emissora
@@ -406,7 +459,7 @@ export const AdminModules: React.FC<{ sectionId: string }> = ({ sectionId }) => 
                 setProgForm({ title: '', host: '', days: 'Segunda a Sexta', startTime: '08:00', endTime: '10:00' });
                 flash('Programa adicionado!');
               }}
-              className="px-4 py-2 bg-[#146C3E] text-white text-xs font-semibold rounded-lg"
+              className="px-4 py-2 bg-[#205d39] text-white text-xs font-semibold rounded-lg"
             >
               Salvar Programa
             </button>
@@ -482,7 +535,7 @@ export const AdminModules: React.FC<{ sectionId: string }> = ({ sectionId }) => 
             currentUrl={videoForm.videoUrl}
             onUploaded={(url) => setVideoForm({ ...videoForm, videoUrl: url })}
           />
-          {notice && <p className="text-xs text-[#146C3E] font-semibold">{notice}</p>}
+          {notice && <p className="text-xs text-[#205d39] font-semibold">{notice}</p>}
           <button
             type="button"
             onClick={async () => {
@@ -507,7 +560,7 @@ export const AdminModules: React.FC<{ sectionId: string }> = ({ sectionId }) => 
               setVideoForm({ title: '', youtubeUrl: '', category: 'reportagens', description: '' });
               flash('Vídeo publicado na Web TV!');
             }}
-            className="px-5 py-2.5 bg-[#0C3B24] text-white text-xs font-semibold rounded-lg"
+            className="px-5 py-2.5 bg-[#006a4f] text-white text-xs font-semibold rounded-lg"
           >
             Publicar na Web TV
           </button>
@@ -579,117 +632,501 @@ export const AdminModules: React.FC<{ sectionId: string }> = ({ sectionId }) => 
   // 9 & 10. EMPRESAS & GUIA COMERCIAL
   // =========================================================================
   if (sectionId === 'empresas' || sectionId === 'guia') {
+    const editingCompanyRecord = editingCompanyId
+      ? state.companies.find((item) => item.id === editingCompanyId)
+      : undefined;
+
+    const sortedCompanies = [...state.companies].sort(
+      (a, b) => Number(Boolean(b.featured)) - Number(Boolean(a.featured))
+    );
+
+    const handleSaveCompany = async (e: React.FormEvent) => {
+      e.preventDefault();
+      if (!companyForm.name?.trim()) return;
+      const cleanName = companyForm.name.trim();
+      const nowIso = new Date().toISOString();
+
+      await saveItem<Company>(
+        'companies',
+        'companies',
+        {
+          ...(editingCompanyId ? { id: editingCompanyId } : {}),
+          name: cleanName,
+          slug:
+            editingCompanyRecord?.slug ||
+            slugify(cleanName) ||
+            `empresa-${Date.now()}`,
+          category: companyForm.category || 'Serviços',
+          address: companyForm.address?.trim() || '',
+          city: companyForm.city?.trim() || 'Iracema — CE',
+          phone: companyForm.phone?.trim() || '',
+          whatsapp: companyForm.whatsapp?.trim() || '',
+          instagram: companyForm.instagram?.trim() || '',
+          hours: companyForm.hours?.trim() || '',
+          description: companyForm.description?.trim() || '',
+          services: companyForm.services?.trim() || '',
+          promotions: companyForm.promotions?.trim() || '',
+          logoUrl: companyForm.logoUrl?.trim() || '',
+          coverUrl: companyForm.coverUrl?.trim() || '',
+          planId: companyForm.planId || '',
+          status: companyForm.status || 'active',
+          featured: Boolean(companyForm.featured),
+          createdAt: editingCompanyRecord?.createdAt || nowIso,
+          updatedAt: nowIso,
+        },
+        editingCompanyId
+          ? `Anunciante atualizado no Guia Comercial: ${cleanName}`
+          : `Anunciante cadastrado no Guia Comercial: ${cleanName}`
+      );
+
+      resetCompanyForm();
+      flash(
+        editingCompanyId
+          ? `Alterações salvas para "${cleanName}" no Guia Comercial!`
+          : `"${cleanName}" publicado no Guia Comercial e na Página Inicial!`
+      );
+    };
+
     return (
       <div className="space-y-6">
-        <div className="bg-white border border-stone-200 rounded-xl p-6 space-y-4">
-          <h1 className="font-editorial text-2xl font-bold">Empresas & Guia Comercial</h1>
-          <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-            <input
-              type="text"
-              placeholder="Nome da Empresa *"
-              value={companyForm.name || ''}
-              onChange={(e) => setCompanyForm({ ...companyForm, name: e.target.value })}
-              className="px-3 py-2 text-sm border border-stone-200 rounded-lg"
-            />
-            <select
-              value={companyForm.category}
-              onChange={(e) => setCompanyForm({ ...companyForm, category: e.target.value })}
-              className="px-3 py-2 text-sm border border-stone-200 rounded-lg"
-            >
-              {BUSINESS_CATEGORIES.map((c) => (
-                <option key={c} value={c}>
-                  {c}
-                </option>
-              ))}
-            </select>
-            <input
-              type="text"
-              placeholder="Endereço"
-              value={companyForm.address || ''}
-              onChange={(e) => setCompanyForm({ ...companyForm, address: e.target.value })}
-              className="px-3 py-2 text-sm border border-stone-200 rounded-lg"
-            />
-            <input
-              type="text"
-              placeholder="WhatsApp (ex: 5588988222140)"
-              value={companyForm.whatsapp || ''}
-              onChange={(e) => setCompanyForm({ ...companyForm, whatsapp: e.target.value })}
-              className="px-3 py-2 text-sm border border-stone-200 rounded-lg"
-            />
-            <textarea
-              rows={3}
-              placeholder="Descrição, serviços e diferenciais..."
-              value={companyForm.description || ''}
-              onChange={(e) => setCompanyForm({ ...companyForm, description: e.target.value })}
-              className="md:col-span-2 px-3 py-2 text-sm border border-stone-200 rounded-lg"
-            />
-          </div>
-          <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-            <DeviceUploadField
-              label="Logotipo da Empresa"
-              category="logotipos"
-              defaultTargetSize="miniatura"
-              currentUrl={companyForm.logoUrl}
-              onUploaded={(url) => setCompanyForm({ ...companyForm, logoUrl: url })}
-            />
-            <DeviceUploadField
-              label="Foto de Capa / Fachada"
-              category="empresas"
-              defaultTargetSize="card"
-              currentUrl={companyForm.coverUrl}
-              onUploaded={(url) => setCompanyForm({ ...companyForm, coverUrl: url })}
-            />
-          </div>
-          {notice && <p className="text-xs text-[#146C3E] font-semibold">{notice}</p>}
-          <button
-            type="button"
-            onClick={async () => {
-              if (!companyForm.name) return;
-              await saveItem<Company>(
-                'companies',
-                'companies',
-                {
-                  name: companyForm.name,
-                  slug: slugify(companyForm.name) || `empresa-${Date.now()}`,
-                  category: companyForm.category || 'Serviços',
-                  address: companyForm.address,
-                  whatsapp: companyForm.whatsapp,
-                  hours: companyForm.hours,
-                  description: companyForm.description,
-                  logoUrl: companyForm.logoUrl,
-                  coverUrl: companyForm.coverUrl,
-                  status: 'active',
-                  featured: false,
-                  createdAt: new Date().toISOString(),
-                  updatedAt: new Date().toISOString(),
-                },
-                `Empresa cadastrada: ${companyForm.name}`
-              );
-              setCompanyForm({ name: '', category: BUSINESS_CATEGORIES[0], address: 'Iracema — CE', whatsapp: '', description: '' });
-              flash('Empresa publicada no Guia Comercial!');
-            }}
-            className="px-5 py-2.5 bg-[#0C3B24] text-white text-xs font-semibold rounded-lg"
-          >
-            Cadastrar Empresa
-          </button>
-        </div>
-
-        <div className="bg-white border border-stone-200 rounded-xl divide-y divide-stone-100">
-          {state.companies.map((c) => (
-            <div key={c.id} className="p-4 flex items-center justify-between text-xs">
-              <div>
-                <p className="font-bold">{c.name}</p>
-                <p className="text-stone-500">{c.category} · {c.address}</p>
-              </div>
+        <form
+          onSubmit={(e) => void handleSaveCompany(e)}
+          className="bg-white border border-stone-200 rounded-xl p-6 space-y-5"
+        >
+          <div className="flex flex-wrap items-center justify-between gap-3 border-b border-stone-200 pb-4">
+            <div>
+              <p className="text-[11px] font-bold uppercase tracking-widest text-[#006a4f]">
+                Vitrine Comercial · Página Inicial & /guia-comercial
+              </p>
+              <h1 className="font-editorial text-2xl font-bold text-[#111111]">
+                {editingCompanyId
+                  ? `Editar Anunciante: ${editingCompanyRecord?.name || companyForm.name}`
+                  : 'Empresas & Guia Comercial'}
+              </h1>
+            </div>
+            {editingCompanyId && (
               <button
                 type="button"
-                onClick={() => c.id && void deleteItem('companies', 'companies', c.id)}
-                className="text-red-600"
+                onClick={resetCompanyForm}
+                className="px-3.5 py-2 border border-stone-300 rounded-lg text-xs font-semibold text-stone-700 hover:bg-stone-50"
               >
-                Excluir
+                Cancelar edição
               </button>
+            )}
+          </div>
+
+          <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
+            <div>
+              <label className="text-xs font-semibold text-stone-700">Nome da Empresa *</label>
+              <input
+                type="text"
+                required
+                placeholder="Ex: Supermercado Serra Verde"
+                value={companyForm.name || ''}
+                onChange={(e) => setCompanyForm({ ...companyForm, name: e.target.value })}
+                className="w-full mt-1 px-3 py-2 text-sm border border-stone-200 rounded-lg"
+              />
             </div>
-          ))}
+
+            <div>
+              <label className="text-xs font-semibold text-stone-700">Categoria *</label>
+              <select
+                value={companyForm.category}
+                onChange={(e) => setCompanyForm({ ...companyForm, category: e.target.value })}
+                className="w-full mt-1 px-3 py-2 text-sm border border-stone-200 rounded-lg bg-white"
+              >
+                {BUSINESS_CATEGORIES.map((c) => (
+                  <option key={c} value={c}>
+                    {c}
+                  </option>
+                ))}
+              </select>
+            </div>
+
+            <div>
+              <label className="text-xs font-semibold text-stone-700">Status no Portal</label>
+              <select
+                value={companyForm.status || 'active'}
+                onChange={(e) =>
+                  setCompanyForm({
+                    ...companyForm,
+                    status: e.target.value as Company['status'],
+                  })
+                }
+                className="w-full mt-1 px-3 py-2 text-sm border border-stone-200 rounded-lg bg-white"
+              >
+                <option value="active">Ativo e visível</option>
+                <option value="pending">Pendente</option>
+                <option value="inactive">Oculto</option>
+              </select>
+            </div>
+
+            <div>
+              <label className="text-xs font-semibold text-stone-700">Endereço</label>
+              <input
+                type="text"
+                placeholder="Rua, número e bairro"
+                value={companyForm.address || ''}
+                onChange={(e) => setCompanyForm({ ...companyForm, address: e.target.value })}
+                className="w-full mt-1 px-3 py-2 text-sm border border-stone-200 rounded-lg"
+              />
+            </div>
+
+            <div>
+              <label className="text-xs font-semibold text-stone-700">Cidade</label>
+              <input
+                type="text"
+                placeholder="Iracema — CE"
+                value={companyForm.city || ''}
+                onChange={(e) => setCompanyForm({ ...companyForm, city: e.target.value })}
+                className="w-full mt-1 px-3 py-2 text-sm border border-stone-200 rounded-lg"
+              />
+            </div>
+
+            <div>
+              <label className="text-xs font-semibold text-stone-700">Horário de Funcionamento</label>
+              <input
+                type="text"
+                placeholder="Ex: Seg a Sáb · 08h às 18h"
+                value={companyForm.hours || ''}
+                onChange={(e) => setCompanyForm({ ...companyForm, hours: e.target.value })}
+                className="w-full mt-1 px-3 py-2 text-sm border border-stone-200 rounded-lg"
+              />
+            </div>
+
+            <div>
+              <label className="text-xs font-semibold text-stone-700">WhatsApp (com DDD)</label>
+              <input
+                type="text"
+                placeholder="5588988222140"
+                value={companyForm.whatsapp || ''}
+                onChange={(e) => setCompanyForm({ ...companyForm, whatsapp: e.target.value })}
+                className="w-full mt-1 px-3 py-2 text-sm border border-stone-200 rounded-lg"
+              />
+            </div>
+
+            <div>
+              <label className="text-xs font-semibold text-stone-700">Telefone Fixo / Celular</label>
+              <input
+                type="text"
+                placeholder="(88) 9 8822-2140"
+                value={companyForm.phone || ''}
+                onChange={(e) => setCompanyForm({ ...companyForm, phone: e.target.value })}
+                className="w-full mt-1 px-3 py-2 text-sm border border-stone-200 rounded-lg"
+              />
+            </div>
+
+            <div>
+              <label className="text-xs font-semibold text-stone-700">Instagram</label>
+              <input
+                type="text"
+                placeholder="@suaempresa"
+                value={companyForm.instagram || ''}
+                onChange={(e) => setCompanyForm({ ...companyForm, instagram: e.target.value })}
+                className="w-full mt-1 px-3 py-2 text-sm border border-stone-200 rounded-lg"
+              />
+            </div>
+
+            <div className="md:col-span-2 lg:col-span-3">
+              <label className="text-xs font-semibold text-stone-700">
+                Descrição da Empresa
+              </label>
+              <textarea
+                rows={3}
+                placeholder="Apresente os diferenciais, produtos e história do anunciante..."
+                value={companyForm.description || ''}
+                onChange={(e) => setCompanyForm({ ...companyForm, description: e.target.value })}
+                className="w-full mt-1 px-3 py-2 text-sm border border-stone-200 rounded-lg"
+              />
+            </div>
+
+            <div className="md:col-span-1 lg:col-span-2">
+              <label className="text-xs font-semibold text-stone-700">Serviços Oferecidos</label>
+              <input
+                type="text"
+                placeholder="Ex: Entrega grátis, aceitamos Pix, atendimento 24h"
+                value={companyForm.services || ''}
+                onChange={(e) => setCompanyForm({ ...companyForm, services: e.target.value })}
+                className="w-full mt-1 px-3 py-2 text-sm border border-stone-200 rounded-lg"
+              />
+            </div>
+
+            <div>
+              <label className="text-xs font-semibold text-stone-700">Promoções Ativas</label>
+              <input
+                type="text"
+                placeholder="Ex: 15% de desconto à vista"
+                value={companyForm.promotions || ''}
+                onChange={(e) => setCompanyForm({ ...companyForm, promotions: e.target.value })}
+                className="w-full mt-1 px-3 py-2 text-sm border border-stone-200 rounded-lg"
+              />
+            </div>
+          </div>
+
+          <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+            <div className="space-y-3 border border-stone-200 rounded-xl p-4 bg-stone-50/50">
+              <div className="flex items-center justify-between gap-3">
+                <div>
+                  <p className="text-sm font-semibold text-[#111111]">Logotipo da Empresa</p>
+                  <p className="text-xs text-stone-600">
+                    Envie do celular/PC ou cole o link da logo (exibida inteira sem cortes)
+                  </p>
+                </div>
+                <div className="w-16 h-16 rounded-xl bg-white border border-stone-200 p-1.5 flex items-center justify-center shrink-0">
+                  {companyForm.logoUrl ? (
+                    <img
+                      src={companyForm.logoUrl}
+                      alt="Prévia do logotipo"
+                      referrerPolicy="no-referrer"
+                      className="w-full h-full object-contain"
+                    />
+                  ) : (
+                    <span className="text-[10px] font-semibold text-stone-400 text-center">
+                      Sem logo
+                    </span>
+                  )}
+                </div>
+              </div>
+              <input
+                type="text"
+                placeholder="Link ou caminho da logo (ex: /logos/serra-verde.svg)"
+                value={companyForm.logoUrl || ''}
+                onChange={(e) => setCompanyForm({ ...companyForm, logoUrl: e.target.value })}
+                className="w-full px-3 py-2 text-xs bg-white border border-stone-200 rounded-lg"
+              />
+              <DeviceUploadField
+                label="Upload do Logotipo"
+                category="logotipos"
+                defaultTargetSize="miniatura"
+                currentUrl={companyForm.logoUrl}
+                onUploaded={(url) => setCompanyForm({ ...companyForm, logoUrl: url })}
+              />
+            </div>
+
+            <div className="space-y-3 border border-stone-200 rounded-xl p-4 bg-stone-50/50">
+              <div className="flex items-center justify-between gap-3">
+                <div>
+                  <p className="text-sm font-semibold text-[#111111]">Foto de Capa / Fachada</p>
+                  <p className="text-xs text-stone-600">
+                    Imagem da loja, fachada ou produto principal no card do Guia
+                  </p>
+                </div>
+                {companyForm.coverUrl && (
+                  <img
+                    src={companyForm.coverUrl}
+                    alt="Prévia da capa"
+                    referrerPolicy="no-referrer"
+                    className="w-20 h-14 rounded-lg object-cover border border-stone-200 shrink-0"
+                  />
+                )}
+              </div>
+              <input
+                type="text"
+                placeholder="Link ou caminho da foto de capa"
+                value={companyForm.coverUrl || ''}
+                onChange={(e) => setCompanyForm({ ...companyForm, coverUrl: e.target.value })}
+                className="w-full px-3 py-2 text-xs bg-white border border-stone-200 rounded-lg"
+              />
+              <DeviceUploadField
+                label="Upload da Capa / Fachada"
+                category="empresas"
+                defaultTargetSize="card"
+                currentUrl={companyForm.coverUrl}
+                onUploaded={(url) => setCompanyForm({ ...companyForm, coverUrl: url })}
+              />
+            </div>
+          </div>
+
+          <div className="flex flex-wrap items-center justify-between gap-4 pt-2 border-t border-stone-200">
+            <label className="inline-flex items-center gap-2 text-xs font-semibold text-[#111111] cursor-pointer">
+              <input
+                type="checkbox"
+                checked={Boolean(companyForm.featured)}
+                onChange={(e) =>
+                  setCompanyForm({ ...companyForm, featured: e.target.checked })
+                }
+              />
+              Destacar anunciante na vitrine do Guia Comercial na Página Inicial
+            </label>
+
+            <button
+              type="submit"
+              className="inline-flex items-center gap-2 px-5 py-2.5 bg-[#006a4f] hover:bg-[#205d39] text-white text-xs font-semibold rounded-lg"
+            >
+              <Save className="w-4 h-4" />
+              {editingCompanyId ? 'Salvar Alterações da Empresa' : 'Cadastrar Empresa no Guia'}
+            </button>
+          </div>
+
+          {notice && <p className="text-xs text-[#006a4f] font-semibold">{notice}</p>}
+        </form>
+
+        <div className="bg-white border border-stone-200 rounded-xl p-5 space-y-4">
+          <div className="flex flex-wrap items-center justify-between gap-2 border-b border-stone-200 pb-3">
+            <div>
+              <h2 className="font-editorial text-xl font-bold text-[#111111]">
+                Anunciantes Cadastrados ({sortedCompanies.length})
+              </h2>
+              <p className="text-xs text-stone-600">
+                Empresas marcadas como Ativas aparecem na Página Inicial e em /guia-comercial.
+              </p>
+            </div>
+          </div>
+
+          {sortedCompanies.length === 0 ? (
+            <p className="text-sm text-stone-600 py-6 text-center">
+              Nenhuma empresa cadastrada ainda. Use o formulário acima para adicionar a primeira.
+            </p>
+          ) : (
+            <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+              {sortedCompanies.map((c) => (
+                <div
+                  key={c.id || c.slug}
+                  className={`p-4 border rounded-xl flex flex-col justify-between gap-3 ${
+                    editingCompanyId === c.id
+                      ? 'border-[#006a4f] bg-emerald-50/40'
+                      : c.status === 'active'
+                      ? 'border-stone-200 bg-white'
+                      : 'border-stone-200 bg-stone-50 opacity-80'
+                  }`}
+                >
+                  <div className="flex items-start gap-3.5">
+                    <div className="w-16 h-16 rounded-xl bg-white border border-stone-200 p-1.5 flex items-center justify-center shrink-0">
+                      {c.logoUrl ? (
+                        <img
+                          src={c.logoUrl}
+                          alt={`Logo ${c.name}`}
+                          referrerPolicy="no-referrer"
+                          className="w-full h-full object-contain"
+                        />
+                      ) : (
+                        <span className="font-editorial text-lg font-bold text-[#006a4f]">
+                          {c.name.slice(0, 2).toUpperCase()}
+                        </span>
+                      )}
+                    </div>
+
+                    <div className="min-w-0 flex-1 space-y-1">
+                      <div className="flex flex-wrap items-center gap-1.5">
+                        <span className="text-[11px] font-bold uppercase tracking-wider text-[#006a4f]">
+                          {c.category}
+                        </span>
+                        {c.featured && (
+                          <span className="inline-flex items-center gap-1 text-[10px] font-bold uppercase px-1.5 py-0.5 bg-orange-100 text-[#ff5200] rounded">
+                            <Star className="w-2.5 h-2.5 fill-[#ff5200]" />
+                            Destaque
+                          </span>
+                        )}
+                        <span
+                          className={`text-[10px] font-bold uppercase px-1.5 py-0.5 rounded ${
+                            c.status === 'active'
+                              ? 'bg-emerald-100 text-emerald-900'
+                              : c.status === 'pending'
+                              ? 'bg-amber-100 text-amber-900'
+                              : 'bg-stone-200 text-stone-700'
+                          }`}
+                        >
+                          {c.status === 'active'
+                            ? 'Ativo'
+                            : c.status === 'pending'
+                            ? 'Pendente'
+                            : 'Oculto'}
+                        </span>
+                      </div>
+
+                      <h3 className="font-editorial text-base font-bold text-[#111111] truncate">
+                        {c.name}
+                      </h3>
+                      <p className="text-xs text-stone-600 truncate">
+                        {[c.address, c.whatsapp || c.phone].filter(Boolean).join(' · ')}
+                      </p>
+                    </div>
+                  </div>
+
+                  <div className="pt-3 border-t border-stone-100 flex flex-wrap items-center justify-between gap-2">
+                    <div className="flex flex-wrap items-center gap-2">
+                      <button
+                        type="button"
+                        onClick={() => startEditCompany(c)}
+                        className="px-3 py-1.5 bg-[#006a4f] hover:bg-[#205d39] text-white text-xs font-semibold rounded-lg"
+                      >
+                        Editar
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() =>
+                          void saveItem<Company>(
+                            'companies',
+                            'companies',
+                            {
+                              ...c,
+                              featured: !c.featured,
+                              updatedAt: new Date().toISOString(),
+                            },
+                            `Destaque alterado: ${c.name}`
+                          ).then(() =>
+                            flash(
+                              c.featured
+                                ? `"${c.name}" removido dos destaques da capa.`
+                                : `"${c.name}" destacado na Página Inicial!`
+                            )
+                          )
+                        }
+                        className="px-2.5 py-1.5 border border-stone-200 hover:bg-stone-50 text-xs font-medium rounded-lg text-stone-700"
+                      >
+                        {c.featured ? 'Tirar Destaque' : 'Destacar na Home'}
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() =>
+                          void saveItem<Company>(
+                            'companies',
+                            'companies',
+                            {
+                              ...c,
+                              status: c.status === 'active' ? 'inactive' : 'active',
+                              updatedAt: new Date().toISOString(),
+                            },
+                            `Visibilidade alterada: ${c.name}`
+                          ).then(() =>
+                            flash(
+                              c.status === 'active'
+                                ? `"${c.name}" ocultado do site público.`
+                                : `"${c.name}" ativado no Guia Comercial!`
+                            )
+                          )
+                        }
+                        className="px-2.5 py-1.5 border border-stone-200 hover:bg-stone-50 text-xs font-medium rounded-lg text-stone-700"
+                      >
+                        {c.status === 'active' ? 'Ocultar' : 'Ativar'}
+                      </button>
+                    </div>
+
+                    <button
+                      type="button"
+                      onClick={() => {
+                        if (!c.id) return;
+                        void deleteItem(
+                          'companies',
+                          'companies',
+                          c.id,
+                          `Empresa removida do Guia Comercial: ${c.name}`
+                        ).then(() => {
+                          if (editingCompanyId === c.id) resetCompanyForm();
+                          flash(`"${c.name}" removido do Guia Comercial.`);
+                        });
+                      }}
+                      className="inline-flex items-center gap-1 px-2.5 py-1.5 text-xs font-semibold text-red-600 hover:bg-red-50 rounded-lg"
+                      title="Remover empresa"
+                    >
+                      <Trash2 className="w-3.5 h-3.5" />
+                      Remover
+                    </button>
+                  </div>
+                </div>
+              ))}
+            </div>
+          )}
         </div>
       </div>
     );
@@ -738,7 +1175,7 @@ export const AdminModules: React.FC<{ sectionId: string }> = ({ sectionId }) => 
             currentUrl={tourForm.imageUrl}
             onUploaded={(url) => setTourForm({ ...tourForm, imageUrl: url })}
           />
-          {notice && <p className="text-xs text-[#146C3E] font-semibold">{notice}</p>}
+          {notice && <p className="text-xs text-[#205d39] font-semibold">{notice}</p>}
           <button
             type="button"
             onClick={async () => {
@@ -755,7 +1192,7 @@ export const AdminModules: React.FC<{ sectionId: string }> = ({ sectionId }) => 
               setTourForm({ name: '', category: 'Serra', description: '' });
               flash('Ponto turístico adicionado!');
             }}
-            className="px-5 py-2.5 bg-[#0C3B24] text-white text-xs font-semibold rounded-lg"
+            className="px-5 py-2.5 bg-[#006a4f] text-white text-xs font-semibold rounded-lg"
           >
             Salvar Atrativo
           </button>
@@ -849,7 +1286,7 @@ export const AdminModules: React.FC<{ sectionId: string }> = ({ sectionId }) => 
                   setRestForm({ name: '', type: 'Restaurante', whatsapp: '', address: '' });
                   flash('Estabelecimento salvo!');
                 }}
-                className="px-5 py-2.5 bg-[#0C3B24] text-white text-xs font-semibold rounded-lg"
+                className="px-5 py-2.5 bg-[#006a4f] text-white text-xs font-semibold rounded-lg"
               >
                 Salvar Estabelecimento
               </button>
@@ -915,13 +1352,13 @@ export const AdminModules: React.FC<{ sectionId: string }> = ({ sectionId }) => 
                   setMenuForm({ ...menuForm, name: '', price: 0, description: '' });
                   flash('Item adicionado ao cardápio!');
                 }}
-                className="px-5 py-2.5 bg-[#0C3B24] text-white text-xs font-semibold rounded-lg"
+                className="px-5 py-2.5 bg-[#006a4f] text-white text-xs font-semibold rounded-lg"
               >
                 Adicionar Item ao Cardápio
               </button>
             </>
           )}
-          {notice && <p className="text-xs text-[#146C3E] font-semibold">{notice}</p>}
+          {notice && <p className="text-xs text-[#205d39] font-semibold">{notice}</p>}
         </div>
       </div>
     );
@@ -1022,7 +1459,7 @@ export const AdminModules: React.FC<{ sectionId: string }> = ({ sectionId }) => 
               className="md:col-span-3 px-3 py-2 text-sm border border-stone-200 rounded-lg"
             />
           </div>
-          {notice && <p className="text-xs text-[#146C3E] font-semibold">{notice}</p>}
+          {notice && <p className="text-xs text-[#205d39] font-semibold">{notice}</p>}
           <button
             type="button"
             onClick={async () => {
@@ -1043,7 +1480,7 @@ export const AdminModules: React.FC<{ sectionId: string }> = ({ sectionId }) => 
               setJobForm({ title: '', company: '', city: 'Iracema — CE', type: 'CLT' });
               flash('Vaga publicada!');
             }}
-            className="px-5 py-2.5 bg-[#0C3B24] text-white text-xs font-semibold rounded-lg"
+            className="px-5 py-2.5 bg-[#006a4f] text-white text-xs font-semibold rounded-lg"
           >
             Publicar Vaga
           </button>
@@ -1117,7 +1554,7 @@ export const AdminModules: React.FC<{ sectionId: string }> = ({ sectionId }) => 
             currentUrl={classForm.imageUrl}
             onUploaded={(url) => setClassForm({ ...classForm, imageUrl: url })}
           />
-          {notice && <p className="text-xs text-[#146C3E] font-semibold">{notice}</p>}
+          {notice && <p className="text-xs text-[#205d39] font-semibold">{notice}</p>}
           <button
             type="button"
             onClick={async () => {
@@ -1135,7 +1572,7 @@ export const AdminModules: React.FC<{ sectionId: string }> = ({ sectionId }) => 
               setClassForm({ title: '', category: 'Produtos', price: '', contact: '' });
               flash('Classificado publicado!');
             }}
-            className="px-5 py-2.5 bg-[#0C3B24] text-white text-xs font-semibold rounded-lg"
+            className="px-5 py-2.5 bg-[#006a4f] text-white text-xs font-semibold rounded-lg"
           >
             Publicar Classificado
           </button>
@@ -1203,7 +1640,7 @@ export const AdminModules: React.FC<{ sectionId: string }> = ({ sectionId }) => 
             currentUrl={bannerForm.imageUrl}
             onUploaded={(url) => setBannerForm({ ...bannerForm, imageUrl: url })}
           />
-          {notice && <p className="text-xs text-[#146C3E] font-semibold">{notice}</p>}
+          {notice && <p className="text-xs text-[#205d39] font-semibold">{notice}</p>}
           <button
             type="button"
             onClick={async () => {
@@ -1222,7 +1659,7 @@ export const AdminModules: React.FC<{ sectionId: string }> = ({ sectionId }) => 
               setBannerForm({ title: '', slot: 'topo', targetUrl: '', imageUrl: '' });
               flash('Banner ativado no portal!');
             }}
-            className="px-5 py-2.5 bg-[#0C3B24] text-white text-xs font-semibold rounded-lg"
+            className="px-5 py-2.5 bg-[#006a4f] text-white text-xs font-semibold rounded-lg"
           >
             Ativar Banner
           </button>
@@ -1355,7 +1792,7 @@ export const AdminModules: React.FC<{ sectionId: string }> = ({ sectionId }) => 
                   className="bg-stone-50 border border-stone-200 rounded-xl p-5 space-y-4"
                 >
                   <div className="flex flex-wrap items-center justify-between gap-2">
-                    <h2 className="font-editorial text-lg font-bold text-[#111814]">
+                    <h2 className="font-editorial text-lg font-bold text-[#222222]">
                       {editingPlanId ? `Editando Plano: ${planForm.name}` : 'Novo Plano Comercial'}
                     </h2>
                     {editingPlanId && (
@@ -1468,12 +1905,12 @@ export const AdminModules: React.FC<{ sectionId: string }> = ({ sectionId }) => 
                     </label>
                   </div>
 
-                  {notice && <p className="text-xs text-[#146C3E] font-semibold">{notice}</p>}
+                  {notice && <p className="text-xs text-[#205d39] font-semibold">{notice}</p>}
 
                   <div className="flex flex-wrap items-center gap-3">
                     <button
                       type="submit"
-                      className="inline-flex items-center gap-2 px-5 py-2.5 bg-[#0C3B24] hover:bg-[#146C3E] text-white text-xs font-semibold rounded-lg"
+                      className="inline-flex items-center gap-2 px-5 py-2.5 bg-[#006a4f] hover:bg-[#205d39] text-white text-xs font-semibold rounded-lg"
                     >
                       <Save className="w-4 h-4" />
                       {editingPlanId ? 'Salvar Alterações do Plano' : 'Criar Novo Plano'}
@@ -1487,7 +1924,7 @@ export const AdminModules: React.FC<{ sectionId: string }> = ({ sectionId }) => 
                       key={pl.id || pl.slug}
                       className={`p-5 border rounded-xl flex flex-col justify-between gap-4 ${
                         editingPlanId === pl.id
-                          ? 'border-[#146C3E] bg-emerald-50/40'
+                          ? 'border-[#205d39] bg-emerald-50/40'
                           : pl.active
                           ? 'border-stone-200 bg-white'
                           : 'border-stone-200 bg-stone-50 opacity-75'
@@ -1499,7 +1936,7 @@ export const AdminModules: React.FC<{ sectionId: string }> = ({ sectionId }) => 
                             <span className="text-[11px] font-semibold uppercase tracking-wider text-stone-400">
                               Ordem #{pl.order} · {cycleLabels[pl.billingCycle]}
                             </span>
-                            <h3 className="font-editorial text-lg font-bold text-[#111814]">
+                            <h3 className="font-editorial text-lg font-bold text-[#222222]">
                               {pl.name}
                             </h3>
                           </div>
@@ -1514,7 +1951,7 @@ export const AdminModules: React.FC<{ sectionId: string }> = ({ sectionId }) => 
                           </span>
                         </div>
 
-                        <p className="text-2xl font-bold text-[#0C3B24] tabular-nums">
+                        <p className="text-2xl font-bold text-[#006a4f] tabular-nums">
                           R$ {pl.price.toFixed(2).replace('.', ',')}
                         </p>
                         {pl.description && (
@@ -1524,7 +1961,7 @@ export const AdminModules: React.FC<{ sectionId: string }> = ({ sectionId }) => 
                           <ul className="space-y-1 pt-2 border-t border-stone-100 text-xs text-stone-700">
                             {(pl.features || []).map((feat, idx) => (
                               <li key={idx} className="flex items-start gap-1.5">
-                                <Check className="w-3.5 h-3.5 text-[#146C3E] shrink-0 mt-0.5" />
+                                <Check className="w-3.5 h-3.5 text-[#205d39] shrink-0 mt-0.5" />
                                 <span>{feat}</span>
                               </li>
                             ))}
@@ -1536,7 +1973,7 @@ export const AdminModules: React.FC<{ sectionId: string }> = ({ sectionId }) => 
                         <button
                           type="button"
                           onClick={() => startEditPlan(pl)}
-                          className="px-3 py-1.5 bg-[#0C3B24] hover:bg-[#146C3E] text-white text-xs font-semibold rounded-lg"
+                          className="px-3 py-1.5 bg-[#006a4f] hover:bg-[#205d39] text-white text-xs font-semibold rounded-lg"
                         >
                           Editar Plano
                         </button>
@@ -1686,12 +2123,12 @@ export const AdminModules: React.FC<{ sectionId: string }> = ({ sectionId }) => 
                 setLeadForm({ companyName: '', contactName: '', phone: '', stage: 'prospeccao' });
                 flash('Lead adicionado ao CRM!');
               }}
-              className="px-4 py-2 bg-[#0C3B24] text-white text-xs font-semibold rounded-lg"
+              className="px-4 py-2 bg-[#006a4f] text-white text-xs font-semibold rounded-lg"
             >
               Adicionar Lead
             </button>
           </div>
-          {notice && <p className="text-xs text-[#146C3E] font-semibold">{notice}</p>}
+          {notice && <p className="text-xs text-[#205d39] font-semibold">{notice}</p>}
         </div>
 
         <div className="bg-white border border-stone-200 rounded-xl divide-y divide-stone-100">
@@ -1771,12 +2208,12 @@ export const AdminModules: React.FC<{ sectionId: string }> = ({ sectionId }) => 
                 setUserForm({ name: '', email: '', role: 'JORNALISTA' });
                 flash('Perfil de usuário salvo!');
               }}
-              className="px-4 py-2 bg-[#0C3B24] text-white text-xs font-semibold rounded-lg"
+              className="px-4 py-2 bg-[#006a4f] text-white text-xs font-semibold rounded-lg"
             >
               Adicionar Usuário
             </button>
           </div>
-          {notice && <p className="text-xs text-[#146C3E] font-semibold">{notice}</p>}
+          {notice && <p className="text-xs text-[#205d39] font-semibold">{notice}</p>}
         </div>
 
         <div className="bg-white border border-stone-200 rounded-xl divide-y divide-stone-100">
@@ -1814,7 +2251,7 @@ export const AdminModules: React.FC<{ sectionId: string }> = ({ sectionId }) => 
               <div key={c.id} className="py-3 flex flex-wrap justify-between items-center gap-3 text-xs">
                 <div>
                   <p className="font-bold">
-                    {c.authorName} · <span className="uppercase text-[#146C3E]">{c.status}</span>
+                    {c.authorName} · <span className="uppercase text-[#205d39]">{c.status}</span>
                   </p>
                   <p className="text-stone-600 mt-1">{c.content}</p>
                 </div>
@@ -1894,7 +2331,7 @@ export const AdminModules: React.FC<{ sectionId: string }> = ({ sectionId }) => 
               className="md:col-span-3 px-3 py-2 text-sm border border-stone-200 rounded-lg"
             />
           </div>
-          {notice && <p className="text-xs text-[#146C3E] font-semibold">{notice}</p>}
+          {notice && <p className="text-xs text-[#205d39] font-semibold">{notice}</p>}
           <button
             type="button"
             onClick={async () => {
@@ -1910,7 +2347,7 @@ export const AdminModules: React.FC<{ sectionId: string }> = ({ sectionId }) => 
               setServiceForm({ name: '', category: 'Órgão Público', phone: '', notes: '' });
               flash('Serviço público adicionado!');
             }}
-            className="px-5 py-2.5 bg-[#0C3B24] text-white text-xs font-semibold rounded-lg"
+            className="px-5 py-2.5 bg-[#006a4f] text-white text-xs font-semibold rounded-lg"
           >
             Salvar Serviço
           </button>
@@ -1965,7 +2402,7 @@ export const AdminModules: React.FC<{ sectionId: string }> = ({ sectionId }) => 
     return (
       <div className="bg-white border border-stone-200 rounded-xl p-6 space-y-4">
         <div className="flex items-center gap-2">
-          <Sparkles className="w-5 h-5 text-[#EA580C]" />
+          <Sparkles className="w-5 h-5 text-[#ff5200]" />
           <h1 className="font-editorial text-2xl font-bold">
             Central de Inteligência Artificial
           </h1>
@@ -1999,7 +2436,7 @@ export const AdminModules: React.FC<{ sectionId: string }> = ({ sectionId }) => 
           type="button"
           disabled={aiBusy}
           onClick={() => void runAi()}
-          className="inline-flex items-center gap-2 px-5 py-2.5 bg-[#0C3B24] text-white text-xs font-semibold rounded-lg disabled:opacity-60"
+          className="inline-flex items-center gap-2 px-5 py-2.5 bg-[#006a4f] text-white text-xs font-semibold rounded-lg disabled:opacity-60"
         >
           {aiBusy ? <Loader2 className="w-4 h-4 animate-spin" /> : <Sparkles className="w-4 h-4" />}
           Gerar com IA
@@ -2066,14 +2503,14 @@ export const AdminModules: React.FC<{ sectionId: string }> = ({ sectionId }) => 
             Visualizar /robots.txt
           </a>
         </div>
-        {notice && <p className="text-xs text-[#146C3E] font-semibold">{notice}</p>}
+        {notice && <p className="text-xs text-[#205d39] font-semibold">{notice}</p>}
         <button
           type="button"
           onClick={async () => {
             await saveSettings(settingsForm);
             flash('Configurações de SEO salvas!');
           }}
-          className="px-5 py-2.5 bg-[#0C3B24] text-white text-xs font-semibold rounded-lg"
+          className="px-5 py-2.5 bg-[#006a4f] text-white text-xs font-semibold rounded-lg"
         >
           Salvar SEO
         </button>
@@ -2127,14 +2564,14 @@ export const AdminModules: React.FC<{ sectionId: string }> = ({ sectionId }) => 
           currentUrl={settingsForm.logoUrl}
           onUploaded={(url) => setSettingsForm({ ...settingsForm, logoUrl: url })}
         />
-        {notice && <p className="text-xs text-[#146C3E] font-semibold">{notice}</p>}
+        {notice && <p className="text-xs text-[#205d39] font-semibold">{notice}</p>}
         <button
           type="button"
           onClick={async () => {
             await saveSettings(settingsForm);
             flash('Configurações gerais aplicadas ao site!');
           }}
-          className="px-5 py-2.5 bg-[#0C3B24] text-white text-xs font-semibold rounded-lg"
+          className="px-5 py-2.5 bg-[#006a4f] text-white text-xs font-semibold rounded-lg"
         >
           Salvar Configurações
         </button>
@@ -2168,7 +2605,7 @@ export const AdminModules: React.FC<{ sectionId: string }> = ({ sectionId }) => 
       <div className="space-y-6">
         <div className="bg-white border border-stone-200 rounded-xl p-6 space-y-4">
           <div className="flex items-center gap-2">
-            <Shield className="w-5 h-5 text-[#146C3E]" />
+            <Shield className="w-5 h-5 text-[#205d39]" />
             <h1 className="font-editorial text-2xl font-bold">Segurança & Alteração de Senha</h1>
           </div>
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 max-w-xl">
@@ -2187,7 +2624,7 @@ export const AdminModules: React.FC<{ sectionId: string }> = ({ sectionId }) => 
               className="px-3 py-2 text-sm border border-stone-200 rounded-lg"
             />
           </div>
-          {notice && <p className="text-xs text-[#146C3E] font-semibold">{notice}</p>}
+          {notice && <p className="text-xs text-[#205d39] font-semibold">{notice}</p>}
           <button
             type="button"
             onClick={async () => {
@@ -2202,7 +2639,7 @@ export const AdminModules: React.FC<{ sectionId: string }> = ({ sectionId }) => 
               const data = await res.json();
               flash(data.message || data.error || 'Solicitação processada.');
             }}
-            className="px-4 py-2 bg-[#0C3B24] text-white text-xs font-semibold rounded-lg"
+            className="px-4 py-2 bg-[#006a4f] text-white text-xs font-semibold rounded-lg"
           >
             Atualizar Senha Administrativa
           </button>
@@ -2240,7 +2677,7 @@ export const AdminModules: React.FC<{ sectionId: string }> = ({ sectionId }) => 
             <div key={log.id} className="py-3 flex flex-wrap justify-between gap-2 text-xs">
               <div>
                 <p className="font-semibold text-stone-900">
-                  {log.action} · <span className="text-[#146C3E]">{log.module}</span>
+                  {log.action} · <span className="text-[#205d39]">{log.module}</span>
                 </p>
                 <p className="text-stone-500">
                   {log.actorEmail} — {log.details}

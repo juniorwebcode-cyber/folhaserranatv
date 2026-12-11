@@ -254,10 +254,10 @@ export const AdminReports: React.FC = () => {
     <div className="space-y-6">
       <div className="bg-white border border-stone-200 rounded-xl p-5 flex flex-wrap items-center justify-between gap-4 no-print">
         <div>
-          <p className="text-xs font-semibold uppercase tracking-widest text-[#146C3E]">
+          <p className="text-xs font-semibold uppercase tracking-widest text-[#205d39]">
             Central Analítica
           </p>
-          <h1 className="font-editorial text-2xl font-bold text-[#111814]">
+          <h1 className="font-editorial text-2xl font-bold text-[#222222]">
             RELATÓRIOS E INTELIGÊNCIA DO PORTAL
           </h1>
         </div>
@@ -322,7 +322,7 @@ export const AdminReports: React.FC = () => {
                 filename: `folha-serrana-${tab}.pdf`,
               })
             }
-            className="inline-flex items-center gap-1.5 px-3 py-2 bg-[#0C3B24] hover:bg-[#146C3E] text-white text-xs font-semibold rounded-lg"
+            className="inline-flex items-center gap-1.5 px-3 py-2 bg-[#006a4f] hover:bg-[#205d39] text-white text-xs font-semibold rounded-lg"
           >
             <FileText className="w-3.5 h-3.5" />
             Exportar PDF
@@ -359,8 +359,8 @@ export const AdminReports: React.FC = () => {
             onClick={() => setTab(id)}
             className={`px-3.5 py-2 text-xs font-semibold rounded-lg transition-colors ${
               tab === id
-                ? 'bg-[#0C3B24] text-white'
-                : 'bg-white border border-stone-200 text-stone-700 hover:border-[#146C3E]'
+                ? 'bg-[#006a4f] text-white'
+                : 'bg-white border border-stone-200 text-stone-700 hover:border-[#205d39]'
             }`}
           >
             {label}
@@ -372,7 +372,7 @@ export const AdminReports: React.FC = () => {
       <div className="bg-white border border-stone-200 rounded-xl p-6 space-y-6">
         <div className="border-b border-stone-200 pb-4 flex items-center justify-between">
           <div>
-            <h2 className="font-editorial text-xl font-bold text-[#111814]">
+            <h2 className="font-editorial text-xl font-bold text-[#222222]">
               {reportPayload.title}
             </h2>
             <p className="text-xs text-stone-500">
@@ -385,7 +385,7 @@ export const AdminReports: React.FC = () => {
           {reportPayload.summary.map((s) => (
             <div key={s.label} className="p-3.5 bg-stone-50 rounded-xl border border-stone-200">
               <p className="text-xs text-stone-500">{s.label}</p>
-              <p className="text-lg font-bold text-[#0C3B24] tabular-nums mt-1">{s.value}</p>
+              <p className="text-lg font-bold text-[#006a4f] tabular-nums mt-1">{s.value}</p>
             </div>
           ))}
         </div>

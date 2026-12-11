@@ -18,10 +18,16 @@
 
   body {
     font-family: var(--font-sans);
-    background-color: #FAF9F6;
-    color: #111412;
+    background-color: #F7F7F7;
+    color: #1A1A1A;
     max-width: 100%;
     overflow-x: clip;
+  }
+
+  input::placeholder,
+  textarea::placeholder {
+    color: #52525b;
+    opacity: 1;
   }
 
   img,
@@ -63,7 +69,7 @@
 }
 
 .editorial-story-link:hover .editorial-headline {
-  color: #146C3E;
+  color: #006a4f;
 }
 
 .editorial-photo-wrap img {

@@ -36,7 +36,7 @@ export const JobsPage: React.FC<{ onNavigate: (path: string) => void }> = ({ onN
           <p className="text-xs font-semibold uppercase tracking-widest text-[#1D4ED8] mb-1">
             Oportunidades no Vale do Jaguaribe
           </p>
-          <h1 className="font-editorial text-3xl md:text-4xl font-bold text-[#111814]">
+          <h1 className="font-editorial text-3xl md:text-4xl font-bold text-[#222222]">
             Empregos & Vagas
           </h1>
         </div>
@@ -44,7 +44,7 @@ export const JobsPage: React.FC<{ onNavigate: (path: string) => void }> = ({ onN
         <button
           type="button"
           onClick={() => onNavigate('/curriculo')}
-          className="inline-flex items-center gap-2 px-4 py-2.5 bg-[#0C3B24] text-white text-xs font-semibold rounded-lg hover:bg-[#146C3E] whitespace-nowrap shrink-0"
+          className="inline-flex items-center gap-2 px-4 py-2.5 bg-[#006a4f] text-white text-xs font-semibold rounded-lg hover:bg-[#205d39] whitespace-nowrap shrink-0"
         >
           <FileText className="w-4 h-4" />
           Criar Currículo Gratuito com IA
@@ -79,8 +79,8 @@ export const JobsPage: React.FC<{ onNavigate: (path: string) => void }> = ({ onN
 
       {filtered.length === 0 ? (
         <div className="bg-white border border-stone-200 rounded-xl p-12 text-center space-y-3">
-          <Briefcase className="w-8 h-8 text-stone-400 mx-auto" />
-          <p className="text-sm text-stone-600">
+          <Briefcase className="w-8 h-8 text-zinc-600 mx-auto" />
+          <p className="text-sm font-medium text-[#1A1A1A]">
             Nenhuma vaga aberta registrada no momento. Aproveite para preparar seu currículo gratuito!
           </p>
           <button
@@ -100,28 +100,28 @@ export const JobsPage: React.FC<{ onNavigate: (path: string) => void }> = ({ onN
             >
               <div className="flex items-start justify-between gap-3">
                 <div>
-                  <span className="text-xs font-semibold text-[#1D4ED8]">
+                  <span className="text-xs font-bold text-[#1D4ED8]">
                     {job.type} · {job.city}
                   </span>
-                  <h2 className="font-editorial text-xl font-bold text-[#111814]">{job.title}</h2>
-                  <p className="text-xs font-medium text-stone-600">{job.company}</p>
+                  <h2 className="font-editorial text-xl font-bold text-[#111111]">{job.title}</h2>
+                  <p className="text-xs font-semibold text-zinc-800">{job.company}</p>
                 </div>
                 {job.salary && (
-                  <span className="text-xs font-bold text-[#146C3E] tabular-nums shrink-0">
+                  <span className="text-xs font-bold text-[#006a4f] tabular-nums shrink-0">
                     {job.salary}
                   </span>
                 )}
               </div>
-              {job.description && <p className="text-sm text-stone-600">{job.description}</p>}
+              {job.description && <p className="text-sm text-[#1A1A1A]">{job.description}</p>}
               {job.requirements && (
-                <p className="text-xs text-stone-500">Requisitos: {job.requirements}</p>
+                <p className="text-xs font-medium text-zinc-800">Requisitos: {job.requirements}</p>
               )}
               <div className="pt-3 border-t border-stone-100 flex items-center justify-between text-xs">
-                <span className="text-stone-500">
+                <span className="text-zinc-700 font-medium">
                   {job.deadline ? `Prazo: ${job.deadline}` : 'Inscrições abertas'}
                 </span>
                 {job.contact && (
-                  <span className="font-semibold text-[#0C3B24]">Contato: {job.contact}</span>
+                  <span className="font-bold text-[#006a4f]">Contato: {job.contact}</span>
                 )}
               </div>
             </div>
@@ -210,13 +210,13 @@ export const ResumeBuilderPage: React.FC = () => {
   return (
     <div className="max-w-[1280px] mx-auto px-4 md:px-6 py-8 space-y-8">
       <div className="border-b border-stone-200 pb-6">
-        <p className="text-xs font-semibold uppercase tracking-widest text-[#146C3E] mb-1">
+        <p className="text-xs font-bold uppercase tracking-widest text-[#006a4f] mb-1">
           Ferramenta Gratuita ao Trabalhador
         </p>
-        <h1 className="font-editorial text-3xl md:text-4xl font-bold text-[#111814]">
+        <h1 className="font-editorial text-3xl md:text-4xl font-bold text-[#111111]">
           Gerador de Currículo Gratuito com IA
         </h1>
-        <p className="text-sm text-stone-600 mt-2 max-w-2xl">
+        <p className="text-sm font-medium text-[#1A1A1A] mt-2 max-w-2xl">
           Preencha seus dados, visualize em tempo real, aprimore a redação com Inteligência Artificial e baixe gratuitamente em PDF. Seus dados pessoais são protegidos (LGPD) e não ficam expostos publicamente.
         </p>
       </div>
@@ -313,14 +313,14 @@ export const ResumeBuilderPage: React.FC = () => {
             <button
               type="button"
               onClick={() => void handleDownloadPdf()}
-              className="inline-flex items-center gap-2 px-5 py-2.5 bg-[#146C3E] text-white text-xs font-semibold rounded-lg hover:bg-[#0C3B24]"
+              className="inline-flex items-center gap-2 px-5 py-2.5 bg-[#205d39] text-white text-xs font-semibold rounded-lg hover:bg-[#006a4f]"
             >
               <Download className="w-4 h-4" />
               Baixar Currículo em PDF
             </button>
           </div>
           {savedOk && (
-            <p className="text-xs text-[#146C3E]">Currículo salvo com segurança em sua conta.</p>
+            <p className="text-xs text-[#205d39]">Currículo salvo com segurança em sua conta.</p>
           )}
         </div>
 
@@ -332,20 +332,20 @@ export const ResumeBuilderPage: React.FC = () => {
                 resume.template === 'executivo'
                   ? 'bg-slate-900'
                   : resume.template === 'moderno'
-                  ? 'bg-[#0C3B24]'
+                  ? 'bg-[#006a4f]'
                   : 'bg-stone-800'
               }`}
             >
               <h2 className="font-editorial text-2xl font-bold">
                 {resume.fullName || 'Seu Nome Completo'}
               </h2>
-              <p className="text-xs text-white/80 mt-1">
+              <p className="text-xs text-white font-medium mt-1">
                 {[resume.city, resume.phone, resume.email].filter(Boolean).join('  ·  ')}
               </p>
             </div>
             <div className="p-6 space-y-5 text-sm text-stone-700 min-h-[420px]">
               <div>
-                <h3 className="text-xs font-bold uppercase tracking-wider text-[#0C3B24] border-b border-stone-200 pb-1 mb-2">
+                <h3 className="text-xs font-bold uppercase tracking-wider text-[#006a4f] border-b border-stone-200 pb-1 mb-2">
                   Objetivo Profissional
                 </h3>
                 <p className="whitespace-pre-line">
@@ -353,7 +353,7 @@ export const ResumeBuilderPage: React.FC = () => {
                 </p>
               </div>
               <div>
-                <h3 className="text-xs font-bold uppercase tracking-wider text-[#0C3B24] border-b border-stone-200 pb-1 mb-2">
+                <h3 className="text-xs font-bold uppercase tracking-wider text-[#006a4f] border-b border-stone-200 pb-1 mb-2">
                   Experiência Profissional
                 </h3>
                 <p className="whitespace-pre-line">
@@ -361,7 +361,7 @@ export const ResumeBuilderPage: React.FC = () => {
                 </p>
               </div>
               <div>
-                <h3 className="text-xs font-bold uppercase tracking-wider text-[#0C3B24] border-b border-stone-200 pb-1 mb-2">
+                <h3 className="text-xs font-bold uppercase tracking-wider text-[#006a4f] border-b border-stone-200 pb-1 mb-2">
                   Formação Acadêmica
                 </h3>
                 <p className="whitespace-pre-line">
@@ -369,7 +369,7 @@ export const ResumeBuilderPage: React.FC = () => {
                 </p>
               </div>
               <div>
-                <h3 className="text-xs font-bold uppercase tracking-wider text-[#0C3B24] border-b border-stone-200 pb-1 mb-2">
+                <h3 className="text-xs font-bold uppercase tracking-wider text-[#006a4f] border-b border-stone-200 pb-1 mb-2">
                   Habilidades
                 </h3>
                 <p className="whitespace-pre-line">
@@ -397,10 +397,10 @@ export const ClassifiedsUtilityPage: React.FC<{ mode: 'classificados' | 'servico
     return (
       <div className="max-w-[1280px] mx-auto px-4 md:px-6 py-8 space-y-8">
         <div className="border-b border-stone-200 pb-6">
-          <p className="text-xs font-semibold uppercase tracking-widest text-[#146C3E] mb-1">
+          <p className="text-xs font-semibold uppercase tracking-widest text-[#205d39] mb-1">
             Negócios & Oportunidades Regionais
           </p>
-          <h1 className="font-editorial text-3xl md:text-4xl font-bold text-[#111814]">
+          <h1 className="font-editorial text-3xl md:text-4xl font-bold text-[#222222]">
             Classificados Folha Serrana
           </h1>
         </div>
@@ -413,7 +413,7 @@ export const ClassifiedsUtilityPage: React.FC<{ mode: 'classificados' | 'servico
               onClick={() => setCat(c)}
               className={`px-3 py-1.5 text-xs font-medium rounded-md ${
                 cat === c
-                  ? 'bg-[#0C3B24] text-white'
+                  ? 'bg-[#006a4f] text-white'
                   : 'bg-white border border-stone-200 text-stone-700'
               }`}
             >
@@ -424,8 +424,8 @@ export const ClassifiedsUtilityPage: React.FC<{ mode: 'classificados' | 'servico
 
         {active.length === 0 ? (
           <div className="bg-white border border-stone-200 rounded-xl p-12 text-center space-y-2">
-            <Tag className="w-7 h-7 text-stone-400 mx-auto" />
-            <p className="text-sm text-stone-600">
+            <Tag className="w-7 h-7 text-zinc-600 mx-auto" />
+            <p className="text-sm font-medium text-[#1A1A1A]">
               Nenhum anúncio classificado ativo nesta categoria.
             </p>
           </div>
@@ -446,20 +446,20 @@ export const ClassifiedsUtilityPage: React.FC<{ mode: 'classificados' | 'servico
                 )}
                 <div className="p-5 flex-1 flex flex-col justify-between gap-3">
                   <div>
-                    <span className="text-xs font-semibold text-[#146C3E]">{item.category}</span>
-                    <h2 className="font-editorial text-lg font-bold text-[#111814] mt-1">
+                    <span className="text-xs font-bold text-[#006a4f]">{item.category}</span>
+                    <h2 className="font-editorial text-lg font-bold text-[#111111] mt-1">
                       {item.title}
                     </h2>
                     {item.price && (
-                      <p className="text-base font-bold text-[#0C3B24] tabular-nums mt-1">
+                      <p className="text-base font-bold text-[#006a4f] tabular-nums mt-1">
                         {item.price}
                       </p>
                     )}
-                    <p className="text-sm text-stone-600 mt-2">{item.description}</p>
+                    <p className="text-sm text-[#1A1A1A] mt-2">{item.description}</p>
                   </div>
-                  <div className="pt-3 border-t border-stone-100 text-xs text-stone-500 flex justify-between">
+                  <div className="pt-3 border-t border-stone-100 text-xs font-medium text-zinc-700 flex justify-between">
                     <span>{item.city || 'Iracema — CE'}</span>
-                    <span className="font-semibold text-[#0C3B24]">{item.contact}</span>
+                    <span className="font-bold text-[#006a4f]">{item.contact}</span>
                   </div>
                 </div>
               </div>
@@ -476,10 +476,10 @@ export const ClassifiedsUtilityPage: React.FC<{ mode: 'classificados' | 'servico
   return (
     <div className="max-w-[1280px] mx-auto px-4 md:px-6 py-8 space-y-8">
       <div className="border-b border-stone-200 pb-6">
-        <p className="text-xs font-semibold uppercase tracking-widest text-[#146C3E] mb-1">
+        <p className="text-xs font-semibold uppercase tracking-widest text-[#205d39] mb-1">
           Utilidade Pública Municipal
         </p>
-        <h1 className="font-editorial text-3xl md:text-4xl font-bold text-[#111814]">
+        <h1 className="font-editorial text-3xl md:text-4xl font-bold text-[#222222]">
           Serviços Públicos & Telefones Úteis
         </h1>
       </div>
@@ -501,7 +501,7 @@ export const ClassifiedsUtilityPage: React.FC<{ mode: 'classificados' | 'servico
             onClick={() => setCat(c)}
             className={`px-3 py-1.5 text-xs font-medium rounded-md ${
               cat === c
-                ? 'bg-[#0C3B24] text-white'
+                ? 'bg-[#006a4f] text-white'
                 : 'bg-white border border-stone-200 text-stone-700'
             }`}
           >
@@ -513,11 +513,11 @@ export const ClassifiedsUtilityPage: React.FC<{ mode: 'classificados' | 'servico
       <div className="grid grid-cols-1 md:grid-cols-2 gap-5">
         {services.map((srv) => (
           <div key={srv.id} className="bg-white border border-stone-200 rounded-xl p-6 space-y-2">
-            <span className="text-xs font-semibold text-[#146C3E]">{srv.category}</span>
-            <h2 className="font-editorial text-xl font-bold text-[#111814]">{srv.name}</h2>
+            <span className="text-xs font-semibold text-[#205d39]">{srv.category}</span>
+            <h2 className="font-editorial text-xl font-bold text-[#222222]">{srv.name}</h2>
             <div className="flex flex-wrap gap-4 text-xs text-stone-700 pt-1">
               {srv.phone && (
-                <span className="inline-flex items-center gap-1.5 font-semibold text-[#0C3B24] tabular-nums">
+                <span className="inline-flex items-center gap-1.5 font-semibold text-[#006a4f] tabular-nums">
                   <Phone className="w-3.5 h-3.5" />
                   {srv.phone}
                 </span>
@@ -529,8 +529,8 @@ export const ClassifiedsUtilityPage: React.FC<{ mode: 'classificados' | 'servico
                 </span>
               )}
             </div>
-            {srv.hours && <p className="text-xs text-stone-500">Horário: {srv.hours}</p>}
-            {srv.notes && <p className="text-sm text-stone-600 pt-1">{srv.notes}</p>}
+            {srv.hours && <p className="text-xs font-medium text-zinc-700">Horário: {srv.hours}</p>}
+            {srv.notes && <p className="text-sm text-[#1A1A1A] pt-1">{srv.notes}</p>}
           </div>
         ))}
       </div>
@@ -565,11 +565,11 @@ export const AdvertiseContactLegalPage: React.FC<{
   if (mode === 'privacidade' || mode === 'termos') {
     return (
       <div className="max-w-3xl mx-auto px-4 md:px-6 py-10 space-y-6">
-        <div className="flex items-center gap-2 text-xs font-semibold uppercase tracking-widest text-[#146C3E]">
+        <div className="flex items-center gap-2 text-xs font-semibold uppercase tracking-widest text-[#205d39]">
           <ShieldCheck className="w-4 h-4" />
           <span>Conformidade Legal & LGPD</span>
         </div>
-        <h1 className="font-editorial text-3xl font-bold text-[#111814]">
+        <h1 className="font-editorial text-3xl font-bold text-[#222222]">
           {mode === 'privacidade' ? 'Política de Privacidade & LGPD' : 'Termos de Uso do Portal'}
         </h1>
         <div className="bg-white border border-stone-200 rounded-xl p-6 space-y-4 text-sm text-stone-700 leading-relaxed">
@@ -603,18 +603,18 @@ export const AdvertiseContactLegalPage: React.FC<{
     return (
       <div className="max-w-4xl mx-auto px-4 md:px-6 py-8 space-y-8">
         <div className="border-b border-stone-200 pb-6">
-          <p className="text-xs font-semibold uppercase tracking-widest text-[#146C3E] mb-1">
+          <p className="text-xs font-semibold uppercase tracking-widest text-[#205d39] mb-1">
             Atendimento & Redação
           </p>
-          <h1 className="font-editorial text-3xl md:text-4xl font-bold text-[#111814]">
+          <h1 className="font-editorial text-3xl md:text-4xl font-bold text-[#222222]">
             Fale com a Folha Serrana TV
           </h1>
         </div>
 
         <div className="grid grid-cols-1 md:grid-cols-12 gap-8">
           <div className="md:col-span-5 space-y-4 bg-white border border-stone-200 rounded-xl p-6">
-            <h2 className="font-editorial text-xl font-bold">Canais Diretos</h2>
-            <p className="text-sm text-stone-600">
+            <h2 className="font-editorial text-xl font-bold text-[#111111]">Canais Diretos</h2>
+            <p className="text-sm text-[#1A1A1A]">
               Envie pautas, sugestões de reportagens, comunicados comunitários ou solicitações comerciais.
             </p>
             <div className="space-y-2 text-sm text-stone-700 pt-2">
@@ -629,7 +629,7 @@ export const AdvertiseContactLegalPage: React.FC<{
               href="https://wa.me/5588988222140"
               target="_blank"
               rel="noopener noreferrer"
-              className="inline-block w-full text-center py-2.5 bg-[#146C3E] text-white text-xs font-semibold rounded-lg hover:bg-[#0C3B24]"
+              className="inline-block w-full text-center py-2.5 bg-[#205d39] text-white text-xs font-semibold rounded-lg hover:bg-[#006a4f]"
             >
               Abrir WhatsApp da Redação
             </a>
@@ -681,13 +681,13 @@ export const AdvertiseContactLegalPage: React.FC<{
               className="w-full px-3 py-2 text-sm border border-stone-200 rounded-lg"
             />
             {contactSent && (
-              <p className="text-xs font-semibold text-[#146C3E]">
+              <p className="text-xs font-semibold text-[#205d39]">
                 Mensagem registrada com sucesso! Nossa equipe responderá em breve.
               </p>
             )}
             <button
               type="submit"
-              className="px-5 py-2.5 bg-[#0C3B24] text-white text-xs font-semibold rounded-lg hover:bg-[#146C3E]"
+              className="px-5 py-2.5 bg-[#006a4f] text-white text-xs font-semibold rounded-lg hover:bg-[#205d39]"
             >
               Enviar Mensagem
             </button>
@@ -751,13 +751,13 @@ export const AdvertiseContactLegalPage: React.FC<{
   return (
     <div className="max-w-[1280px] mx-auto px-4 md:px-6 py-8 space-y-10">
       <div className="border-b border-stone-200 pb-6">
-        <p className="text-xs font-semibold uppercase tracking-widest text-[#EA580C] mb-1">
+        <p className="text-xs font-bold uppercase tracking-widest text-[#ff5200] mb-1">
           Comercial & Patrocínios
         </p>
-        <h1 className="font-editorial text-3xl md:text-4xl font-bold text-[#111814]">
+        <h1 className="font-editorial text-3xl md:text-4xl font-bold text-[#111111]">
           Anuncie na Folha Serrana TV
         </h1>
-        <p className="text-sm text-stone-600 mt-2 max-w-2xl">
+        <p className="text-sm font-medium text-[#1A1A1A] mt-2 max-w-2xl">
           Escolha o plano ideal para sua empresa aparecer no Portal de Notícias, Guia Comercial, Rádio Web e Web TV.
         </p>
       </div>
@@ -781,28 +781,28 @@ export const AdvertiseContactLegalPage: React.FC<{
                 onClick={() => setSelectedPlan(plan.name)}
                 className={`cursor-pointer rounded-xl p-5 border flex flex-col justify-between gap-4 transition-colors ${
                   selectedPlan === plan.name
-                    ? 'border-[#146C3E] bg-emerald-50/40'
+                    ? 'border-[#006a4f] bg-emerald-50/40'
                     : plan.highlighted
-                    ? 'border-[#EA580C] bg-white'
+                    ? 'border-[#ff5200] bg-white'
                     : 'border-stone-200 bg-white hover:border-stone-300'
                 }`}
               >
                 <div className="space-y-2">
                   {plan.highlighted && (
-                    <span className="block text-[10px] font-bold uppercase tracking-widest text-[#EA580C]">
+                    <span className="block text-[10px] font-bold uppercase tracking-widest text-[#ff5200]">
                       Recomendado
                     </span>
                   )}
-                  <h2 className="font-editorial text-lg font-bold text-[#111814]">{plan.name}</h2>
-                  <p className="text-2xl font-bold text-[#0C3B24] tabular-nums">
+                  <h2 className="font-editorial text-lg font-bold text-[#111111]">{plan.name}</h2>
+                  <p className="text-2xl font-bold text-[#006a4f] tabular-nums">
                     R$ {plan.price.toFixed(2).replace('.', ',')}
-                    <span className="text-xs font-normal text-stone-500">{cycleSuffix}</span>
+                    <span className="text-xs font-semibold text-zinc-700">{cycleSuffix}</span>
                   </p>
-                  <p className="text-xs text-stone-600">{plan.description}</p>
-                  <ul className="space-y-1.5 pt-2 text-xs text-stone-700">
+                  <p className="text-xs text-[#1A1A1A] font-medium">{plan.description}</p>
+                  <ul className="space-y-1.5 pt-2 text-xs text-[#1A1A1A]">
                     {(plan.features || []).map((f, idx) => (
                       <li key={idx} className="flex items-start gap-1.5">
-                        <Check className="w-3.5 h-3.5 text-[#146C3E] shrink-0 mt-0.5" />
+                        <Check className="w-3.5 h-3.5 text-[#205d39] shrink-0 mt-0.5" />
                         <span>{f}</span>
                       </li>
                     ))}
@@ -813,7 +813,7 @@ export const AdvertiseContactLegalPage: React.FC<{
                   onClick={() => setSelectedPlan(plan.name)}
                   className={`w-full py-2 text-xs font-semibold rounded-lg ${
                     selectedPlan === plan.name
-                      ? 'bg-[#0C3B24] text-white'
+                      ? 'bg-[#006a4f] text-white'
                       : 'bg-stone-100 text-stone-800 hover:bg-stone-200'
                   }`}
                 >
@@ -829,7 +829,7 @@ export const AdvertiseContactLegalPage: React.FC<{
         onSubmit={(e) => void handleCheckout(e)}
         className="max-w-2xl bg-white border border-stone-200 rounded-2xl p-6 space-y-4"
       >
-        <h2 className="font-editorial text-2xl font-bold text-[#111814]">
+        <h2 className="font-editorial text-2xl font-bold text-[#222222]">
           Contratar Plano: {selectedPlan}
         </h2>
         <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
@@ -876,7 +876,7 @@ export const AdvertiseContactLegalPage: React.FC<{
               onClick={() => setMethod(m)}
               className={`px-3 py-1.5 rounded-md font-semibold uppercase ${
                 method === m
-                  ? 'bg-[#0C3B24] text-white'
+                  ? 'bg-[#006a4f] text-white'
                   : 'bg-stone-100 text-stone-700 hover:bg-stone-200'
               }`}
             >
@@ -894,7 +894,7 @@ export const AdvertiseContactLegalPage: React.FC<{
         <button
           type="submit"
           disabled={checkoutState.loading}
-          className="px-6 py-2.5 bg-[#EA580C] hover:bg-orange-600 text-white text-xs font-semibold rounded-lg disabled:opacity-60"
+          className="px-6 py-2.5 bg-[#ff5200] hover:bg-orange-600 text-white text-xs font-semibold rounded-lg disabled:opacity-60"
         >
           {checkoutState.loading ? 'Processando...' : 'Prosseguir para Contratação'}
         </button>

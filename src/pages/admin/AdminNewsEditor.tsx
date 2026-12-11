@@ -187,7 +187,7 @@ export const AdminNewsEditor: React.FC = () => {
       <div className="space-y-6">
         <div className="bg-white border border-stone-200 rounded-xl p-4 flex flex-wrap items-center justify-between gap-3">
           <div>
-            <h1 className="font-editorial text-xl font-bold text-[#111814]">
+            <h1 className="font-editorial text-xl font-bold text-[#222222]">
               {editing.id ? 'Editar Reportagem' : 'Nova Reportagem'}
             </h1>
             <p className="text-xs text-stone-500">
@@ -216,7 +216,7 @@ export const AdminNewsEditor: React.FC = () => {
               type="button"
               disabled={saving}
               onClick={() => void handleSave('published')}
-              className="inline-flex items-center gap-1.5 px-4 py-2 bg-[#0C3B24] hover:bg-[#146C3E] text-white text-xs font-semibold rounded-lg"
+              className="inline-flex items-center gap-1.5 px-4 py-2 bg-[#006a4f] hover:bg-[#205d39] text-white text-xs font-semibold rounded-lg"
             >
               <Check className="w-3.5 h-3.5" />
               Publicar Agora
@@ -414,8 +414,8 @@ export const AdminNewsEditor: React.FC = () => {
 
             {/* Gemini AI Journalism Assistant */}
             <div className="bg-white border border-stone-200 rounded-xl p-4 space-y-3">
-              <div className="flex items-center gap-2 text-xs font-bold text-[#0C3B24]">
-                <Sparkles className="w-4 h-4 text-[#EA580C]" />
+              <div className="flex items-center gap-2 text-xs font-bold text-[#006a4f]">
+                <Sparkles className="w-4 h-4 text-[#ff5200]" />
                 <span>Assistente Editorial com IA</span>
               </div>
               <p className="text-[11px] text-stone-500">
@@ -459,7 +459,7 @@ export const AdminNewsEditor: React.FC = () => {
           <div className="fixed inset-0 z-50 bg-black/50 flex items-center justify-center p-4">
             <div className="bg-white rounded-2xl max-w-2xl w-full max-h-[85vh] overflow-y-auto p-6 space-y-4">
               <div className="flex justify-between items-center border-b border-stone-200 pb-3">
-                <span className="text-xs font-bold uppercase text-[#146C3E]">
+                <span className="text-xs font-bold uppercase text-[#205d39]">
                   Pré-visualização Editorial
                 </span>
                 <button
@@ -493,7 +493,7 @@ export const AdminNewsEditor: React.FC = () => {
     <div className="space-y-6">
       <div className="bg-white border border-stone-200 rounded-xl p-5 flex flex-wrap items-center justify-between gap-4">
         <div>
-          <h1 className="font-editorial text-2xl font-bold text-[#111814]">
+          <h1 className="font-editorial text-2xl font-bold text-[#222222]">
             Sistema de Notícias
           </h1>
           <p className="text-xs text-stone-500">
@@ -504,7 +504,7 @@ export const AdminNewsEditor: React.FC = () => {
         <button
           type="button"
           onClick={handleOpenNew}
-          className="inline-flex items-center gap-2 px-4 py-2.5 bg-[#0C3B24] hover:bg-[#146C3E] text-white text-xs font-semibold rounded-lg"
+          className="inline-flex items-center gap-2 px-4 py-2.5 bg-[#006a4f] hover:bg-[#205d39] text-white text-xs font-semibold rounded-lg"
         >
           <Plus className="w-4 h-4" />
           Nova Reportagem
@@ -525,7 +525,7 @@ export const AdminNewsEditor: React.FC = () => {
             onClick={() => setFilterStatus(id)}
             className={`px-3 py-1.5 text-xs font-semibold rounded-lg ${
               filterStatus === id
-                ? 'bg-[#0C3B24] text-white'
+                ? 'bg-[#006a4f] text-white'
                 : 'bg-white border border-stone-200 text-stone-700'
             }`}
           >
@@ -553,7 +553,7 @@ export const AdminNewsEditor: React.FC = () => {
                     {item.title}
                   </td>
                   <td className="py-3 px-4 text-stone-600">{item.category}</td>
-                  <td className="py-3 px-4 uppercase font-semibold text-[#146C3E]">
+                  <td className="py-3 px-4 uppercase font-semibold text-[#205d39]">
                     {item.status}
                   </td>
                   <td className="py-3 px-4 text-stone-500 max-w-xs truncate">{item.author}</td>

@@ -27,7 +27,7 @@ const FounderPortrait: React.FC<{ className?: string }> = ({ className = 'aspect
   if (failed) {
     return (
       <div
-        className={`${className} w-full bg-[#0C3B24] text-white flex flex-col items-center justify-center p-6 text-center`}
+        className={`${className} w-full bg-[#006a4f] text-white flex flex-col items-center justify-center p-6 text-center`}
       >
         <span className="font-editorial text-4xl font-bold tracking-tight">FF</span>
         <span className="text-xs uppercase tracking-widest text-emerald-200 mt-2">
@@ -65,10 +65,10 @@ export const FounderHomeSection: React.FC<{ onNavigate: (path: string) => void }
     <section className="max-w-[1320px] mx-auto px-4 md:px-6 border-t border-stone-200 pt-12 cv-auto">
       <div className="bg-white border border-stone-200 grid grid-cols-1 lg:grid-cols-12 items-stretch">
         {/* Left Editorial Portrait (4 cols) */}
-        <div className="lg:col-span-4 border-b lg:border-b-0 lg:border-r border-stone-200 flex flex-col justify-between bg-[#FAF9F6]/60">
+        <div className="lg:col-span-4 border-b lg:border-b-0 lg:border-r border-stone-200 flex flex-col justify-between bg-[#F7F7F7]/60">
           <FounderPortrait className="aspect-[4/5] lg:h-full lg:min-h-[380px]" />
           <div className="px-5 py-3.5 border-t border-stone-200 bg-white">
-            <p className="text-xs font-editorial italic text-stone-600">
+            <p className="text-xs font-editorial italic text-zinc-800">
               Fig. — Repórter Francisco Filho, comunicador independente e responsável pela Folha
               Serrana TV em Iracema-CE.
             </p>
@@ -78,28 +78,28 @@ export const FounderHomeSection: React.FC<{ onNavigate: (path: string) => void }
         {/* Right Editorial Profile Spread (8 cols) */}
         <div className="lg:col-span-8 p-6 sm:p-8 lg:p-10 flex flex-col justify-between gap-6 min-w-0">
           <div className="space-y-4">
-            <div className="flex flex-wrap items-center gap-2 text-[11px] font-bold uppercase tracking-widest text-[#146C3E]">
+            <div className="flex flex-wrap items-center gap-2 text-[11px] font-bold uppercase tracking-widest text-[#006a4f]">
               <span>Sobre Mim</span>
-              <span aria-hidden="true" className="text-stone-300">
+              <span aria-hidden="true" className="text-zinc-500">
                 ·
               </span>
               <span>Fundador & Repórter Responsável</span>
-              <span aria-hidden="true" className="text-stone-300">
+              <span aria-hidden="true" className="text-zinc-500">
                 ·
               </span>
-              <span className="text-[#C2410C]">Iracema — CE</span>
+              <span className="text-[#ff5200]">Iracema — CE</span>
             </div>
 
             <div className="space-y-1.5">
-              <h2 className="font-editorial text-2xl sm:text-3xl lg:text-4xl font-extrabold text-[#111412] tracking-tight text-balance">
+              <h2 className="font-editorial text-2xl sm:text-3xl lg:text-4xl font-extrabold text-[#111111] tracking-tight text-balance">
                 Francisco Filho
               </h2>
-              <p className="text-sm sm:text-base font-semibold text-stone-600">
+              <p className="text-sm sm:text-base font-bold text-[#006a4f]">
                 Repórter e responsável pela Folha Serrana TV
               </p>
             </div>
 
-            <div className="space-y-3 text-sm sm:text-[15px] text-stone-700 leading-relaxed max-w-2xl">
+            <div className="space-y-3 text-sm sm:text-[15px] text-[#1A1A1A] leading-relaxed max-w-2xl">
               <p>
                 Sou Francisco Filho, comunicador, repórter independente e produtor de conteúdo,
                 apaixonado pela comunicação e pelo compromisso de levar informação à população.
@@ -111,7 +111,7 @@ export const FounderHomeSection: React.FC<{ onNavigate: (path: string) => void }
               </p>
             </div>
 
-            <blockquote className="py-3.5 border-t border-b border-stone-200 font-editorial italic text-lg sm:text-xl text-[#0C3B24]">
+            <blockquote className="py-3.5 border-t border-b border-stone-200 font-editorial italic text-lg sm:text-xl text-[#006a4f]">
               “Folha Serrana TV – Um canal a serviço do povo!”
             </blockquote>
           </div>
@@ -122,20 +122,20 @@ export const FounderHomeSection: React.FC<{ onNavigate: (path: string) => void }
                 href={FOUNDER_WHATSAPP_URL}
                 target="_blank"
                 rel="noopener noreferrer"
-                className="flex items-center gap-2.5 p-2.5 border border-stone-200 hover:border-[#146C3E] transition-colors"
+                className="flex items-center gap-2.5 p-2.5 border border-stone-200 hover:border-[#205d39] transition-colors"
               >
-                <MessageCircle className="w-4 h-4 text-[#146C3E] shrink-0" />
+                <MessageCircle className="w-4 h-4 text-[#205d39] shrink-0" />
                 <span className="truncate">
-                  <strong className="text-[#111412]">WhatsApp:</strong> {FOUNDER_WHATSAPP_DISPLAY}
+                  <strong className="text-[#222222]">WhatsApp:</strong> {FOUNDER_WHATSAPP_DISPLAY}
                 </span>
               </a>
               <a
                 href={`mailto:${FOUNDER_EMAIL}`}
-                className="flex items-center gap-2.5 p-2.5 border border-stone-200 hover:border-[#146C3E] transition-colors"
+                className="flex items-center gap-2.5 p-2.5 border border-stone-200 hover:border-[#205d39] transition-colors"
               >
-                <Mail className="w-4 h-4 text-[#C2410C] shrink-0" />
+                <Mail className="w-4 h-4 text-[#ff5200] shrink-0" />
                 <span className="truncate">
-                  <strong className="text-[#111412]">E-mail:</strong> {FOUNDER_EMAIL}
+                  <strong className="text-[#222222]">E-mail:</strong> {FOUNDER_EMAIL}
                 </span>
               </a>
             </div>
@@ -146,7 +146,7 @@ export const FounderHomeSection: React.FC<{ onNavigate: (path: string) => void }
                   href={instagramUrl}
                   target="_blank"
                   rel="noopener noreferrer"
-                  className="inline-flex items-center gap-1.5 hover:text-[#146C3E] transition-colors"
+                  className="inline-flex items-center gap-1.5 hover:text-[#205d39] transition-colors"
                 >
                   <InstagramMiniIcon />
                   <span>@folhaserranatv</span>
@@ -155,7 +155,7 @@ export const FounderHomeSection: React.FC<{ onNavigate: (path: string) => void }
                   href={facebookUrl}
                   target="_blank"
                   rel="noopener noreferrer"
-                  className="inline-flex items-center gap-1.5 hover:text-[#146C3E] transition-colors"
+                  className="inline-flex items-center gap-1.5 hover:text-[#205d39] transition-colors"
                 >
                   <FacebookMiniIcon />
                   <span>@folhaserranatv</span>
@@ -168,7 +168,7 @@ export const FounderHomeSection: React.FC<{ onNavigate: (path: string) => void }
                   onNavigate('/sobre');
                   window.scrollTo({ top: 0, behavior: 'smooth' });
                 }}
-                className="inline-flex items-center gap-2 px-4 py-2.5 bg-[#0C3B24] hover:bg-[#146C3E] text-white text-xs font-semibold transition-colors whitespace-nowrap"
+                className="inline-flex items-center gap-2 px-4 py-2.5 bg-[#006a4f] hover:bg-[#205d39] text-white text-xs font-semibold transition-colors whitespace-nowrap"
               >
                 Ler Biografia Completa
                 <ArrowRight className="w-3.5 h-3.5" />
@@ -195,28 +195,28 @@ export const FounderFullPage: React.FC<{ onBack: () => void }> = ({ onBack }) =>
       <button
         type="button"
         onClick={onBack}
-        className="inline-flex items-center gap-2 text-xs font-semibold text-[#0C3B24] hover:underline"
+        className="inline-flex items-center gap-2 text-xs font-semibold text-[#006a4f] hover:underline"
       >
         <ArrowLeft className="w-4 h-4" />
         Voltar para a Capa
       </button>
 
-      <header className="border-b-2 border-[#111412] pb-6 space-y-3 max-w-4xl">
-        <div className="flex flex-wrap items-center gap-2 text-xs font-bold uppercase tracking-widest text-[#146C3E]">
+      <header className="border-b-2 border-[#111111] pb-6 space-y-3 max-w-4xl">
+        <div className="flex flex-wrap items-center gap-2 text-xs font-bold uppercase tracking-widest text-[#006a4f]">
           <span>Institucional</span>
-          <span aria-hidden="true" className="text-stone-300">
+          <span aria-hidden="true" className="text-zinc-500">
             ·
           </span>
           <span>Jornalismo Independente</span>
-          <span aria-hidden="true" className="text-stone-300">
+          <span aria-hidden="true" className="text-zinc-500">
             ·
           </span>
-          <span className="text-[#C2410C]">Iracema — CE</span>
+          <span className="text-[#ff5200]">Iracema — CE</span>
         </div>
-        <h1 className="font-editorial text-3xl sm:text-4xl lg:text-5xl font-extrabold text-[#111412] tracking-tight leading-tight text-balance">
+        <h1 className="font-editorial text-3xl sm:text-4xl lg:text-5xl font-extrabold text-[#111111] tracking-tight leading-tight text-balance">
           Sobre Mim – Francisco Filho
         </h1>
-        <p className="text-base sm:text-lg font-medium text-stone-600">
+        <p className="text-base sm:text-lg font-bold text-[#006a4f]">
           Repórter e responsável pela Folha Serrana TV
         </p>
       </header>
@@ -226,64 +226,64 @@ export const FounderFullPage: React.FC<{ onBack: () => void }> = ({ onBack }) =>
         <aside className="lg:col-span-5 space-y-6 lg:sticky lg:top-24 min-w-0">
           <figure className="bg-white border border-stone-200 overflow-hidden">
             <FounderPortrait className="aspect-[4/5]" />
-            <figcaption className="px-5 py-3.5 border-t border-stone-200 text-xs font-editorial italic text-stone-600">
+            <figcaption className="px-5 py-3.5 border-t border-stone-200 text-xs font-editorial italic text-zinc-800">
               Fig. — Repórter Francisco Filho, responsável pela Folha Serrana TV.
             </figcaption>
           </figure>
 
           <div className="bg-white border border-stone-200 p-6 space-y-4">
             <div className="border-b border-stone-200 pb-3">
-              <p className="text-[11px] font-bold uppercase tracking-widest text-[#C2410C]">
+              <p className="text-[11px] font-bold uppercase tracking-widest text-[#ff5200]">
                 Atendimento & Pautas
               </p>
-              <h2 className="font-editorial text-xl font-bold text-[#111412] mt-0.5">
+              <h2 className="font-editorial text-xl font-bold text-[#222222] mt-0.5">
                 Contato direto
               </h2>
             </div>
 
             <dl className="divide-y divide-stone-200 text-sm">
               <div className="py-3 flex items-center justify-between gap-3">
-                <dt className="text-stone-500 font-medium">WhatsApp</dt>
-                <dd className="font-semibold text-[#111412] text-right">
+                <dt className="text-zinc-700 font-semibold">WhatsApp</dt>
+                <dd className="font-semibold text-[#1A1A1A] text-right">
                   <a
                     href={FOUNDER_WHATSAPP_URL}
                     target="_blank"
                     rel="noopener noreferrer"
-                    className="text-[#146C3E] hover:underline"
+                    className="text-[#006a4f] hover:underline"
                   >
                     {FOUNDER_WHATSAPP_DISPLAY}
                   </a>
                 </dd>
               </div>
               <div className="py-3 flex items-center justify-between gap-3">
-                <dt className="text-stone-500 font-medium">E-mail</dt>
-                <dd className="font-semibold text-[#111412] text-right break-all">
-                  <a href={`mailto:${FOUNDER_EMAIL}`} className="hover:text-[#146C3E] hover:underline">
+                <dt className="text-zinc-700 font-semibold">E-mail</dt>
+                <dd className="font-semibold text-[#1A1A1A] text-right break-all">
+                  <a href={`mailto:${FOUNDER_EMAIL}`} className="hover:text-[#006a4f] hover:underline">
                     {FOUNDER_EMAIL}
                   </a>
                 </dd>
               </div>
               <div className="py-3 flex items-center justify-between gap-3">
-                <dt className="text-stone-500 font-medium">Instagram</dt>
-                <dd className="font-semibold text-[#111412] text-right">
+                <dt className="text-zinc-700 font-semibold">Instagram</dt>
+                <dd className="font-semibold text-[#1A1A1A] text-right">
                   <a
                     href={instagramUrl}
                     target="_blank"
                     rel="noopener noreferrer"
-                    className="hover:text-[#146C3E] hover:underline"
+                    className="hover:text-[#006a4f] hover:underline"
                   >
                     @folhaserranatv
                   </a>
                 </dd>
               </div>
               <div className="py-3 flex items-center justify-between gap-3">
-                <dt className="text-stone-500 font-medium">Facebook</dt>
-                <dd className="font-semibold text-[#111412] text-right">
+                <dt className="text-zinc-700 font-semibold">Facebook</dt>
+                <dd className="font-semibold text-[#1A1A1A] text-right">
                   <a
                     href={facebookUrl}
                     target="_blank"
                     rel="noopener noreferrer"
-                    className="hover:text-[#146C3E] hover:underline"
+                    className="hover:text-[#006a4f] hover:underline"
                   >
                     @folhaserranatv
                   </a>
@@ -295,7 +295,7 @@ export const FounderFullPage: React.FC<{ onBack: () => void }> = ({ onBack }) =>
               href={FOUNDER_WHATSAPP_URL}
               target="_blank"
               rel="noopener noreferrer"
-              className="w-full inline-flex items-center justify-center gap-2 py-2.5 px-4 bg-[#0C3B24] hover:bg-[#146C3E] text-white text-xs font-semibold transition-colors"
+              className="w-full inline-flex items-center justify-center gap-2 py-2.5 px-4 bg-[#006a4f] hover:bg-[#205d39] text-white text-xs font-semibold transition-colors"
             >
               <MessageCircle className="w-4 h-4" />
               Falar com Francisco Filho no WhatsApp
@@ -304,8 +304,8 @@ export const FounderFullPage: React.FC<{ onBack: () => void }> = ({ onBack }) =>
         </aside>
 
         {/* Right Editorial Biography Column (7 cols) */}
-        <div className="lg:col-span-7 space-y-6 text-base md:text-[17px] leading-[1.82] text-stone-800 max-w-prose min-w-0">
-          <p className="first-letter:text-5xl first-letter:font-editorial first-letter:font-bold first-letter:float-left first-letter:mr-3 first-letter:mt-1 first-letter:text-[#0C3B24]">
+        <div className="lg:col-span-7 space-y-6 text-base md:text-[17px] leading-[1.82] text-[#1A1A1A] max-w-prose min-w-0">
+          <p className="first-letter:text-5xl first-letter:font-editorial first-letter:font-bold first-letter:float-left first-letter:mr-3 first-letter:mt-1 first-letter:text-[#006a4f]">
             Sou Francisco Filho, comunicador, repórter independente e produtor de conteúdo,
             apaixonado pela comunicação e pelo compromisso de levar informação à população.
           </p>
@@ -324,7 +324,7 @@ export const FounderFullPage: React.FC<{ onBack: () => void }> = ({ onBack }) =>
             e dar visibilidade aos assuntos que fazem parte do cotidiano da nossa gente.
           </p>
 
-          <blockquote className="my-8 py-5 border-t border-b border-stone-300 font-editorial italic text-xl md:text-2xl text-[#0C3B24] leading-snug">
+          <blockquote className="my-8 py-5 border-t border-b border-stone-300 font-editorial italic text-xl md:text-2xl text-[#006a4f] leading-snug">
             “Folha Serrana TV – Um canal a serviço do povo!”
           </blockquote>
 
@@ -342,13 +342,13 @@ export const FounderFullPage: React.FC<{ onBack: () => void }> = ({ onBack }) =>
           </p>
 
           <div className="mt-8 bg-white border border-stone-200 p-6 space-y-3">
-            <p className="text-xs font-bold uppercase tracking-widest text-[#146C3E]">
+            <p className="text-xs font-bold uppercase tracking-widest text-[#006a4f]">
               Responsável Editorial
             </p>
-            <p className="font-editorial text-xl font-bold text-[#111412]">
+            <p className="font-editorial text-xl font-bold text-[#111111]">
               Responsável: Repórter Francisco Filho
             </p>
-            <p className="text-sm text-stone-600">
+            <p className="text-sm text-[#1A1A1A] font-medium">
               Folha Serrana TV – Compromisso com a informação, a verdade e o povo de Iracema – CE.
             </p>
           </div>

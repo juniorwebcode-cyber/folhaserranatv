@@ -8,7 +8,7 @@
     { "source": "/sitemap.xml", "destination": "/api/index?route=sitemap" },
     { "source": "/robots.txt", "destination": "/api/index?route=robots" },
     {
-      "source": "/((?!api/|src/assets/|assets/|sw\\.js|workbox-.*|manifest\\.webmanifest|manifest\\.json|pwa-.*\\.png|apple-touch-icon\\.png|icon\\.svg).*)",
+      "source": "/((?!api/|src/assets/|assets/|logos/|sw\\.js|registerSW\\.js|workbox-.*|manifest\\.webmanifest|manifest\\.json|pwa-.*\\.png|apple-touch-icon\\.png|icon\\.svg|favicon\\.ico).*)",
       "destination": "/index.html"
     }
   ],
@@ -21,9 +21,15 @@
       ]
     },
     {
-      "source": "/(sw\\.js|manifest\\.webmanifest)",
+      "source": "/(sw\\.js|registerSW\\.js|manifest\\.webmanifest)",
       "headers": [
         { "key": "Cache-Control", "value": "no-cache, no-store, must-revalidate" }
+      ]
+    },
+    {
+      "source": "/(logos|src/assets|assets)/(.*)",
+      "headers": [
+        { "key": "Cache-Control", "value": "public, max-age=31536000, immutable" }
       ]
     }
   ]
