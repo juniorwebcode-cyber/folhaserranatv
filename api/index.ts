@@ -30,6 +30,7 @@ const SECRET_FILE_PATH = '/tmp/fstv_session_secret.key';
 const CLAIMED_ADMIN_FILE_PATH = '/tmp/fstv_claimed_admin.json';
 const ADMIN_COOKIE_NAME = 'fstv_admin_token';
 const PORTAL_SYNC_BLOB_PATH = 'folha-serrana/portal-sync.json';
+const PORTAL_SYNC_FILE_PATH = '/tmp/fstv_portal_sync.json';
 
 function getSessionSecret(): string {
   if (process.env.ADMIN_SESSION_SECRET && process.env.ADMIN_SESSION_SECRET.trim().length >= 16) {
@@ -74,6 +75,32 @@ interface ClaimedAdminStore {
 
 let claimedAdminMemory: ClaimedAdminStore | null = null;
 let portalSyncMemory: { updatedAt: string; slices: Record<string, unknown> } | null = null;
+
+function readPortalSyncFile(): { updatedAt: string; slices: Record<string, unknown> } | null {
+  if (portalSyncMemory) return portalSyncMemory;
+  try {
+    if (fs.existsSync(PORTAL_SYNC_FILE_PATH)) {
+      const raw = fs.readFileSync(PORTAL_SYNC_FILE_PATH, 'utf8');
+      const parsed = JSON.parse(raw) as { updatedAt: string; slices: Record<string, unknown> };
+      if (parsed && typeof parsed.slices === 'object') {
+        portalSyncMemory = parsed;
+        return parsed;
+      }
+    }
+  } catch {
+    // ignore read error on ephemeral fs
+  }
+  return null;
+}
+
+function writePortalSyncFile(payload: { updatedAt: string; slices: Record<string, unknown> }): void {
+  portalSyncMemory = payload;
+  try {
+    fs.writeFileSync(PORTAL_SYNC_FILE_PATH, JSON.stringify(payload), { mode: 0o600 });
+  } catch {
+    // fallback safely to memory if fs is read-only
+  }
+}
 
 function readClaimedAdmin(): ClaimedAdminStore | null {
   if (claimedAdminMemory) return claimedAdminMemory;
@@ -645,8 +672,9 @@ apiRouter.post('/admin/auth/change-password', requireAdminAuth, (req: Authentica
 
 apiRouter.get('/portal-sync', async (_req: Request, res: Response) => {
   res.setHeader('Cache-Control', 'no-store');
-  if (portalSyncMemory) {
-    res.json({ configured: Boolean(process.env.BLOB_READ_WRITE_TOKEN), ...portalSyncMemory });
+  const cached = readPortalSyncFile();
+  if (cached) {
+    res.json({ configured: Boolean(process.env.BLOB_READ_WRITE_TOKEN), ...cached });
     return;
   }
   if (process.env.BLOB_READ_WRITE_TOKEN) {
@@ -658,7 +686,7 @@ apiRouter.get('/portal-sync', async (_req: Request, res: Response) => {
         if (blobRes.ok) {
           const parsed = (await blobRes.json()) as { updatedAt: string; slices: Record<string, unknown> };
           if (parsed && typeof parsed.slices === 'object') {
-            portalSyncMemory = parsed;
+            writePortalSyncFile(parsed);
             res.json({ configured: true, ...parsed });
             return;
           }
@@ -682,14 +710,15 @@ apiRouter.post('/portal-sync', requireAdminAuth, async (req: AuthenticatedReques
     return;
   }
 
+  const existing = readPortalSyncFile();
   const nextPayload = {
     updatedAt: new Date().toISOString(),
     slices: {
-      ...(portalSyncMemory?.slices || {}),
+      ...(existing?.slices || {}),
       ...(slices as Record<string, unknown>),
     },
   };
-  portalSyncMemory = nextPayload;
+  writePortalSyncFile(nextPayload);
 
   let persistedToBlob = false;
   if (process.env.BLOB_READ_WRITE_TOKEN) {
@@ -1138,19 +1167,57 @@ apiRouter.get('/weather', async (_req: Request, res: Response) => {
 
   try {
     const url =
-      'https://api.open-meteo.com/v1/forecast?latitude=-5.8092&longitude=-38.3039&current=temperature_2m,relative_humidity_2m,weather_code,wind_speed_10m&daily=temperature_2m_max,temperature_2m_min&timezone=America%2FFortaleza&forecast_days=1';
+      'https://api.open-meteo.com/v1/forecast?latitude=-5.8092&longitude=-38.3039&current=temperature_2m,apparent_temperature,relative_humidity_2m,weather_code,wind_speed_10m&hourly=temperature_2m,precipitation_probability,uv_index&daily=temperature_2m_max,temperature_2m_min,uv_index_max&timezone=America%2FFortaleza&forecast_days=4';
     const response = await fetch(url, { signal: AbortSignal.timeout(5000) });
     if (!response.ok) throw new Error('Weather API unavailable');
     const json = await response.json();
 
+    const tempNow = Math.round(json.current?.temperature_2m ?? 31);
+    const apparentTemp = Math.round(json.current?.apparent_temperature ?? tempNow + 2);
+    const uvMax = Number(json.daily?.uv_index_max?.[0] ?? json.hourly?.uv_index?.[13] ?? 7);
+    const uvLabel =
+      uvMax >= 11
+        ? 'Extremo'
+        : uvMax >= 8
+        ? 'Muito alto'
+        : uvMax >= 6
+        ? 'Alto'
+        : uvMax >= 3
+        ? 'Moderado'
+        : 'Baixo';
+
+    const hTemp: number[] = Array.isArray(json.hourly?.temperature_2m)
+      ? json.hourly.temperature_2m
+      : [];
+    const hRain: number[] = Array.isArray(json.hourly?.precipitation_probability)
+      ? json.hourly.precipitation_probability
+      : [];
+
     const payload = {
       city: 'Iracema — CE',
-      temperature: Math.round(json.current?.temperature_2m ?? 0),
+      temperature: tempNow,
+      apparentTemperature: apparentTemp,
       humidity: json.current?.relative_humidity_2m ?? null,
       windSpeed: Math.round(json.current?.wind_speed_10m ?? 0),
       weatherCode: json.current?.weather_code ?? 0,
-      maxTemp: Math.round(json.daily?.temperature_2m_max?.[0] ?? 0),
-      minTemp: Math.round(json.daily?.temperature_2m_min?.[0] ?? 0),
+      maxTemp: Math.round(json.daily?.temperature_2m_max?.[0] ?? tempNow + 2),
+      minTemp: Math.round(json.daily?.temperature_2m_min?.[0] ?? tempNow - 8),
+      uvIndex: Math.round(uvMax),
+      uvLabel,
+      periods: {
+        morning: {
+          temp: Math.round(hTemp[9] ?? tempNow - 4),
+          rainChance: Math.round(hRain[9] ?? 10),
+        },
+        afternoon: {
+          temp: Math.round(hTemp[15] ?? json.daily?.temperature_2m_max?.[0] ?? tempNow + 2),
+          rainChance: Math.round(hRain[15] ?? 5),
+        },
+        night: {
+          temp: Math.round(hTemp[21] ?? tempNow - 5),
+          rainChance: Math.round(hRain[21] ?? 15),
+        },
+      },
       updatedAt: new Date().toISOString(),
     };
     weatherCache = { data: payload, expiresAt: Date.now() + 15 * 60 * 1000 };

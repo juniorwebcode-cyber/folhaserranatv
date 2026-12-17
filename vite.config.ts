@@ -17,11 +17,17 @@ export default defineConfig(() => {
       VitePWA({
         registerType: 'autoUpdate',
         includeAssets: [
+          'favicon.ico',
+          'favicon-16x16.png',
+          'favicon-32x32.png',
+          'favicon-48x48.png',
+          'favicon-96x96.png',
           'apple-touch-icon.png',
           'icon.svg',
           'pwa-192x192.png',
           'pwa-512x512.png',
           'pwa-maskable-512x512.png',
+          'logo-oficial-folha-serrana.png',
         ],
         manifest: {
           id: '/',

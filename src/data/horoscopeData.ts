@@ -4,6 +4,9 @@ export interface ZodiacSign {
   dates: string;
   symbol: string;
   element: 'Fogo' | 'Terra' | 'Ar' | 'Água';
+  ruler: string;
+  backdropUrl: string;
+  focalPosition: string;
   summary: string;
   love: string;
   career: string;
@@ -12,13 +15,25 @@ export interface ZodiacSign {
   luckyNumber: number;
 }
 
+const ASTRO_IMAGES = {
+  fogoSolar: '/src/assets/images/astro_fogo_solar_1797514411095.jpg',
+  terraSerra: '/src/assets/images/astro_terra_serra_1797514412999.jpg',
+  arCeleste: '/src/assets/images/astro_ar_celeste_1797514411151.jpg',
+  aguaLunar: '/src/assets/images/astro_agua_lunar_1797514411863.jpg',
+  eclipseDourado: '/src/assets/images/astro_eclipse_dourado_1797514412797.jpg',
+  observatorioCosmos: '/src/assets/images/astro_observatorio_cosmos_1797514411650.jpg',
+} as const;
+
 export const ZODIAC_SIGNS: ZodiacSign[] = [
   {
     id: 'aries',
     name: 'Áries',
-    dates: '21 mar - 20 abr',
+    dates: '21 mar – 20 abr',
     symbol: '♈',
     element: 'Fogo',
+    ruler: 'Marte',
+    backdropUrl: ASTRO_IMAGES.fogoSolar,
+    focalPosition: 'object-bottom',
     summary: 'Sua energia e coragem estarão em alta para iniciar projetos pessoais e profissionais em Iracema e região.',
     love: 'Momento de diálogo sincero no relacionamento. Se estiver solteiro(a), uma surpresa agradável pode surgir.',
     career: 'Sua liderança natural se destacará em reuniões e decisões importantes hoje.',
@@ -29,9 +44,12 @@ export const ZODIAC_SIGNS: ZodiacSign[] = [
   {
     id: 'touro',
     name: 'Touro',
-    dates: '21 abr - 20 mai',
+    dates: '21 abr – 20 mai',
     symbol: '♉',
     element: 'Terra',
+    ruler: 'Vênus',
+    backdropUrl: ASTRO_IMAGES.terraSerra,
+    focalPosition: 'object-bottom',
     summary: 'Foco na estabilidade financeira e em investimentos sólidos para o seu negócio ou família.',
     love: 'A cumplicidade e o carinho trazem paz ao coração. Aproveite o momento em família.',
     career: 'Sua persistência trará excelentes resultados práticos e reconhecimento no trabalho.',
@@ -42,9 +60,12 @@ export const ZODIAC_SIGNS: ZodiacSign[] = [
   {
     id: 'gemeos',
     name: 'Gêmeos',
-    dates: '21 mai - 20 jun',
+    dates: '21 mai – 20 jun',
     symbol: '♊',
     element: 'Ar',
+    ruler: 'Mercúrio',
+    backdropUrl: ASTRO_IMAGES.arCeleste,
+    focalPosition: 'object-top',
     summary: 'A comunicação fluirá com facilidade. Excelente dia para parcerias, estudos e troca de ideias.',
     love: 'Conversas divertidas e leves fortalecem os laços afetivos.',
     career: 'Sua versatilidade ajudará a resolver pendências complexas com rapidez.',
@@ -55,9 +76,12 @@ export const ZODIAC_SIGNS: ZodiacSign[] = [
   {
     id: 'cancer',
     name: 'Câncer',
-    dates: '21 jun - 21 jul',
+    dates: '21 jun – 21 jul',
     symbol: '♋',
     element: 'Água',
+    ruler: 'Lua',
+    backdropUrl: ASTRO_IMAGES.aguaLunar,
+    focalPosition: 'object-top',
     summary: 'Sua intuição estará aguçada, guiando decisões importantes na vida pessoal e doméstica.',
     love: 'Demonstre afeto por quem você ama; gestos simples fazem toda a diferença.',
     career: 'Sua dedicação aos detalhes inspira confiança na equipe.',
@@ -68,9 +92,12 @@ export const ZODIAC_SIGNS: ZodiacSign[] = [
   {
     id: 'leao',
     name: 'Leão',
-    dates: '22 jul - 22 ago',
+    dates: '22 jul – 22 ago',
     symbol: '♌',
     element: 'Fogo',
+    ruler: 'Sol',
+    backdropUrl: ASTRO_IMAGES.eclipseDourado,
+    focalPosition: 'object-center',
     summary: 'Carisma em alta! Suas ideias ganham destaque e atraem olhares admirados ao seu redor.',
     love: 'Paixão e entusiasmo renovam o clima a dois. Aproveite a noite.',
     career: 'Oportunidade de brilhar em projetos criativos ou apresentações públicas.',
@@ -81,9 +108,12 @@ export const ZODIAC_SIGNS: ZodiacSign[] = [
   {
     id: 'virgem',
     name: 'Virgem',
-    dates: '23 ago - 22 set',
+    dates: '23 ago – 22 set',
     symbol: '♍',
     element: 'Terra',
+    ruler: 'Mercúrio',
+    backdropUrl: ASTRO_IMAGES.terraSerra,
+    focalPosition: 'object-top',
     summary: 'Organização e planejamento serão seus maiores aliados para cumprir todas as metas do dia.',
     love: 'Harmonia e companheirismo predominam nas conversas a dois.',
     career: 'Sua atenção aos mínimos detalhes evitará erros e garantirá o sucesso.',
@@ -94,9 +124,12 @@ export const ZODIAC_SIGNS: ZodiacSign[] = [
   {
     id: 'libra',
     name: 'Libra',
-    dates: '23 set - 22 out',
+    dates: '23 set – 22 out',
     symbol: '♎',
     element: 'Ar',
+    ruler: 'Vênus',
+    backdropUrl: ASTRO_IMAGES.arCeleste,
+    focalPosition: 'object-center',
     summary: 'Busque o equilíbrio em suas decisões. O dia favorece acordos e resolução de impasses.',
     love: 'Romantismo e charme em evidência. Excelente para jantares ou encontros.',
     career: 'Negociações e parcerias comerciais caminham para um desfecho positivo.',
@@ -107,9 +140,12 @@ export const ZODIAC_SIGNS: ZodiacSign[] = [
   {
     id: 'escorpiao',
     name: 'Escorpião',
-    dates: '23 out - 21 nov',
+    dates: '23 out – 21 nov',
     symbol: '♏',
     element: 'Água',
+    ruler: 'Plutão',
+    backdropUrl: ASTRO_IMAGES.observatorioCosmos,
+    focalPosition: 'object-center',
     summary: 'Transformações positivas estão a caminho. Confie no seu instinto para dar novos passos.',
     love: 'Intensidade e profundidade emocional fortalecem a relação.',
     career: 'Foco total nos objetivos estratégicos traz conquistas financeiras.',
@@ -120,9 +156,12 @@ export const ZODIAC_SIGNS: ZodiacSign[] = [
   {
     id: 'sagitario',
     name: 'Sagitário',
-    dates: '22 nov - 21 dez',
+    dates: '22 nov – 21 dez',
     symbol: '♐',
     element: 'Fogo',
+    ruler: 'Júpiter',
+    backdropUrl: ASTRO_IMAGES.fogoSolar,
+    focalPosition: 'object-top',
     summary: 'Otimismo e vontade de expandir horizontes. Dia propício para planejar viagens ou novos estudos.',
     love: 'Bom humor e leveza conquistam quem está ao seu lado.',
     career: 'Novas perspectivas profissionais trazem entusiasmo e motivação.',
@@ -133,9 +172,12 @@ export const ZODIAC_SIGNS: ZodiacSign[] = [
   {
     id: 'capricornio',
     name: 'Capricórnio',
-    dates: '22 dez - 20 jan',
+    dates: '22 dez – 20 jan',
     symbol: '♑',
     element: 'Terra',
+    ruler: 'Saturno',
+    backdropUrl: ASTRO_IMAGES.observatorioCosmos,
+    focalPosition: 'object-[center_28%]',
     summary: 'Disciplina e foco absoluto em suas metas de longo prazo trarão recompensas duradouras.',
     love: 'Demonstre seus sentimentos com atitudes concretas e lealdade.',
     career: 'Reconhecimento de superiores ou parceiros de negócios pelo seu empenho.',
@@ -146,9 +188,12 @@ export const ZODIAC_SIGNS: ZodiacSign[] = [
   {
     id: 'aquario',
     name: 'Aquário',
-    dates: '21 jan - 19 fev',
+    dates: '21 jan – 19 fev',
     symbol: '♒',
     element: 'Ar',
+    ruler: 'Urano',
+    backdropUrl: ASTRO_IMAGES.arCeleste,
+    focalPosition: 'object-bottom',
     summary: 'Ideias inovadoras e espírito colaborativo. Excelente para conectar-se com amigos e comunidade.',
     love: 'Conversas estimulantes aproximam você de pessoas com interesses em comum.',
     career: 'Projetos criativos e tecnológicos encontram terreno fértil para crescer.',
@@ -159,9 +204,12 @@ export const ZODIAC_SIGNS: ZodiacSign[] = [
   {
     id: 'peixes',
     name: 'Peixes',
-    dates: '20 fev - 20 mar',
+    dates: '20 fev – 20 mar',
     symbol: '♓',
     element: 'Água',
+    ruler: 'Netuno',
+    backdropUrl: ASTRO_IMAGES.aguaLunar,
+    focalPosition: 'object-bottom',
     summary: 'Sensibilidade e empatia em alta. Sua intuição artística e espiritual trará belas inspirações.',
     love: 'Momento mágico de conexão emocional e carinho sincero.',
     career: 'Sua criatividade será diferencial em trabalhos em equipe ou artísticos.',

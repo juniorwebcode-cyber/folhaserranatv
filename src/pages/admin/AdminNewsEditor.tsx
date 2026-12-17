@@ -1,13 +1,17 @@
-import React, { useState } from 'react';
+import React, { useRef, useState } from 'react';
 import {
+  AlertTriangle,
   Archive,
   Check,
+  Download,
   Edit3,
   Eye,
   Loader2,
   Plus,
+  RefreshCw,
   Sparkles,
   Trash2,
+  Upload,
 } from 'lucide-react';
 import { DeviceUploadField } from '../../components/DeviceUploadField';
 import { usePortal } from '../../context/PortalContext';
@@ -47,7 +51,18 @@ const EMPTY_ARTICLE: NewsArticle = {
 };
 
 export const AdminNewsEditor: React.FC = () => {
-  const { state, saveItem, deleteItem, firebaseUser, adminSession } = usePortal();
+  const {
+    state,
+    saveItem,
+    deleteItem,
+    firebaseUser,
+    adminSession,
+    firestoreQuotaExceeded,
+    lastFirestoreError,
+    refreshPublicData,
+    refreshAdminData,
+    importNewsBatch,
+  } = usePortal();
   const [editing, setEditing] = useState<NewsArticle | null>(null);
   const [previewOpen, setPreviewOpen] = useState(false);
   const [filterStatus, setFilterStatus] = useState<string>('all');
@@ -59,6 +74,9 @@ export const AdminNewsEditor: React.FC = () => {
   const [aiError, setAiError] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
   const [saveMsg, setSaveMsg] = useState<string | null>(null);
+  const [syncingNews, setSyncingNews] = useState(false);
+  const [listNotice, setListNotice] = useState<string | null>(null);
+  const importInputRef = useRef<HTMLInputElement | null>(null);
 
   const newsCategories = state.categories.filter((c) => c.type === 'news');
   const filteredNews = sortNewsNewestFirst(
@@ -76,6 +94,57 @@ export const AdminNewsEditor: React.FC = () => {
     });
     setSaveMsg(null);
     setAiError(null);
+  };
+
+  const handleForceSync = async () => {
+    setSyncingNews(true);
+    setListNotice(null);
+    try {
+      await refreshPublicData(true);
+      if (firebaseUser) {
+        await refreshAdminData(true);
+      }
+      setListNotice('Sincronização com o Firestore concluída.');
+    } catch {
+      setListNotice('Não foi possível consultar o Firestore no momento.');
+    } finally {
+      setSyncingNews(false);
+    }
+  };
+
+  const handleExportJson = () => {
+    const payload = JSON.stringify(sortNewsNewestFirst(state.news), null, 2);
+    const blob = new Blob([payload], { type: 'application/json;charset=utf-8' });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = `folha-serrana-noticias-${new Date().toISOString().slice(0, 10)}.json`;
+    a.click();
+    URL.revokeObjectURL(url);
+    setListNotice(`Backup exportado com ${state.news.length} matéria(s).`);
+  };
+
+  const handleImportJsonFile = async (evt: React.ChangeEvent<HTMLInputElement>) => {
+    const file = evt.target.files?.[0];
+    evt.target.value = '';
+    if (!file) return;
+    try {
+      const text = await file.text();
+      const parsed = JSON.parse(text);
+      const list = Array.isArray(parsed)
+        ? parsed
+        : Array.isArray(parsed?.news)
+        ? parsed.news
+        : [];
+      if (list.length === 0) {
+        setListNotice('O arquivo JSON selecionado não contém matérias válidas.');
+        return;
+      }
+      const { imported } = await importNewsBatch(list as NewsArticle[]);
+      setListNotice(`${imported} matéria(s) restaurada(s) e colocada(s) no topo do portal.`);
+    } catch {
+      setListNotice('Erro ao ler o arquivo JSON de notícias.');
+    }
   };
 
   const handleRunAi = async () => {
@@ -496,6 +565,45 @@ export const AdminNewsEditor: React.FC = () => {
 
   return (
     <div className="space-y-6">
+      {firestoreQuotaExceeded && (
+        <div className="bg-amber-50 border border-amber-300 rounded-xl p-4 flex flex-wrap items-center justify-between gap-3 text-xs text-amber-950">
+          <div className="flex items-start gap-2.5 max-w-3xl">
+            <AlertTriangle className="w-4 h-4 text-amber-600 shrink-0 mt-0.5" />
+            <div>
+              <p className="font-bold">
+                Cota diária gratuita do Firebase Firestore atingida no Google Cloud (429 RESOURCE_EXHAUSTED)
+              </p>
+              <p className="text-amber-900/90 mt-0.5">
+                {lastFirestoreError ||
+                  'Enquanto o limite gratuito diário não reinicia, o portal preserva o cache local e a sincronização do servidor. Se você tiver um backup JSON das matérias publicadas, use "Importar JSON" ao lado.'}
+              </p>
+            </div>
+          </div>
+          <button
+            type="button"
+            disabled={syncingNews}
+            onClick={() => void handleForceSync()}
+            className="inline-flex items-center gap-1.5 px-3 py-1.5 bg-amber-900 text-white font-semibold rounded-lg hover:bg-amber-800 disabled:opacity-60"
+          >
+            <RefreshCw className={`w-3.5 h-3.5 ${syncingNews ? 'animate-spin' : ''}`} />
+            Tentar Sincronizar Agora
+          </button>
+        </div>
+      )}
+
+      {listNotice && (
+        <div className="bg-emerald-50 border border-emerald-200 text-emerald-950 text-xs font-medium px-4 py-2.5 rounded-xl flex items-center justify-between gap-3">
+          <span>{listNotice}</span>
+          <button
+            type="button"
+            onClick={() => setListNotice(null)}
+            className="text-emerald-800 hover:underline font-semibold"
+          >
+            Fechar
+          </button>
+        </div>
+      )}
+
       <div className="bg-white border border-stone-200 rounded-xl p-5 flex flex-wrap items-center justify-between gap-4">
         <div>
           <h1 className="font-editorial text-2xl font-bold text-[#222222]">
@@ -506,14 +614,51 @@ export const AdminNewsEditor: React.FC = () => {
           </p>
         </div>
 
-        <button
-          type="button"
-          onClick={handleOpenNew}
-          className="inline-flex items-center gap-2 px-4 py-2.5 bg-[#006a4f] hover:bg-[#205d39] text-white text-xs font-semibold rounded-lg"
-        >
-          <Plus className="w-4 h-4" />
-          Nova Reportagem
-        </button>
+        <div className="flex flex-wrap items-center gap-2">
+          <input
+            ref={importInputRef}
+            type="file"
+            accept="application/json,.json"
+            onChange={(e) => void handleImportJsonFile(e)}
+            className="hidden"
+          />
+          <button
+            type="button"
+            disabled={syncingNews}
+            onClick={() => void handleForceSync()}
+            className="inline-flex items-center gap-1.5 px-3 py-2 border border-stone-200 bg-white hover:bg-stone-50 text-stone-700 text-xs font-semibold rounded-lg disabled:opacity-60"
+            title="Forçar nova leitura das notícias no Firebase Firestore"
+          >
+            <RefreshCw className={`w-3.5 h-3.5 ${syncingNews ? 'animate-spin' : ''}`} />
+            Sincronizar Firestore
+          </button>
+          <button
+            type="button"
+            onClick={handleExportJson}
+            className="inline-flex items-center gap-1.5 px-3 py-2 border border-stone-200 bg-white hover:bg-stone-50 text-stone-700 text-xs font-semibold rounded-lg"
+            title="Baixar cópia de segurança (JSON) de todas as notícias"
+          >
+            <Download className="w-3.5 h-3.5" />
+            Exportar JSON
+          </button>
+          <button
+            type="button"
+            onClick={() => importInputRef.current?.click()}
+            className="inline-flex items-center gap-1.5 px-3 py-2 border border-stone-200 bg-white hover:bg-stone-50 text-stone-700 text-xs font-semibold rounded-lg"
+            title="Restaurar matérias de um arquivo JSON"
+          >
+            <Upload className="w-3.5 h-3.5" />
+            Importar JSON
+          </button>
+          <button
+            type="button"
+            onClick={handleOpenNew}
+            className="inline-flex items-center gap-2 px-4 py-2.5 bg-[#006a4f] hover:bg-[#205d39] text-white text-xs font-semibold rounded-lg"
+          >
+            <Plus className="w-4 h-4" />
+            Nova Reportagem
+          </button>
+        </div>
       </div>
 
       <div className="flex flex-wrap gap-2">

@@ -10,7 +10,7 @@ import {
   XAxis,
   YAxis,
 } from 'recharts';
-import { Database, RefreshCw } from 'lucide-react';
+import { AlertTriangle, Database, RefreshCw } from 'lucide-react';
 import { usePortal } from '../../context/PortalContext';
 import { formatBytes } from '../../lib/mediaProcessor';
 
@@ -78,11 +78,21 @@ export function filterByDateRange<T extends { createdAt?: string; paidAt?: strin
 }
 
 export const AdminDashboard: React.FC = () => {
-  const { state, firebaseUser, firestoreSeeded, seedInitialFirestore } = usePortal();
+  const {
+    state,
+    firebaseUser,
+    firestoreSeeded,
+    firestoreQuotaExceeded,
+    lastFirestoreError,
+    refreshPublicData,
+    refreshAdminData,
+    seedInitialFirestore,
+  } = usePortal();
   const [preset, setPreset] = useState<DateFilterPreset>('30d');
   const [customStart, setCustomStart] = useState('');
   const [customEnd, setCustomEnd] = useState('');
   const [seeding, setSeeding] = useState(false);
+  const [syncing, setSyncing] = useState(false);
   const [seedMsg, setSeedMsg] = useState<string | null>(null);
 
   const filteredEvents = useMemo(
@@ -162,6 +172,16 @@ export const AdminDashboard: React.FC = () => {
     setSeeding(false);
   };
 
+  const handleForceSync = async () => {
+    setSyncing(true);
+    try {
+      await refreshPublicData(true);
+      if (firebaseUser) await refreshAdminData(true);
+    } finally {
+      setSyncing(false);
+    }
+  };
+
   const kpiCards = [
     { label: 'Total de visitantes', value: uniqueSessions.size },
     { label: 'Visitantes únicos', value: uniqueSessions.size },
@@ -194,8 +214,34 @@ export const AdminDashboard: React.FC = () => {
 
   return (
     <div className="space-y-6">
+      {firestoreQuotaExceeded && (
+        <div className="bg-amber-50 border border-amber-300 rounded-xl p-4 flex flex-wrap items-center justify-between gap-4 text-xs text-amber-950">
+          <div className="flex items-start gap-3 max-w-3xl">
+            <AlertTriangle className="w-5 h-5 text-amber-600 shrink-0 mt-0.5" />
+            <div>
+              <p className="font-bold">
+                Cota diária gratuita do Firestore temporariamente esgotada (429 RESOURCE_EXHAUSTED)
+              </p>
+              <p className="text-amber-900/90 mt-0.5">
+                {lastFirestoreError ||
+                  'Os dados em cache local e sincronização do servidor seguem ativos. Assim que a cota diária do Google Cloud reiniciar, o portal recarregará automaticamente.'}
+              </p>
+            </div>
+          </div>
+          <button
+            type="button"
+            disabled={syncing}
+            onClick={() => void handleForceSync()}
+            className="inline-flex items-center gap-2 px-4 py-2 bg-amber-900 text-white text-xs font-semibold rounded-lg hover:bg-amber-800 disabled:opacity-60"
+          >
+            <RefreshCw className={`w-3.5 h-3.5 ${syncing ? 'animate-spin' : ''}`} />
+            {syncing ? 'Sincronizando...' : 'Tentar Sincronizar Agora'}
+          </button>
+        </div>
+      )}
+
       {/* Firestore Sync Banner if authenticated via Google Firebase and DB not seeded yet */}
-      {firebaseUser && !firestoreSeeded && (
+      {firebaseUser && !firestoreSeeded && !firestoreQuotaExceeded && (
         <div className="bg-emerald-50 border border-emerald-200 rounded-xl p-4 flex flex-wrap items-center justify-between gap-4">
           <div className="flex items-center gap-3 text-xs text-emerald-950">
             <Database className="w-5 h-5 text-[#205d39] shrink-0" />

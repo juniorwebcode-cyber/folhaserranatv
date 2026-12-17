@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import {
   Activity,
   BarChart3,
@@ -76,9 +76,15 @@ const ADMIN_MENU_ITEMS = [
 ];
 
 export const AdminShell: React.FC<{ onExitToPortal: () => void }> = ({ onExitToPortal }) => {
-  const { adminSession, firebaseUser, logoutAll, signInWithGoogleAdmin } = usePortal();
+  const { adminSession, firebaseUser, logoutAll, signInWithGoogleAdmin, refreshAdminData } = usePortal();
   const [activeId, setActiveId] = useState('dashboard');
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
+
+  useEffect(() => {
+    if (firebaseUser) {
+      void refreshAdminData();
+    }
+  }, [firebaseUser, refreshAdminData]);
 
   const currentItem = ADMIN_MENU_ITEMS.find((m) => m.id === activeId) || ADMIN_MENU_ITEMS[0];
   const actorEmail = firebaseUser?.email || adminSession?.email || 'admin@x.com';
@@ -96,13 +102,15 @@ export const AdminShell: React.FC<{ onExitToPortal: () => void }> = ({ onExitToP
     <div className="min-h-screen bg-[#F3F6F4] flex">
       {/* Desktop Sidebar */}
       <aside className="hidden lg:flex w-64 bg-[#006a4f] text-white flex-col shrink-0 no-print">
-        <div className="p-5 border-b border-emerald-800/70 space-y-2">
-          <img
-            src={OFFICIAL_LOGO_URL}
-            alt="Folha Serrana TV"
-            referrerPolicy="no-referrer"
-            className="h-11 w-auto max-w-[200px] object-contain bg-transparent select-none"
-          />
+        <div className="p-5 border-b border-emerald-800/70 space-y-2.5">
+          <div className="inline-flex items-center bg-white/95 px-2.5 py-1.5 rounded-lg shadow-sm">
+            <img
+              src={OFFICIAL_LOGO_URL}
+              alt="Folha Serrana TV"
+              referrerPolicy="no-referrer"
+              className="h-10 w-auto max-w-[190px] object-contain bg-transparent select-none"
+            />
+          </div>
           <p className="text-[10px] uppercase tracking-widest text-emerald-300 font-semibold">
             Painel Administrativo
           </p>

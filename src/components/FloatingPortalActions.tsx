@@ -238,7 +238,7 @@ export const FloatingPortalActions: React.FC<FloatingPortalActionsProps> = ({ on
 
     if (q.includes('radio') || q.includes('tv') || q.includes('ao vivo') || q.includes('programacao') || q.includes('video')) {
       return {
-        text: `Nossa Rádio Web toca 24h direto pela barra inferior do site ou na página Web Rádio, e nossos programas e transmissões ficam disponíveis na Web TV e no Instagram ${instagramHandle}.`,
+        text: `Nossa Rádio Web toca 24h direto pelo player no topo do site ou na página Web Rádio, e nossos programas e transmissões ficam disponíveis na Web TV e no Instagram ${instagramHandle}.`,
         actions: [
           { label: 'Ir para Web Rádio', internalPath: '/web-radio', kind: 'portal' },
           { label: 'Assistir Web TV', internalPath: '/web-tv', kind: 'portal' },
@@ -397,7 +397,7 @@ export const FloatingPortalActions: React.FC<FloatingPortalActionsProps> = ({ on
             animate={{ opacity: 1, y: 0 }}
             exit={{ opacity: 0, y: 8 }}
             transition={{ duration: 0.18 }}
-            className="fixed right-3 sm:right-5 bottom-[64px] z-40 flex flex-col items-end gap-2.5 no-print pointer-events-none"
+            className="fixed right-3 sm:right-5 bottom-4 sm:bottom-5 z-40 flex flex-col items-end gap-2.5 no-print pointer-events-none"
           >
             {/* Back to Top Floating Button */}
             <button
@@ -504,7 +504,7 @@ export const FloatingPortalActions: React.FC<FloatingPortalActionsProps> = ({ on
             animate={{ opacity: 1, y: 0, scale: 1 }}
             exit={{ opacity: 0, y: 12, scale: 0.96 }}
             transition={{ duration: 0.18, ease: [0.16, 1, 0.3, 1] }}
-            className="fixed right-3 sm:right-5 bottom-[64px] z-50 w-[356px] max-w-[calc(100vw-1.5rem)] max-h-[min(520px,calc(100vh-92px))] bg-[#F7F7F7] border border-stone-300 rounded-xl shadow-2xl flex flex-col overflow-hidden no-print"
+            className="fixed right-3 sm:right-5 bottom-4 sm:bottom-5 z-50 w-[356px] max-w-[calc(100vw-1.5rem)] max-h-[min(520px,calc(100vh-92px))] bg-[#F7F7F7] border border-stone-300 rounded-xl shadow-2xl flex flex-col overflow-hidden no-print"
           >
             {/* Assistant Header with Name & Photo */}
             <div className="bg-[#006a4f] text-white px-4 py-3 flex items-center justify-between gap-3 border-b border-emerald-900">

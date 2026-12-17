@@ -18,17 +18,21 @@ import type {
 } from '../types/portal';
 
 const NOW = new Date().toISOString();
-const hoursAgo = (h: number) => new Date(Date.now() - h * 3600 * 1000).toISOString();
+const SEED_BASE_MS = Date.UTC(2026, 11, 1, 12, 0, 0);
+const seedNewsDate = (hoursBack: number) =>
+  new Date(SEED_BASE_MS - hoursBack * 3600 * 1000).toISOString();
 
 export const LEGACY_EMBLEM_LOGO_URL =
   'https://i.postimg.cc/1tw66PDG/Emblema-Verde-em-Espiral-3D.png';
 
-export const OFFICIAL_LOGO_URL =
+export const PREV_3D_LOGO_URL =
   'https://i.postimg.cc/SsgmVSwz/Logo-3D-da-Folha-Serrana-TV.png';
+
+export const OFFICIAL_LOGO_URL = '/logo-oficial-folha-serrana.png';
 
 export function resolveBrandLogoUrl(url?: string): string {
   const clean = (url || '').trim();
-  if (!clean || clean === LEGACY_EMBLEM_LOGO_URL) {
+  if (!clean || clean === LEGACY_EMBLEM_LOGO_URL || clean === PREV_3D_LOGO_URL) {
     return OFFICIAL_LOGO_URL;
   }
   return clean;
@@ -37,12 +41,25 @@ export function resolveBrandLogoUrl(url?: string): string {
 export const LEGACY_EMAIL = 'folhaserrana@hotmail.com';
 export const OFFICIAL_EMAIL = 'contato@jornalfolhaserrana.com.br';
 
+export const OFFICIAL_PIX_KEY = '43468730306';
+export const OFFICIAL_PIX_HOLDER = 'Francisco Bezerra Filho';
+
 export function resolveOfficialEmail(email?: string): string {
   const clean = (email || '').trim();
   if (!clean || clean.toLowerCase() === LEGACY_EMAIL) {
     return OFFICIAL_EMAIL;
   }
   return clean;
+}
+
+export function resolvePixKey(key?: string): string {
+  const clean = (key || '').trim();
+  return clean || OFFICIAL_PIX_KEY;
+}
+
+export function resolvePixHolder(holder?: string): string {
+  const clean = (holder || '').trim();
+  return clean || OFFICIAL_PIX_HOLDER;
 }
 
 export const DEFAULT_SETTINGS: PortalSettings = {
@@ -55,6 +72,8 @@ export const DEFAULT_SETTINGS: PortalSettings = {
   accentColor: '#ff5200',
   whatsapp: '(88) 9 8822-2140',
   email: OFFICIAL_EMAIL,
+  pixKey: OFFICIAL_PIX_KEY,
+  pixHolder: OFFICIAL_PIX_HOLDER,
   address: 'Iracema — Ceará · Vale do Jaguaribe',
   domain: 'https://jornalfolhaserrana.com.br',
   youtubeChannel: 'https://www.youtube.com/@FolhaSerranaTV',
@@ -197,9 +216,9 @@ A redação da Folha Serrana TV acompanha continuamente as demandas da populaç�
     seoTitle: 'Serra dos Bastiões e desenvolvimento rural em Iracema-CE',
     seoDescription: 'Acompanhe as notícias de Iracema, Serra dos Bastiões e Vale do Jaguaribe na Folha Serrana TV.',
     views: 1420,
-    publishedAt: hoursAgo(0),
-    createdAt: hoursAgo(0),
-    updatedAt: hoursAgo(0),
+    publishedAt: seedNewsDate(0),
+    createdAt: seedNewsDate(0),
+    updatedAt: seedNewsDate(0),
   },
   {
     id: 'news-2',
@@ -221,9 +240,9 @@ Hortaliças, fruticultura, milho e feijão abastecem feiras livres locais e prog
     seoTitle: 'Agricultura familiar e irrigação no Vale do Jaguaribe',
     seoDescription: 'Produtores rurais de Iracema e região investem em tecnologia hídrica e diversificação agrícola.',
     views: 980,
-    publishedAt: hoursAgo(1),
-    createdAt: hoursAgo(1),
-    updatedAt: hoursAgo(1),
+    publishedAt: seedNewsDate(1),
+    createdAt: seedNewsDate(1),
+    updatedAt: seedNewsDate(1),
   },
   {
     id: 'news-3',
@@ -245,9 +264,9 @@ Acompanhe também pelos nossos canais no rádio e na Web TV os comunicados ofici
     seoTitle: 'Atendimento em Saúde e utilidade pública em Iracema',
     seoDescription: 'Guia de serviços públicos, emergências e atendimento em Saúde em Iracema-CE.',
     views: 845,
-    publishedAt: hoursAgo(2),
-    createdAt: hoursAgo(2),
-    updatedAt: hoursAgo(2),
+    publishedAt: seedNewsDate(2),
+    createdAt: seedNewsDate(2),
+    updatedAt: seedNewsDate(2),
   },
   {
     id: 'news-4',
@@ -269,9 +288,9 @@ Os ouvintes podem acompanhar a transmissão contínua enquanto navegam pelas not
     seoTitle: 'Rádio Web e Web TV Folha Serrana ao vivo 24h',
     seoDescription: 'Ouça a Rádio Web Folha Serrana e assista às reportagens do canal @FolhaSerranaTV.',
     views: 1120,
-    publishedAt: hoursAgo(3),
-    createdAt: hoursAgo(3),
-    updatedAt: hoursAgo(3),
+    publishedAt: seedNewsDate(3),
+    createdAt: seedNewsDate(3),
+    updatedAt: seedNewsDate(3),
   },
   {
     id: 'news-5',
@@ -293,9 +312,9 @@ Com foco no uso racional da água para consumo humano, dessedentação animal e 
     seoTitle: 'Segurança hídrica e monitoramento no Ceará e Vale do Jaguaribe',
     seoDescription: 'Panorama do acompanhamento hídrico nos açudes da bacia jaguaribana.',
     views: 760,
-    publishedAt: hoursAgo(4),
-    createdAt: hoursAgo(4),
-    updatedAt: hoursAgo(4),
+    publishedAt: seedNewsDate(4),
+    createdAt: seedNewsDate(4),
+    updatedAt: seedNewsDate(4),
   },
   {
     id: 'news-6',
@@ -317,9 +336,9 @@ A transparência nos encaminhamentos e a participação popular nas audiências 
     seoTitle: 'Debate sobre infraestrutura e transporte escolar na região',
     seoDescription: 'Acompanhe os destaques políticos e demandas comunitárias de Iracema e região.',
     views: 690,
-    publishedAt: hoursAgo(5),
-    createdAt: hoursAgo(5),
-    updatedAt: hoursAgo(5),
+    publishedAt: seedNewsDate(5),
+    createdAt: seedNewsDate(5),
+    updatedAt: seedNewsDate(5),
   },
   {
     id: 'news-7',
@@ -336,9 +355,9 @@ O envolvimento de famílias, professores e gestão escolar consolida avanços im
     status: 'published',
     featured: false,
     views: 540,
-    publishedAt: hoursAgo(6),
-    createdAt: hoursAgo(6),
-    updatedAt: hoursAgo(6),
+    publishedAt: seedNewsDate(6),
+    createdAt: seedNewsDate(6),
+    updatedAt: seedNewsDate(6),
   },
   {
     id: 'news-8',
@@ -355,9 +374,9 @@ A Folha Serrana TV acompanha os placares, entrevistas com atletas e destaques da
     status: 'published',
     featured: false,
     views: 615,
-    publishedAt: hoursAgo(7),
-    createdAt: hoursAgo(7),
-    updatedAt: hoursAgo(7),
+    publishedAt: seedNewsDate(7),
+    createdAt: seedNewsDate(7),
+    updatedAt: seedNewsDate(7),
   },
   {
     id: 'news-9',
@@ -374,9 +393,9 @@ O uso obrigatório de capacete, respeito aos limites de velocidade e revisão pe
     status: 'published',
     featured: false,
     views: 710,
-    publishedAt: hoursAgo(8),
-    createdAt: hoursAgo(8),
-    updatedAt: hoursAgo(8),
+    publishedAt: seedNewsDate(8),
+    createdAt: seedNewsDate(8),
+    updatedAt: seedNewsDate(8),
   },
   {
     id: 'news-10',
@@ -393,9 +412,9 @@ No comércio local de cidades do interior, a formalização amplia a capacidade 
     status: 'published',
     featured: false,
     views: 530,
-    publishedAt: hoursAgo(9),
-    createdAt: hoursAgo(9),
-    updatedAt: hoursAgo(9),
+    publishedAt: seedNewsDate(9),
+    createdAt: seedNewsDate(9),
+    updatedAt: seedNewsDate(9),
   },
 ];
 
@@ -472,33 +491,35 @@ export const DEFAULT_MENUS: MenuItem[] = [
 
 export const DEFAULT_PLANS: Plan[] = [
   {
-    id: 'plan-basico',
-    name: 'Básico',
-    slug: 'basico',
-    price: 99,
+    id: 'plan-essencial',
+    name: 'Plano Essencial',
+    slug: 'plano-essencial',
+    price: 50,
     billingCycle: 'monthly',
-    description: 'Presença oficial no Guia Comercial de Iracema e região.',
+    description: 'Presença oficial para divulgar sua empresa no Guia Comercial de Iracema.',
     features: [
-      'Página própria no Guia Comercial',
-      'Logotipo, endereço, horários e WhatsApp direto',
-      'Indexação no Google (Schema LocalBusiness)',
+      '1 anúncio no guia comercial',
+      'Destaque por 30 dias',
+      'Link para WhatsApp',
+      '1 post nas redes sociais',
     ],
     active: true,
     highlighted: false,
     order: 1,
   },
   {
-    id: 'plan-destaque',
-    name: 'Destaque',
-    slug: 'destaque',
-    price: 199,
+    id: 'plan-profissional',
+    name: 'Plano Profissional',
+    slug: 'plano-profissional',
+    price: 100,
     billingCycle: 'monthly',
-    description: 'Visibilidade ampliada com banner rotativo e promoções.',
+    description: 'Mais escolhido: destaque no guia comercial, banner rotativo e atendimento prioritário.',
     features: [
-      'Tudo do Plano Básico',
-      'Banner em páginas internas de notícias',
-      'Divulgação de promoções e cardápio digital',
-      'Relatório mensal de visualizações e cliques',
+      'Anúncio em destaque no guia',
+      'Banner rotativo no portal',
+      '3 posts nas redes sociais',
+      'Relatório mensal de alcance',
+      'Atendimento prioritário Clara',
     ],
     active: true,
     highlighted: true,
@@ -506,129 +527,213 @@ export const DEFAULT_PLANS: Plan[] = [
   },
   {
     id: 'plan-premium',
-    name: 'Premium',
-    slug: 'premium',
-    price: 349,
+    name: 'Plano Premium',
+    slug: 'plano-premium',
+    price: 150,
     billingCycle: 'monthly',
-    description: 'Banner na página inicial + menções na Rádio Web Folha Serrana.',
+    description: 'Visibilidade máxima com manchete em destaque no slide e vídeo institucional no portal.',
     features: [
-      'Tudo do Plano Destaque',
-      'Banner de destaque na Página Inicial',
-      'Inserções diárias na Rádio Web Folha Serrana',
-      'Produção de texto comercial com apoio editorial',
+      'Tudo do Plano Profissional',
+      'Manchete em destaque no slide',
+      'Vídeo institucional no portal',
+      'Posts ilimitados nas redes',
+      'Gerente de conta dedicado',
     ],
     active: true,
     highlighted: false,
     order: 3,
   },
-  {
-    id: 'plan-patrocinador',
-    name: 'Patrocinador',
-    slug: 'patrocinador',
-    price: 590,
-    billingCycle: 'monthly',
-    description: 'Patrocínio oficial de programas da Web TV e topo do portal.',
-    features: [
-      'Selo de Empresa Patrocinadora na Home',
-      'Vinheta na Web TV @FolhaSerranaTV e Rádio',
-      'Matéria institucional semestral',
-      'Atendimento comercial prioritário',
-    ],
-    active: true,
-    highlighted: false,
-    order: 4,
-  },
-  {
-    id: 'plan-empresarial',
-    name: 'Empresarial',
-    slug: 'empresarial',
-    price: 890,
-    billingCycle: 'monthly',
-    description: 'Pacote completo multiplataforma para grandes marcas regionais.',
-    features: [
-      'Cobertura completa: Portal + Web TV + Rádio + Redes',
-      'Banners exclusivos topo e matérias especiais',
-      'Gestão dedicada de campanhas e métricas',
-    ],
-    active: true,
-    highlighted: false,
-    order: 5,
-  },
 ];
+
+export function resolvePortalPlans(plans?: Plan[] | null): Plan[] {
+  if (!Array.isArray(plans) || plans.length === 0) return DEFAULT_PLANS;
+  const legacySignature = plans.every(
+    (p) =>
+      (p.id === 'plan-basico' && p.price === 99) ||
+      (p.id === 'plan-destaque' && p.price === 199) ||
+      (p.id === 'plan-premium' && p.price === 349) ||
+      (p.id === 'plan-patrocinador' && p.price === 590) ||
+      (p.id === 'plan-empresarial' && p.price === 890)
+  );
+  if (legacySignature) {
+    return DEFAULT_PLANS;
+  }
+  return plans;
+}
 
 export const DEFAULT_PUBLIC_SERVICES: PublicService[] = [
   {
-    id: 'srv-1',
-    name: 'SAMU — Serviço de Atendimento Móvel de Urgência',
+    id: 'srv-samu-192',
+    name: 'SAMU 192',
     category: 'Hospital',
     phone: '192',
-    hours: '24 horas',
-    notes: 'Emergências médicas em todo o município e região.',
+    address: 'Iracema — CE',
+    hours: '24 horas · Ligação direta',
+    notes: 'Atendimento médico de urgência e remoção.',
+    mapUrl: 'https://www.google.com/maps/search/SAMU+Iracema+CE',
+    isEmergency: true,
     active: true,
     createdAt: NOW,
   },
   {
-    id: 'srv-2',
-    name: 'Polícia Militar — Emergência',
+    id: 'srv-pm-190',
+    name: 'Polícia Militar 190',
     category: 'Segurança',
     phone: '190',
-    hours: '24 horas',
-    notes: 'Atendimento policial imediato no Vale do Jaguaribe.',
+    address: 'Iracema — CE',
+    hours: '24 horas · Ligação direta',
+    notes: 'Emergência, segurança e patrulhamento ostensivo.',
+    mapUrl: 'https://www.google.com/maps/search/Pol%C3%ADcia+Militar+Iracema+CE',
+    isEmergency: true,
     active: true,
     createdAt: NOW,
   },
   {
-    id: 'srv-3',
-    name: 'Corpo de Bombeiros',
+    id: 'srv-bombeiros-193',
+    name: 'Bombeiros 193',
     category: 'Segurança',
     phone: '193',
-    hours: '24 horas',
-    notes: 'Incêndios, resgates e ocorrências de defesa civil.',
+    address: 'Vale do Jaguaribe — CE',
+    hours: '24 horas · Ligação direta',
+    notes: 'Incêndios, resgates e acidentes de trânsito.',
+    mapUrl: 'https://www.google.com/maps/search/Corpo+de+Bombeiros+Vale+do+Jaguaribe+CE',
+    isEmergency: true,
     active: true,
     createdAt: NOW,
   },
   {
-    id: 'srv-4',
+    id: 'srv-hospitais-ceara',
+    name: 'Hospitais do Ceará',
+    category: 'Hospital',
+    address: 'Hospital Regional Vale do Jaguaribe',
+    hours: '24 horas',
+    notes: 'Encontre o hospital mais próximo de você pelo mapa.',
+    mapUrl: 'https://www.google.com/maps/search/Hospital+Regional+Vale+do+Jaguaribe+Limoeiro+do+Norte+CE',
+    isEmergency: true,
+    active: true,
+    createdAt: NOW,
+  },
+  {
+    id: 'srv-pc-197',
+    name: 'Polícia Civil 197',
+    category: 'Segurança',
+    phone: '197',
+    address: 'Delegacia de Iracema — CE',
+    hours: 'Plantão 24 horas',
+    notes: 'Delegacia, boletins e ocorrências.',
+    mapUrl: 'https://www.google.com/maps/search/Delegacia+de+Pol%C3%ADcia+Civil+Iracema+CE',
+    isEmergency: true,
+    active: true,
+    createdAt: NOW,
+  },
+  {
+    id: 'srv-ubs-vacinacao',
+    name: 'UBS e vacinação',
+    category: 'Hospital',
+    address: 'Unidades Básicas de Saúde — Iracema, CE',
+    hours: 'Segunda a Sexta · 07h30 às 17h00',
+    notes: 'Unidades Básicas de Saúde perto de você.',
+    mapUrl: 'https://www.google.com/maps/search/UBS+Iracema+CE',
+    isEmergency: true,
+    active: true,
+    createdAt: NOW,
+  },
+  {
+    id: 'srv-farmacias-24h',
+    name: 'Farmácias 24h',
+    category: 'Farmácia',
+    address: 'Centro e bairros — Iracema, CE',
+    hours: 'Plantão farmacêutico e atendimento diário',
+    notes: 'Localize farmácias e drogarias na cidade.',
+    mapUrl: 'https://www.google.com/maps/search/Farm%C3%A1cias+Iracema+CE',
+    isEmergency: true,
+    active: true,
+    createdAt: NOW,
+  },
+  {
+    id: 'srv-central-156',
+    name: 'Central 156',
+    category: 'Órgão Público',
+    phone: '156',
+    address: 'Governo do Estado do Ceará',
+    hours: '24 horas · Atendimento ao cidadão',
+    notes: 'Central de atendimento do Governo do Ceará.',
+    isEmergency: true,
+    active: true,
+    createdAt: NOW,
+  },
+  {
+    id: 'srv-redacao-fstv',
     name: 'Redação & Plantão Folha Serrana TV',
     category: 'Telefone Útil',
     phone: '(88) 9 8822-2140',
     address: 'Iracema — CE',
     hours: 'Segunda a Sábado · 07h00 às 19h00',
     notes: 'Envie denúncias, fotos, pautas comunitárias e comunicados pelo WhatsApp.',
+    mapUrl: 'https://www.google.com/maps/search/Iracema+CE',
+    isEmergency: false,
     active: true,
     createdAt: NOW,
   },
 ];
 
 export const BUSINESS_CATEGORIES = [
-  'Restaurantes',
-  'Lanchonetes',
+  'Restaurantes e Lanchonetes',
+  'Pousadas e Hospedagens',
+  'Mercados e Supermercados',
   'Farmácias',
-  'Mercados',
-  'Pousadas',
-  'Clínicas',
-  'Oficinas',
+  'Clínicas e Consultórios',
+  'Oficinas Mecânicas',
   'Autopeças',
-  'Postos',
-  'Lojas',
-  'Construção',
-  'Informática',
-  'Tecnologia',
-  'Internet',
-  'Beleza',
-  'Serviços',
-  'Agricultura',
-  'Transporte',
-  'Turismo',
-  'Bares',
+  'Postos de Combustíveis',
+  'Roupas e Calçados',
+  'Material de Construção',
+  'Informática e Tecnologia',
+  'Internet e Provedores',
+  'Salões de Beleza',
+  'Padarias e Doces',
+  'Transportes',
+  'Serviços Gerais',
 ] as const;
+
+const CATEGORY_ALIASES: Record<string, string[]> = {
+  'restaurantes e lanchonetes': ['restaurantes', 'lanchonetes', 'bares'],
+  'pousadas e hospedagens': ['pousadas', 'turismo'],
+  'mercados e supermercados': ['mercados', 'supermercados'],
+  'farmácias': ['farmacias'],
+  'clínicas e consultórios': ['clínicas', 'clinicas'],
+  'oficinas mecânicas': ['oficinas'],
+  'autopeças': ['autopecas'],
+  'postos de combustíveis': ['postos'],
+  'roupas e calçados': ['lojas'],
+  'material de construção': ['construção', 'construcao'],
+  'informática e tecnologia': ['informática', 'informatica', 'tecnologia'],
+  'internet e provedores': ['internet'],
+  'salões de beleza': ['beleza'],
+  'padarias e doces': ['padarias'],
+  'transportes': ['transporte'],
+  'serviços gerais': ['serviços', 'servicos'],
+};
+
+export function companyMatchesCategory(companyCat: string | undefined, selectedCat: string): boolean {
+  if (!selectedCat || selectedCat === 'Todos' || selectedCat === 'Todas') return true;
+  const c = (companyCat || '').trim().toLowerCase();
+  const f = selectedCat.trim().toLowerCase();
+  if (!c) return false;
+  if (c === f) return true;
+  const fAliases = CATEGORY_ALIASES[f] || [];
+  if (fAliases.includes(c)) return true;
+  const cAliases = CATEGORY_ALIASES[c] || [];
+  if (cAliases.includes(f)) return true;
+  return c.includes(f) || f.includes(c);
+}
 
 export const DEFAULT_COMPANIES: Company[] = [
   {
     id: 'comp-serra-verde',
     name: 'Supermercado Serra Verde',
     slug: 'supermercado-serra-verde',
-    category: 'Mercados',
+    category: 'Mercados e Supermercados',
     description:
       'Hortifrúti fresco direto dos produtores da Serra dos Bastiões, açougue selecionado, padaria artesanal e entrega rápida em Iracema.',
     address: 'Av. Coronel José Nogueira, 450',
@@ -750,7 +855,7 @@ export const DEFAULT_COMPANIES: Company[] = [
     id: 'comp-sabor-sertao',
     name: 'Restaurante Sabor do Sertão',
     slug: 'restaurante-sabor-do-sertao',
-    category: 'Restaurantes',
+    category: 'Restaurantes e Lanchonetes',
     description:
       'Culinária regional cearense preparada na brasa: carne de sol, baião de dois, panelada, galinha caipira e pratos executivos.',
     address: 'Rua Padre Cícero, 88',
@@ -810,7 +915,7 @@ export const DEFAULT_COMPANIES: Company[] = [
     ],
     services: 'Almoço executivo, marmitex, jantar regional na brasa e reservas para famílias.',
     promotions: 'Combo Carne de Sol Completa para 2 pessoas com suco regional aos fins de semana.',
-    planId: 'plan-destaque',
+    planId: 'plan-profissional',
     status: 'active',
     featured: true,
     createdAt: NOW,
@@ -820,7 +925,7 @@ export const DEFAULT_COMPANIES: Company[] = [
     id: 'comp-serrana-fibra',
     name: 'Serrana Fibra & Tecnologia',
     slug: 'serrana-fibra-tecnologia',
-    category: 'Internet',
+    category: 'Internet e Provedores',
     description:
       'Internet 100% fibra óptica de alta velocidade na cidade e zona rural de Iracema, assistência técnica e instalação de câmeras.',
     address: 'Rua 7 de Setembro, 215',
@@ -949,6 +1054,114 @@ export const DEFAULT_VIDEOS: VideoItem[] = [
     createdAt: '2026-12-09T20:54:19+00:00',
   },
 ];
-export const DEFAULT_JOBS: JobVacancy[] = [];
-export const DEFAULT_CLASSIFIEDS: ClassifiedAd[] = [];
+export const DEFAULT_JOBS: JobVacancy[] = [
+  {
+    id: 'job-auxiliar-escritorio',
+    title: 'Auxiliar de escritório — Comércio local',
+    company: 'Comércio Local de Iracema',
+    city: 'Iracema — CE',
+    type: 'CLT',
+    salary: 'A combinar',
+    description: 'Atendimento ao público, emissão de notas fiscais, organização de documentos e suporte administrativo diário.',
+    requirements: 'Ensino médio completo, informática básica e boa comunicação.',
+    contact: '(88) 9 8822-2140',
+    status: 'active',
+    views: 0,
+    applicationsCount: 0,
+    createdAt: NOW,
+  },
+  {
+    id: 'job-motorista-caminhao',
+    title: 'Motorista de caminhão — Transportadora',
+    company: 'Transportadora Regional',
+    city: 'Vale do Jaguaribe — CE',
+    type: 'CLT',
+    salary: 'Compatível com a categoria',
+    description: 'Rotas de entrega e coleta de cargas entre municípios do Vale do Jaguaribe e Fortaleza.',
+    requirements: 'CNH categorias C, D ou E ativa e experiência em rodovias.',
+    contact: '(88) 9 8822-2140',
+    status: 'active',
+    views: 0,
+    applicationsCount: 0,
+    createdAt: NOW,
+  },
+  {
+    id: 'job-professora-fundamental',
+    title: 'Professora de Ensino Fundamental',
+    company: 'Rede Municipal · 20h',
+    city: 'Iracema — CE',
+    type: 'CLT',
+    salary: 'Piso da categoria (20h)',
+    description: 'Atuação nos anos iniciais do Ensino Fundamental em escola da rede municipal com planejamento pedagógico.',
+    requirements: 'Licenciatura em Pedagogia ou área afim.',
+    contact: '(88) 9 8822-2140',
+    status: 'active',
+    views: 0,
+    applicationsCount: 0,
+    createdAt: NOW,
+  },
+  {
+    id: 'job-tecnico-informatica',
+    title: 'Técnico em informática — Provedor local',
+    company: 'Provedor Local de Internet',
+    city: 'Iracema — CE',
+    type: 'PJ',
+    salary: 'A combinar',
+    description: 'Instalação e configuração de roteadores Wi-Fi, suporte técnico ao assinante e manutenção de redes fibra óptica.',
+    requirements: 'Conhecimento em redes, fibra óptica e atendimento em campo.',
+    contact: '(88) 9 8822-2140',
+    status: 'active',
+    views: 0,
+    applicationsCount: 0,
+    createdAt: NOW,
+  },
+];
+
+export const DEFAULT_CLASSIFIEDS: ClassifiedAd[] = [
+  {
+    id: 'class-cg-160',
+    title: 'Vendo motocicleta Honda CG 160 — 2021',
+    category: 'Veículos',
+    price: 'R$ 8.500',
+    city: 'Iracema — CE',
+    description: 'Moto revisada, documentação em dia, pneus novos e ótimo estado de conservação.',
+    contact: '(88) 9 8822-2140',
+    status: 'active',
+    createdAt: NOW,
+  },
+  {
+    id: 'class-casa-centro',
+    title: 'Alugo casa de 2 quartos no Centro',
+    category: 'Imóveis',
+    price: 'R$ 900/mês',
+    city: 'Iracema — CE',
+    description: 'Casa ampla no Centro com 2 quartos, sala, cozinha americana, área de serviço e garagem.',
+    contact: '(88) 9 8822-2140',
+    status: 'active',
+    createdAt: NOW,
+  },
+  {
+    id: 'class-trator-mf',
+    title: 'Vendo trator Massey Ferguson usado',
+    category: 'Agronegócio',
+    price: 'Sob consulta',
+    city: 'Iracema — CE',
+    description: 'Trator revisado pronto para o trabalho no campo e preparo de solo na região serrana.',
+    contact: '(88) 9 8822-2140',
+    status: 'active',
+    createdAt: NOW,
+  },
+  {
+    id: 'class-moveis-escritorio',
+    title: 'Vendo móveis de escritório',
+    category: 'Casa e escritório',
+    price: 'R$ 1.200',
+    city: 'Iracema — CE',
+    description: 'Conjunto com mesa de atendimento, armário de arquivo e cadeiras giratórias em ótimo estado.',
+    contact: '(88) 9 8822-2140',
+    status: 'active',
+    createdAt: NOW,
+  },
+];
+
 export const DEFAULT_BANNERS: Banner[] = [];

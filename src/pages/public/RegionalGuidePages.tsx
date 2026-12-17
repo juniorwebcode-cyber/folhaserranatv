@@ -9,7 +9,7 @@ import {
   Utensils,
 } from 'lucide-react';
 import { usePortal } from '../../context/PortalContext';
-import { BUSINESS_CATEGORIES } from '../../data/seedCatalog';
+import { BUSINESS_CATEGORIES, companyMatchesCategory } from '../../data/seedCatalog';
 import { CompanyCard } from '../../components/CompanyCard';
 import { CompanyDetailModal } from '../../components/CompanyDetailModal';
 import type { Company } from '../../types/portal';
@@ -29,7 +29,7 @@ export const CommercialGuidePage: React.FC<{ onNavigate: (path: string) => void 
     .filter((c) => c.status === 'active')
     .sort((a, b) => Number(Boolean(b.featured)) - Number(Boolean(a.featured)));
   const filtered = activeCompanies.filter((c) => {
-    const matchCat = selectedCat === 'Todas' || c.category === selectedCat;
+    const matchCat = companyMatchesCategory(c.category, selectedCat);
     const q = search.trim().toLowerCase();
     const matchQ =
       !q ||
@@ -44,10 +44,10 @@ export const CommercialGuidePage: React.FC<{ onNavigate: (path: string) => void 
       <div className="flex flex-col md:flex-row md:items-end justify-between gap-4 border-b border-stone-200 pb-6">
         <div>
           <p className="text-xs font-bold uppercase tracking-widest text-[#006a4f] mb-1">
-            Comércio & Serviços de Iracema e Região
+            Encontre os melhores negócios e serviços da cidade
           </p>
           <h1 className="font-editorial text-3xl md:text-4xl font-bold text-[#111111]">
-            Guia Comercial
+            Guia Comercial de Iracema
           </h1>
         </div>
         <div className="flex flex-wrap items-center gap-3 w-full md:w-auto">
@@ -66,12 +66,12 @@ export const CommercialGuidePage: React.FC<{ onNavigate: (path: string) => void 
             onClick={() => onNavigate('/anuncie')}
             className="px-4 py-2 bg-[#ff5200] text-white text-xs font-semibold rounded-lg hover:bg-orange-600 transition-colors whitespace-nowrap"
           >
-            Cadastrar Empresa
+            Quero aparecer no guia →
           </button>
         </div>
       </div>
 
-      {/* 20 Business Categories Filter */}
+      {/* 16 Business Categories Filter with Counts */}
       <div className="flex flex-wrap items-center gap-2">
         <button
           type="button"
@@ -82,22 +82,26 @@ export const CommercialGuidePage: React.FC<{ onNavigate: (path: string) => void 
               : 'bg-white border border-stone-200 text-stone-700 hover:border-[#205d39]'
           }`}
         >
-          Todas
+          Todos os ramos ({activeCompanies.length})
         </button>
-        {BUSINESS_CATEGORIES.map((cat) => (
-          <button
-            key={cat}
-            type="button"
-            onClick={() => setSelectedCat(cat)}
-            className={`px-3 py-1.5 text-xs font-medium rounded-md transition-colors ${
-              selectedCat === cat
-                ? 'bg-[#006a4f] text-white'
-                : 'bg-white border border-stone-200 text-stone-700 hover:border-[#205d39]'
-            }`}
-          >
-            {cat}
-          </button>
-        ))}
+        {BUSINESS_CATEGORIES.map((cat) => {
+          const count = activeCompanies.filter((c) => companyMatchesCategory(c.category, cat)).length;
+          return (
+            <button
+              key={cat}
+              type="button"
+              onClick={() => setSelectedCat(cat)}
+              className={`px-3 py-1.5 text-xs font-medium rounded-md transition-colors ${
+                selectedCat === cat
+                  ? 'bg-[#006a4f] text-white'
+                  : 'bg-white border border-stone-200 text-stone-700 hover:border-[#205d39]'
+              }`}
+            >
+              {cat}
+              {count > 0 ? ` (${count})` : ''}
+            </button>
+          );
+        })}
       </div>
 
       {filtered.length === 0 ? (

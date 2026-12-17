@@ -1,20 +1,46 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import {
+  AlertTriangle,
   Briefcase,
+  Building2,
   Check,
+  ChevronDown,
+  ChevronUp,
+  Copy,
   Download,
+  ExternalLink,
   FileText,
   Loader2,
   MapPin,
+  MessageCircle,
   Phone,
+  QrCode,
+  Shield,
   ShieldCheck,
   Sparkles,
   Tag,
 } from 'lucide-react';
 import { usePortal } from '../../context/PortalContext';
-import { resolveOfficialEmail } from '../../data/seedCatalog';
+import {
+  resolveOfficialEmail,
+  resolvePixHolder,
+  resolvePixKey,
+} from '../../data/seedCatalog';
 import { exportResumeToPdf } from '../../lib/exportReports';
+import { generatePixQrDataUrl } from '../../utils/pixBrCode';
 import type { CommercialLead, ContactMessage, Resume } from '../../types/portal';
+
+function toWhatsappHref(phone?: string, text?: string): string {
+  const digits = (phone || '').replace(/\D/g, '');
+  const clean = digits.length >= 10 ? (digits.startsWith('55') ? digits : `55${digits}`) : '5588988222140';
+  return `https://wa.me/${clean}${text ? `?text=${encodeURIComponent(text)}` : ''}`;
+}
+
+function toMapsHref(query?: string): string {
+  return `https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(
+    (query || 'Iracema CE').trim()
+  )}`;
+}
 
 export const JobsPage: React.FC<{ onNavigate: (path: string) => void }> = ({ onNavigate }) => {
   const { state } = usePortal();
@@ -117,13 +143,35 @@ export const JobsPage: React.FC<{ onNavigate: (path: string) => void }> = ({ onN
               {job.requirements && (
                 <p className="text-xs font-medium text-zinc-800">Requisitos: {job.requirements}</p>
               )}
-              <div className="pt-3 border-t border-stone-100 flex items-center justify-between text-xs">
+              <div className="pt-3 border-t border-stone-100 flex flex-wrap items-center justify-between gap-2 text-xs">
                 <span className="text-zinc-700 font-medium">
                   {job.deadline ? `Prazo: ${job.deadline}` : 'Inscrições abertas'}
                 </span>
-                {job.contact && (
-                  <span className="font-bold text-[#006a4f]">Contato: {job.contact}</span>
-                )}
+                <div className="flex flex-wrap items-center gap-2">
+                  <a
+                    href={toMapsHref(`${job.company} ${job.city}`)}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="inline-flex items-center gap-1 px-2.5 py-1 border border-stone-200 rounded-md font-semibold text-stone-700 hover:border-[#006a4f] hover:text-[#006a4f]"
+                  >
+                    <MapPin className="w-3 h-3" />
+                    Ver no mapa
+                  </a>
+                  {job.contact && (
+                    <a
+                      href={toWhatsappHref(
+                        job.contact,
+                        `Olá! Vi a vaga "${job.title}" no portal Folha Serrana TV e tenho interesse.`
+                      )}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      className="inline-flex items-center gap-1 px-3 py-1 bg-[#006a4f] text-white rounded-md font-semibold hover:bg-[#205d39]"
+                    >
+                      <MessageCircle className="w-3 h-3" />
+                      Candidatar ({job.contact})
+                    </a>
+                  )}
+                </div>
               </div>
             </div>
           ))}
@@ -390,6 +438,8 @@ export const ClassifiedsUtilityPage: React.FC<{ mode: 'classificados' | 'servico
 }) => {
   const { state } = usePortal();
   const [cat, setCat] = useState('Todos');
+  const [expandedClassifiedId, setExpandedClassifiedId] = useState<string | null>(null);
+  const [expandedCitizenKey, setExpandedCitizenKey] = useState<string | null>(null);
 
   if (mode === 'classificados') {
     const active = state.classifieds.filter(
@@ -407,7 +457,16 @@ export const ClassifiedsUtilityPage: React.FC<{ mode: 'classificados' | 'servico
         </div>
 
         <div className="flex flex-wrap gap-2">
-          {['Todos', 'Imóveis', 'Veículos', 'Produtos', 'Serviços', 'Oportunidades'].map((c) => (
+          {[
+            'Todos',
+            'Imóveis',
+            'Veículos',
+            'Agronegócio',
+            'Casa e escritório',
+            'Produtos',
+            'Serviços',
+            'Oportunidades',
+          ].map((c) => (
             <button
               key={c}
               type="button"
@@ -431,110 +490,443 @@ export const ClassifiedsUtilityPage: React.FC<{ mode: 'classificados' | 'servico
             </p>
           </div>
         ) : (
-          <div className="grid grid-cols-1 md:grid-cols-3 gap-6">
-            {active.map((item) => (
-              <div
-                key={item.id}
-                className="bg-white border border-stone-200 rounded-xl overflow-hidden flex flex-col"
-              >
-                {item.imageUrl && (
-                  <img
-                    src={item.imageUrl}
-                    alt={item.title}
-                    referrerPolicy="no-referrer"
-                    className="w-full h-44 object-cover"
-                  />
-                )}
-                <div className="p-5 flex-1 flex flex-col justify-between gap-3">
-                  <div>
-                    <span className="text-xs font-bold text-[#006a4f]">{item.category}</span>
-                    <h2 className="font-editorial text-lg font-bold text-[#111111] mt-1">
-                      {item.title}
-                    </h2>
-                    {item.price && (
-                      <p className="text-base font-bold text-[#006a4f] tabular-nums mt-1">
-                        {item.price}
-                      </p>
-                    )}
-                    <p className="text-sm text-[#1A1A1A] mt-2">{item.description}</p>
-                  </div>
-                  <div className="pt-3 border-t border-stone-100 text-xs font-medium text-zinc-700 flex justify-between">
-                    <span>{item.city || 'Iracema — CE'}</span>
-                    <span className="font-bold text-[#006a4f]">{item.contact}</span>
+          <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6">
+            {active.map((item, idx) => {
+              const rowKey = item.id || `${item.title}-${idx}`;
+              const isExpanded = expandedClassifiedId === rowKey;
+              return (
+                <div
+                  key={rowKey}
+                  className="bg-white border border-stone-200 rounded-xl overflow-hidden flex flex-col"
+                >
+                  {item.imageUrl && (
+                    <img
+                      src={item.imageUrl}
+                      alt={item.title}
+                      referrerPolicy="no-referrer"
+                      className="w-full h-44 object-cover"
+                    />
+                  )}
+                  <div className="p-5 flex-1 flex flex-col justify-between gap-3">
+                    <div>
+                      <div className="flex items-center justify-between gap-2">
+                        <span className="text-xs font-bold text-[#006a4f]">{item.category}</span>
+                        {item.price && (
+                          <span className="text-xs font-bold text-[#006a4f] bg-emerald-50 border border-emerald-200 px-2.5 py-0.5 rounded tabular-nums">
+                            {item.price}
+                          </span>
+                        )}
+                      </div>
+                      <h2 className="font-editorial text-lg font-bold text-[#111111] mt-1.5">
+                        {item.title}
+                      </h2>
+                      <p className="text-xs text-zinc-600 mt-1">{item.city || 'Iracema — CE'}</p>
+                      {(isExpanded || !item.description) && item.description && (
+                        <p className="text-sm text-[#1A1A1A] mt-2 leading-relaxed">
+                          {item.description}
+                        </p>
+                      )}
+                    </div>
+
+                    <div className="space-y-2.5 pt-3 border-t border-stone-100">
+                      <button
+                        type="button"
+                        onClick={() => setExpandedClassifiedId(isExpanded ? null : rowKey)}
+                        className="w-full flex items-center justify-between text-xs font-semibold text-zinc-700 hover:text-[#006a4f]"
+                      >
+                        <span>
+                          {isExpanded
+                            ? 'Ocultar opções'
+                            : 'Toque para expandir · WhatsApp e mapa'}
+                        </span>
+                        {isExpanded ? (
+                          <ChevronUp className="w-4 h-4" />
+                        ) : (
+                          <ChevronDown className="w-4 h-4" />
+                        )}
+                      </button>
+
+                      {isExpanded && (
+                        <div className="flex flex-wrap items-center gap-2 pt-1">
+                          <a
+                            href={toWhatsappHref(
+                              item.contact,
+                              `Olá! Tenho interesse no classificado "${item.title}" publicado na Folha Serrana TV.`
+                            )}
+                            target="_blank"
+                            rel="noopener noreferrer"
+                            className="inline-flex items-center gap-1.5 px-3 py-1.5 bg-[#006a4f] text-white text-xs font-semibold rounded-md hover:bg-[#205d39]"
+                          >
+                            <MessageCircle className="w-3.5 h-3.5" />
+                            Falar no WhatsApp
+                          </a>
+                          <a
+                            href={toMapsHref(`${item.city || 'Iracema CE'} ${item.title}`)}
+                            target="_blank"
+                            rel="noopener noreferrer"
+                            className="inline-flex items-center gap-1.5 px-3 py-1.5 border border-stone-200 text-stone-700 text-xs font-semibold rounded-md hover:border-[#006a4f] hover:text-[#006a4f]"
+                          >
+                            <MapPin className="w-3.5 h-3.5" />
+                            Ver no mapa
+                          </a>
+                        </div>
+                      )}
+                    </div>
                   </div>
                 </div>
-              </div>
-            ))}
+              );
+            })}
           </div>
         )}
       </div>
     );
   }
 
-  const services = state.publicServices.filter(
-    (s) => s.active && (cat === 'Todos' || s.category === cat)
+  const activeServices = state.publicServices.filter((s) => s.active);
+  const emergencyServices = activeServices.filter(
+    (s) =>
+      s.isEmergency === true ||
+      ['192', '190', '193', '197', '156'].includes((s.phone || '').trim())
   );
+  const services = activeServices.filter((s) => cat === 'Todos' || s.category === cat);
+
+  const citizenGuides = [
+    {
+      key: 'rg-cpf',
+      title: 'Emissão de RG e CPF',
+      desc: 'Informações sobre documentação, locais e prazos.',
+      details:
+        'Atendimento presencial mediante agendamento nos postos de identificação municipal, Casa do Cidadão e Vapt Vupt regional. Leve certidão de nascimento ou casamento atualizada e comprovante de residência de Iracema.',
+      actionLabel: 'Central 156 (Ceará)',
+      href: 'tel:156',
+      external: false,
+    },
+    {
+      key: 'saude-vacina',
+      title: 'Saúde e vacinação',
+      desc: 'Unidades Básicas de Saúde, calendário de vacinação e emergências.',
+      details:
+        'Procure a UBS do seu bairro ou distrito de segunda a sexta-feira (07h30 às 17h00) com cartão do SUS e caderneta de vacinação. Em urgências médicas, ligue 192 (SAMU).',
+      actionLabel: 'Localizar UBS no mapa',
+      href: 'https://www.google.com/maps/search/UBS+Iracema+CE',
+      external: true,
+    },
+    {
+      key: 'educacao',
+      title: 'Educação e matrículas',
+      desc: 'Matrículas, transporte escolar e calendário da rede municipal.',
+      details:
+        'Matrículas, transferências e rotas do transporte escolar universitário e da rede pública são atendidas diretamente na Secretaria Municipal de Educação de Iracema ou na secretaria de cada escola.',
+      actionLabel: 'Falar com a Redação',
+      href: toWhatsappHref(
+        state.settings.whatsapp,
+        'Olá! Preciso de informações sobre educação e matrículas em Iracema.'
+      ),
+      external: true,
+    },
+    {
+      key: 'emergencias',
+      title: 'Emergências',
+      desc: 'SAMU 192 · Bombeiros 193 · Polícia Militar 190.',
+      details:
+        'Atendimento gratuito 24 horas para urgências médicas (192), incêndios e resgates (193), ocorrências policiais (190) e Polícia Civil (197).',
+      actionLabel: 'Ligar SAMU 192',
+      href: 'tel:192',
+      external: false,
+    },
+    {
+      key: 'hospitais-ubs',
+      title: 'Hospitais e UBS',
+      desc: 'Localize hospitais e unidades básicas de saúde pelo mapa.',
+      details:
+        'Consulte unidades de saúde em Iracema e encaminhamentos ao Hospital Regional Vale do Jaguaribe diretamente no mapa interativo.',
+      actionLabel: 'Hospital Regional Vale do Jaguaribe',
+      href: 'https://www.google.com/maps/search/Hospital+Regional+Vale+do+Jaguaribe+Limoeiro+do+Norte+CE',
+      external: true,
+    },
+    {
+      key: 'certidoes',
+      title: 'Certidões e alvarás',
+      desc: 'Solicitação de certidões, alvarás e demais documentos municipais.',
+      details:
+        'Alvarás de funcionamento, certidões negativas municipais e atendimento tributário podem ser solicitados junto ao setor de tributos da Prefeitura Municipal de Iracema.',
+      actionLabel: 'Localizar Prefeitura no mapa',
+      href: 'https://www.google.com/maps/search/Prefeitura+Municipal+de+Iracema+CE',
+      external: true,
+    },
+    {
+      key: 'agua-saneamento',
+      title: 'Água e saneamento',
+      desc: 'Orientações sobre abastecimento, vazamentos e solicitações.',
+      details:
+        'Registre falta de água, vazamentos na rede pública ou pedidos de religação nos canais da Cagece ou na Central de Atendimento do Governo do Ceará pelo telefone 156.',
+      actionLabel: 'Ligar Central 156',
+      href: 'tel:156',
+      external: false,
+    },
+  ];
+
+  const usefulLinks = [
+    { label: 'SAMU 192', href: 'tel:192', external: false },
+    { label: 'Bombeiros 193', href: 'tel:193', external: false },
+    { label: 'Polícia Militar 190', href: 'tel:190', external: false },
+    { label: 'Polícia Civil 197', href: 'tel:197', external: false },
+    {
+      label: 'Hospitais no mapa',
+      href: 'https://www.google.com/maps/search/Hospital+Regional+Vale+do+Jaguaribe+Limoeiro+do+Norte+CE',
+      external: true,
+    },
+    {
+      label: 'UBS Iracema',
+      href: 'https://www.google.com/maps/search/UBS+Iracema+CE',
+      external: true,
+    },
+    {
+      label: 'Delegacia de Iracema',
+      href: 'https://www.google.com/maps/search/Delegacia+de+Pol%C3%ADcia+Civil+Iracema+CE',
+      external: true,
+    },
+  ];
+
   return (
-    <div className="max-w-[1280px] mx-auto px-4 md:px-6 py-8 space-y-8">
+    <div className="max-w-[1280px] mx-auto px-4 md:px-6 py-8 space-y-10">
       <div className="border-b border-stone-200 pb-6">
-        <p className="text-xs font-semibold uppercase tracking-widest text-[#205d39] mb-1">
+        <p className="text-xs font-semibold uppercase tracking-widest text-[#ff5200] mb-1">
           Utilidade Pública Municipal
         </p>
         <h1 className="font-editorial text-3xl md:text-4xl font-bold text-[#222222]">
-          Serviços Públicos & Telefones Úteis
+          Prestação de Serviços
         </h1>
+        <p className="text-sm text-zinc-700 mt-1">
+          Informações úteis e serviços públicos para o cidadão iracemense
+        </p>
       </div>
 
-      <div className="flex flex-wrap gap-2">
-        {[
-          'Todos',
-          'Hospital',
-          'Escola',
-          'Farmácia',
-          'Órgão Público',
-          'Segurança',
-          'Comunicado',
-          'Telefone Útil',
-        ].map((c) => (
-          <button
-            key={c}
-            type="button"
-            onClick={() => setCat(c)}
-            className={`px-3 py-1.5 text-xs font-medium rounded-md ${
-              cat === c
-                ? 'bg-[#006a4f] text-white'
-                : 'bg-white border border-stone-200 text-stone-700'
-            }`}
-          >
-            {c}
-          </button>
-        ))}
-      </div>
+      {/* Emergências e serviços essenciais (24h) */}
+      {emergencyServices.length > 0 && (
+        <section className="bg-[#006a4f] text-white rounded-2xl p-6 sm:p-8 space-y-6 border-b-4 border-[#ff5200]">
+          <div className="flex flex-wrap items-center gap-3">
+            <span className="inline-flex items-center gap-2 font-editorial text-2xl font-bold text-white">
+              <AlertTriangle className="w-5 h-5 text-[#ff5200]" />
+              Emergências e serviços essenciais
+            </span>
+            <span className="text-[11px] font-bold uppercase tracking-widest px-3 py-1 rounded-full bg-white/15 border border-white/25 text-white">
+              LIGAÇÃO DIRETA · 24H
+            </span>
+          </div>
 
-      <div className="grid grid-cols-1 md:grid-cols-2 gap-5">
-        {services.map((srv) => (
-          <div key={srv.id} className="bg-white border border-stone-200 rounded-xl p-6 space-y-2">
-            <span className="text-xs font-semibold text-[#205d39]">{srv.category}</span>
-            <h2 className="font-editorial text-xl font-bold text-[#222222]">{srv.name}</h2>
-            <div className="flex flex-wrap gap-4 text-xs text-stone-700 pt-1">
-              {srv.phone && (
-                <span className="inline-flex items-center gap-1.5 font-semibold text-[#006a4f] tabular-nums">
-                  <Phone className="w-3.5 h-3.5" />
-                  {srv.phone}
-                </span>
-              )}
-              {srv.address && (
-                <span className="inline-flex items-center gap-1.5">
-                  <MapPin className="w-3.5 h-3.5" />
-                  {srv.address}
-                </span>
+          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
+            {emergencyServices.map((srv) => {
+              const dialPhone = (srv.phone || '').replace(/\D/g, '');
+              const isHospitalCard =
+                srv.name.toLowerCase().includes('hospital') ||
+                (srv.address || '').toLowerCase().includes('hospital regional');
+              return (
+                <div
+                  key={srv.id || srv.name}
+                  className="bg-white/10 border border-white/20 rounded-xl p-4 flex flex-col justify-between gap-4"
+                >
+                  <div className="space-y-1.5">
+                    <h2 className="font-editorial text-lg font-bold text-white">{srv.name}</h2>
+                    {srv.notes && (
+                      <p className="text-xs text-emerald-50/95 leading-relaxed">{srv.notes}</p>
+                    )}
+                  </div>
+
+                  <div className="space-y-2">
+                    <div className="flex flex-wrap items-center gap-2">
+                      {dialPhone && (
+                        <a
+                          href={`tel:${dialPhone}`}
+                          className="inline-flex items-center gap-1.5 px-3 py-1.5 bg-white text-[#006a4f] hover:bg-emerald-50 text-xs font-bold rounded-lg transition-colors"
+                        >
+                          <Phone className="w-3.5 h-3.5 text-[#ff5200]" />
+                          Ligar {srv.phone}
+                        </a>
+                      )}
+                      {srv.mapUrl && (
+                        <a
+                          href={srv.mapUrl}
+                          target="_blank"
+                          rel="noopener noreferrer"
+                          className="inline-flex items-center gap-1.5 px-3 py-1.5 bg-white/10 hover:bg-white/20 border border-white/25 text-white text-xs font-semibold rounded-lg transition-colors"
+                        >
+                          <MapPin className="w-3.5 h-3.5 text-[#ff5200]" />
+                          Ver no mapa
+                        </a>
+                      )}
+                    </div>
+                    {isHospitalCard && (
+                      <a
+                        href="https://www.google.com/maps/search/Hospital+Regional+Vale+do+Jaguaribe+Limoeiro+do+Norte+CE"
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        className="flex items-center gap-1.5 w-full px-3 py-2 bg-white/10 hover:bg-white/20 border border-white/25 rounded-lg text-xs font-semibold text-white transition-colors"
+                      >
+                        <Building2 className="w-3.5 h-3.5 shrink-0" />
+                        <span>Hospital Regional Vale do Jaguaribe</span>
+                      </a>
+                    )}
+                  </div>
+                </div>
+              );
+            })}
+          </div>
+
+          <p className="text-xs text-emerald-50 pt-2 border-t border-white/15">
+            Em situação de risco imediato, ligue primeiro para o <strong>192 (SAMU)</strong>. Para incêndio e resgate, <strong>193</strong>. Segurança pública, <strong>190</strong>.
+          </p>
+        </section>
+      )}
+
+      {/* Serviços ao Cidadão */}
+      <section className="space-y-4">
+        <div>
+          <p className="text-xs font-bold uppercase tracking-widest text-[#006a4f] mb-1">
+            Atendimento & Orientações
+          </p>
+          <h2 className="font-editorial text-2xl font-bold text-[#222222]">
+            Serviços ao Cidadão
+          </h2>
+        </div>
+
+        <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-5">
+          {citizenGuides.map((guide) => {
+            const isOpen = expandedCitizenKey === guide.key;
+            return (
+              <div
+                key={guide.key}
+                className="bg-white border border-stone-200 border-t-2 border-t-[#006a4f] rounded-xl p-5 flex flex-col justify-between gap-4"
+              >
+                <div className="space-y-2">
+                  <div className="w-9 h-9 rounded-lg bg-emerald-50 border border-emerald-200 flex items-center justify-center text-[#006a4f]">
+                    <Shield className="w-4 h-4" />
+                  </div>
+                  <h3 className="font-editorial text-lg font-bold text-[#111111]">{guide.title}</h3>
+                  <p className="text-xs text-zinc-700 leading-relaxed">{guide.desc}</p>
+                  {isOpen && (
+                    <div className="mt-2 p-3 bg-stone-50 border border-stone-200 rounded-lg text-xs text-[#1A1A1A] space-y-2">
+                      <p>{guide.details}</p>
+                      <a
+                        href={guide.href}
+                        target={guide.external ? '_blank' : undefined}
+                        rel={guide.external ? 'noopener noreferrer' : undefined}
+                        className="inline-flex items-center gap-1.5 font-bold text-[#006a4f] hover:underline"
+                      >
+                        {guide.actionLabel}
+                        <ExternalLink className="w-3 h-3" />
+                      </a>
+                    </div>
+                  )}
+                </div>
+
+                <div>
+                  <button
+                    type="button"
+                    onClick={() => setExpandedCitizenKey(isOpen ? null : guide.key)}
+                    className="inline-flex items-center gap-1.5 px-4 py-1.5 border border-stone-300 hover:border-[#006a4f] hover:text-[#006a4f] rounded-full text-xs font-semibold text-[#111111] transition-colors"
+                  >
+                    {isOpen ? 'Fechar' : 'Acessar →'}
+                  </button>
+                </div>
+              </div>
+            );
+          })}
+        </div>
+
+        <div className="bg-white border border-stone-200 rounded-xl p-4 flex flex-wrap items-center gap-2.5">
+          <span className="text-[11px] font-bold uppercase tracking-widest text-zinc-700 mr-1">
+            LINKS ÚTEIS:
+          </span>
+          {usefulLinks.map((lnk) => (
+            <a
+              key={lnk.label}
+              href={lnk.href}
+              target={lnk.external ? '_blank' : undefined}
+              rel={lnk.external ? 'noopener noreferrer' : undefined}
+              className="inline-flex items-center gap-1.5 px-3 py-1.5 border border-stone-200 hover:border-[#006a4f] hover:text-[#006a4f] rounded-full text-xs font-semibold text-[#111111] transition-colors"
+            >
+              <ExternalLink className="w-3 h-3 text-[#006a4f]" />
+              {lnk.label}
+            </a>
+          ))}
+        </div>
+      </section>
+
+      {/* Filterable Full Directory from Admin Utilidade Pública */}
+      <section className="space-y-4 pt-2 border-t border-stone-200">
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <h2 className="font-editorial text-2xl font-bold text-[#222222]">
+            Telefones Úteis & Órgãos Cadastrados
+          </h2>
+          <div className="flex flex-wrap gap-2">
+            {[
+              'Todos',
+              'Hospital',
+              'Escola',
+              'Farmácia',
+              'Órgão Público',
+              'Segurança',
+              'Comunicado',
+              'Telefone Útil',
+            ].map((c) => (
+              <button
+                key={c}
+                type="button"
+                onClick={() => setCat(c)}
+                className={`px-3 py-1.5 text-xs font-medium rounded-md ${
+                  cat === c
+                    ? 'bg-[#006a4f] text-white'
+                    : 'bg-white border border-stone-200 text-stone-700'
+                }`}
+              >
+                {c}
+              </button>
+            ))}
+          </div>
+        </div>
+
+        <div className="grid grid-cols-1 md:grid-cols-2 gap-5">
+          {services.map((srv) => (
+            <div key={srv.id} className="bg-white border border-stone-200 rounded-xl p-6 space-y-2">
+              <span className="text-xs font-semibold text-[#205d39]">{srv.category}</span>
+              <h3 className="font-editorial text-xl font-bold text-[#222222]">{srv.name}</h3>
+              <div className="flex flex-wrap gap-4 text-xs text-stone-700 pt-1">
+                {srv.phone && (
+                  <a
+                    href={`tel:${srv.phone.replace(/\D/g, '')}`}
+                    className="inline-flex items-center gap-1.5 font-semibold text-[#006a4f] hover:underline tabular-nums"
+                  >
+                    <Phone className="w-3.5 h-3.5" />
+                    {srv.phone}
+                  </a>
+                )}
+                {srv.address && (
+                  <span className="inline-flex items-center gap-1.5">
+                    <MapPin className="w-3.5 h-3.5" />
+                    {srv.address}
+                  </span>
+                )}
+              </div>
+              {srv.hours && <p className="text-xs font-medium text-zinc-700">Horário: {srv.hours}</p>}
+              {srv.notes && <p className="text-sm text-[#1A1A1A] pt-1">{srv.notes}</p>}
+              {srv.mapUrl && (
+                <div className="pt-1">
+                  <a
+                    href={srv.mapUrl}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="inline-flex items-center gap-1 text-xs font-semibold text-[#006a4f] hover:underline"
+                  >
+                    <MapPin className="w-3.5 h-3.5" />
+                    Ver localização no mapa
+                  </a>
+                </div>
               )}
             </div>
-            {srv.hours && <p className="text-xs font-medium text-zinc-700">Horário: {srv.hours}</p>}
-            {srv.notes && <p className="text-sm text-[#1A1A1A] pt-1">{srv.notes}</p>}
-          </div>
-        ))}
-      </div>
+          ))}
+        </div>
+      </section>
     </div>
   );
 };
@@ -543,16 +935,28 @@ export const AdvertiseContactLegalPage: React.FC<{
   mode: 'anuncie' | 'contato' | 'privacidade' | 'termos';
 }> = ({ mode }) => {
   const { state, saveItem } = usePortal();
-  const [selectedPlan, setSelectedPlan] = useState(state.plans[1]?.name || 'Destaque');
+  const activePlans = [...state.plans]
+    .filter((p) => p.active)
+    .sort((a, b) => a.order - b.order);
+  const defaultPlanName =
+    activePlans.find((p) => p.highlighted)?.name ||
+    activePlans[0]?.name ||
+    'Plano Profissional';
+
+  const [selectedPlan, setSelectedPlan] = useState(defaultPlanName);
+  const [personName, setPersonName] = useState('');
   const [companyName, setCompanyName] = useState('');
   const [contactName, setContactName] = useState('');
   const [email, setEmail] = useState('');
   const [phone, setPhone] = useState('');
   const [method, setMethod] = useState<'pix' | 'boleto' | 'cartao'>('pix');
+  const [notes, setNotes] = useState('');
   const [checkoutState, setCheckoutState] = useState<{ loading: boolean; msg: string | null }>({
     loading: false,
     msg: null,
   });
+  const [pixQrDataUrl, setPixQrDataUrl] = useState<string>('');
+  const [pixCopied, setPixCopied] = useState(false);
 
   const [contactForm, setContactForm] = useState({
     name: '',
@@ -562,6 +966,39 @@ export const AdvertiseContactLegalPage: React.FC<{
     message: '',
   });
   const [contactSent, setContactSent] = useState(false);
+
+  const selectedPlanObj =
+    activePlans.find((p) => p.name === selectedPlan) ||
+    activePlans.find((p) => p.highlighted) ||
+    activePlans[0] ||
+    state.plans[0];
+  const pixKey = resolvePixKey(state.settings.pixKey);
+  const pixHolder = resolvePixHolder(state.settings.pixHolder);
+  const claraWhatsappHref = toWhatsappHref(
+    state.settings.whatsapp,
+    `Olá Clara! Gostaria de confirmar meu anúncio no plano ${selectedPlanObj?.name || selectedPlan}.`
+  );
+
+  useEffect(() => {
+    if (mode !== 'anuncie') return;
+    let active = true;
+    void generatePixQrDataUrl({
+      pixKey,
+      merchantName: pixHolder,
+      merchantCity: 'Iracema',
+      amount: selectedPlanObj?.price,
+      txid: 'FOLHASERRANA',
+    })
+      .then((res) => {
+        if (active) setPixQrDataUrl(res.dataUrl);
+      })
+      .catch(() => {
+        if (active) setPixQrDataUrl('');
+      });
+    return () => {
+      active = false;
+    };
+  }, [mode, pixKey, pixHolder, selectedPlanObj?.price]);
 
   if (mode === 'privacidade' || mode === 'termos') {
     return (
@@ -717,18 +1154,36 @@ export const AdvertiseContactLegalPage: React.FC<{
   // Anuncie & Planos Comerciais
   const handleCheckout = async (e: React.FormEvent) => {
     e.preventDefault();
-    const planObj = state.plans.find((p) => p.name === selectedPlan) || state.plans[0];
+    const planObj = selectedPlanObj || { name: selectedPlan, price: 100 };
+    const cleanCompany = companyName.trim() || personName.trim();
+    const cleanContact = contactName.trim() || personName.trim();
+    if (!cleanCompany || !cleanContact) {
+      setCheckoutState({
+        loading: false,
+        msg: 'Informe seu nome e o nome da empresa para prosseguir.',
+      });
+      return;
+    }
+
     setCheckoutState({ loading: true, msg: null });
 
+    const noteParts = [
+      personName.trim() ? `Solicitante: ${personName.trim()}` : '',
+      `Pagamento: ${method.toUpperCase()}`,
+      notes.trim() ? `Obs: ${notes.trim()}` : '',
+    ]
+      .filter(Boolean)
+      .join(' · ');
+
     const lead: CommercialLead = {
-      companyName,
-      contactName,
-      email,
-      phone,
+      companyName: cleanCompany,
+      contactName: cleanContact,
+      email: email.trim(),
+      phone: phone.trim(),
       interestedPlan: planObj.name,
       stage: 'proposta',
       estimatedValue: planObj.price,
-      notes: `Solicitação de assinatura via portal (${method.toUpperCase()})`,
+      notes: noteParts,
       createdAt: new Date().toISOString(),
       updatedAt: new Date().toISOString(),
     };
@@ -741,7 +1196,7 @@ export const AdvertiseContactLegalPage: React.FC<{
         body: JSON.stringify({
           planName: planObj.name,
           amount: planObj.price,
-          companyName,
+          companyName: cleanCompany,
           contactEmail: email,
           method,
         }),
@@ -754,168 +1209,341 @@ export const AdvertiseContactLegalPage: React.FC<{
       setCheckoutState({
         loading: false,
         msg:
-          data.error ||
-          'Solicitação comercial registrada! Nossa equipe comercial finalizará o atendimento via WhatsApp.',
+          method === 'pix'
+            ? 'Solicitação registrada! Escaneie o QR Code PIX ao lado ou copie a chave e envie o comprovante para a Clara pelo WhatsApp.'
+            : data.error ||
+              'Solicitação comercial registrada! Envie o comprovante ou combine os detalhes com a Clara pelo WhatsApp.',
       });
     } catch {
       setCheckoutState({
         loading: false,
-        msg: 'Solicitação registrada no CRM comercial. Fale também pelo WhatsApp (88) 9 8822-2140.',
+        msg: 'Solicitação registrada! Utilize o PIX ao lado ou fale com a Clara pelo WhatsApp (88) 9 8822-2140.',
       });
+    }
+  };
+
+  const handleCopyPixKey = async () => {
+    try {
+      await navigator.clipboard.writeText(pixKey);
+      setPixCopied(true);
+      setTimeout(() => setPixCopied(false), 2600);
+    } catch {
+      setPixCopied(false);
     }
   };
 
   return (
     <div className="max-w-[1280px] mx-auto px-4 md:px-6 py-8 space-y-10">
-      <div className="border-b border-stone-200 pb-6">
-        <p className="text-xs font-bold uppercase tracking-widest text-[#ff5200] mb-1">
-          Comercial & Patrocínios
-        </p>
-        <h1 className="font-editorial text-3xl md:text-4xl font-bold text-[#111111]">
-          Anuncie na Folha Serrana TV
-        </h1>
-        <p className="text-sm font-medium text-[#1A1A1A] mt-2 max-w-2xl">
-          Escolha o plano ideal para sua empresa aparecer no Portal de Notícias, Guia Comercial, Rádio Web e Web TV.
-        </p>
-      </div>
-
-      <div className="grid grid-cols-1 md:grid-cols-3 lg:grid-cols-5 gap-4">
-        {state.plans
-          .filter((p) => p.active)
-          .sort((a, b) => a.order - b.order)
-          .map((plan) => {
-            const cycleSuffix =
-              plan.billingCycle === 'quarterly'
-                ? '/trimestre'
-                : plan.billingCycle === 'annual'
-                ? '/ano'
-                : plan.billingCycle === 'one_time'
-                ? ' único'
-                : '/mês';
-            return (
-              <div
-                key={plan.id}
-                onClick={() => setSelectedPlan(plan.name)}
-                className={`cursor-pointer rounded-xl p-5 border flex flex-col justify-between gap-4 transition-colors ${
-                  selectedPlan === plan.name
-                    ? 'border-[#006a4f] bg-emerald-50/40'
-                    : plan.highlighted
-                    ? 'border-[#ff5200] bg-white'
-                    : 'border-stone-200 bg-white hover:border-stone-300'
-                }`}
-              >
-                <div className="space-y-2">
-                  {plan.highlighted && (
-                    <span className="block text-[10px] font-bold uppercase tracking-widest text-[#ff5200]">
-                      Recomendado
-                    </span>
-                  )}
-                  <h2 className="font-editorial text-lg font-bold text-[#111111]">{plan.name}</h2>
-                  <p className="text-2xl font-bold text-[#006a4f] tabular-nums">
-                    R$ {plan.price.toFixed(2).replace('.', ',')}
-                    <span className="text-xs font-semibold text-zinc-700">{cycleSuffix}</span>
-                  </p>
-                  <p className="text-xs text-[#1A1A1A] font-medium">{plan.description}</p>
-                  <ul className="space-y-1.5 pt-2 text-xs text-[#1A1A1A]">
-                    {(plan.features || []).map((f, idx) => (
-                      <li key={idx} className="flex items-start gap-1.5">
-                        <Check className="w-3.5 h-3.5 text-[#205d39] shrink-0 mt-0.5" />
-                        <span>{f}</span>
-                      </li>
-                    ))}
-                  </ul>
-                </div>
-                <button
-                  type="button"
-                  onClick={() => setSelectedPlan(plan.name)}
-                  className={`w-full py-2 text-xs font-semibold rounded-lg ${
-                    selectedPlan === plan.name
-                      ? 'bg-[#006a4f] text-white'
-                      : 'bg-stone-100 text-stone-800 hover:bg-stone-200'
-                  }`}
-                >
-                  {selectedPlan === plan.name ? 'Plano Selecionado' : 'Selecionar Plano'}
-                </button>
-              </div>
-            );
-          })}
-      </div>
-
-      {/* Contracting Form */}
-      <form
-        onSubmit={(e) => void handleCheckout(e)}
-        className="max-w-2xl bg-white border border-stone-200 rounded-2xl p-6 space-y-4"
-      >
-        <h2 className="font-editorial text-2xl font-bold text-[#222222]">
-          Contratar Plano: {selectedPlan}
-        </h2>
-        <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-          <input
-            type="text"
-            required
-            placeholder="Nome da Empresa *"
-            value={companyName}
-            onChange={(e) => setCompanyName(e.target.value)}
-            className="px-3 py-2 text-sm border border-stone-200 rounded-lg"
-          />
-          <input
-            type="text"
-            required
-            placeholder="Responsável *"
-            value={contactName}
-            onChange={(e) => setContactName(e.target.value)}
-            className="px-3 py-2 text-sm border border-stone-200 rounded-lg"
-          />
-          <input
-            type="email"
-            required
-            placeholder="E-mail comercial *"
-            value={email}
-            onChange={(e) => setEmail(e.target.value)}
-            className="px-3 py-2 text-sm border border-stone-200 rounded-lg"
-          />
-          <input
-            type="text"
-            required
-            placeholder="WhatsApp *"
-            value={phone}
-            onChange={(e) => setPhone(e.target.value)}
-            className="px-3 py-2 text-sm border border-stone-200 rounded-lg"
-          />
+      {/* Header / Callout Banner matching current design */}
+      <div className="bg-[#006a4f] text-white rounded-2xl p-6 sm:p-8 flex flex-col lg:flex-row lg:items-center justify-between gap-6 border-b-4 border-[#ff5200]">
+        <div className="space-y-2 max-w-2xl">
+          <span className="inline-block px-3 py-1 rounded-full bg-[#ff5200] text-[10px] font-bold uppercase tracking-widest text-white">
+            ESPAÇO PUBLICITÁRIO
+          </span>
+          <h1 className="font-editorial text-2xl sm:text-4xl font-bold text-white leading-tight">
+            Seu anúncio também pode estar aqui. Divulgue sua marca para toda a região!
+          </h1>
+          <p className="text-sm text-emerald-50 font-medium">
+            Escolha um dos planos abaixo, preencha o formulário de contratação e a nossa equipe entrará em contato para ativar sua publicidade.
+          </p>
         </div>
 
-        <div className="flex flex-wrap items-center gap-2 sm:gap-3 text-xs">
-          <span className="font-semibold text-stone-700">Forma de pagamento:</span>
-          {(['pix', 'boleto', 'cartao'] as const).map((m) => (
-            <button
-              key={m}
-              type="button"
-              onClick={() => setMethod(m)}
-              className={`px-3 py-1.5 rounded-md font-semibold uppercase ${
-                method === m
-                  ? 'bg-[#006a4f] text-white'
-                  : 'bg-stone-100 text-stone-700 hover:bg-stone-200'
+        <div className="flex flex-wrap items-center gap-3 shrink-0">
+          <a
+            href={claraWhatsappHref}
+            target="_blank"
+            rel="noopener noreferrer"
+            className="inline-flex items-center gap-2 px-5 py-3 bg-[#ff5200] hover:bg-[#e04800] text-white text-xs font-bold rounded-lg transition-colors whitespace-nowrap"
+          >
+            <MessageCircle className="w-4 h-4" />
+            Falar no WhatsApp
+          </a>
+          <a
+            href="#contratar-plano"
+            className="inline-flex items-center gap-2 px-5 py-3 bg-white/10 hover:bg-white/20 border border-white/30 text-white text-xs font-bold rounded-lg transition-colors whitespace-nowrap"
+          >
+            <FileText className="w-4 h-4" />
+            Formulário de Contato
+          </a>
+        </div>
+      </div>
+
+      {/* Plans Grid */}
+      <div
+        className={`grid grid-cols-1 gap-5 ${
+          activePlans.length <= 3 ? 'md:grid-cols-3' : 'md:grid-cols-3 lg:grid-cols-4'
+        }`}
+      >
+        {activePlans.map((plan) => {
+          const cycleSuffix =
+            plan.billingCycle === 'quarterly'
+              ? '/trimestre'
+              : plan.billingCycle === 'annual'
+              ? '/ano'
+              : plan.billingCycle === 'one_time'
+              ? ' único'
+              : '/mês';
+          const isSelected = selectedPlanObj?.name === plan.name;
+          return (
+            <div
+              key={plan.id || plan.slug}
+              onClick={() => setSelectedPlan(plan.name)}
+              className={`relative cursor-pointer rounded-xl p-6 border flex flex-col justify-between gap-5 transition-colors ${
+                isSelected
+                  ? 'border-[#ff5200] bg-white shadow-md ring-1 ring-[#ff5200]/30'
+                  : plan.highlighted
+                  ? 'border-[#ff5200] bg-white'
+                  : 'border-stone-200 bg-white hover:border-stone-300'
               }`}
             >
-              {m}
-            </button>
-          ))}
-        </div>
+              {plan.highlighted && (
+                <span className="absolute -top-3 right-5 px-3 py-1 rounded-full bg-[#ff5200] text-white text-[10px] font-bold uppercase tracking-widest">
+                  MAIS ESCOLHIDO
+                </span>
+              )}
+              <div className="space-y-3">
+                <h2 className="font-editorial text-xl font-bold text-[#111111]">{plan.name}</h2>
+                <p className="text-3xl font-extrabold text-[#006a4f] tabular-nums">
+                  R$ {plan.price % 1 === 0 ? plan.price.toFixed(0) : plan.price.toFixed(2).replace('.', ',')}
+                  <span className="text-xs font-semibold text-zinc-700">{cycleSuffix}</span>
+                </p>
+                {plan.description && (
+                  <p className="text-xs text-[#1A1A1A] font-medium">{plan.description}</p>
+                )}
+                <ul className="space-y-2 pt-3 border-t border-stone-100 text-xs text-[#1A1A1A]">
+                  {(plan.features || []).map((f, idx) => (
+                    <li key={idx} className="flex items-start gap-2">
+                      <Check className="w-3.5 h-3.5 text-[#205d39] shrink-0 mt-0.5" />
+                      <span>{f}</span>
+                    </li>
+                  ))}
+                </ul>
+              </div>
+              <a
+                href="#contratar-plano"
+                onClick={() => setSelectedPlan(plan.name)}
+                className={`w-full text-center py-2.5 text-xs font-bold rounded-lg transition-colors ${
+                  isSelected
+                    ? 'bg-[#006a4f] text-white'
+                    : 'bg-white border border-stone-300 text-stone-800 hover:bg-stone-100'
+                }`}
+              >
+                {isSelected ? 'Plano Selecionado' : 'Selecionar Plano'}
+              </a>
+            </div>
+          );
+        })}
+      </div>
 
-        {checkoutState.msg && (
-          <p className="text-xs text-amber-800 bg-amber-50 border border-amber-200 rounded-lg p-3">
-            {checkoutState.msg}
-          </p>
-        )}
-
-        <button
-          type="submit"
-          disabled={checkoutState.loading}
-          className="px-6 py-2.5 bg-[#ff5200] hover:bg-orange-600 text-white text-xs font-semibold rounded-lg disabled:opacity-60"
+      {/* Contracting Form + PIX QR Code Side-by-Side */}
+      <div id="contratar-plano" className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
+        <form
+          onSubmit={(e) => void handleCheckout(e)}
+          className="lg:col-span-7 bg-white border border-stone-200 rounded-2xl p-6 space-y-4"
         >
-          {checkoutState.loading ? 'Processando...' : 'Prosseguir para Contratação'}
-        </button>
-      </form>
+          <div>
+            <h2 className="font-editorial text-2xl font-bold text-[#222222]">
+              Contratar Plano: {selectedPlanObj?.name || selectedPlan}
+            </h2>
+            <p className="text-xs text-zinc-600 mt-1">
+              Preencha os dados abaixo. Enviaremos tudo para a Clara confirmar seu anúncio.
+            </p>
+          </div>
+
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+            <div>
+              <label className="block text-xs font-semibold text-stone-700 mb-1">
+                Nome da pessoa
+              </label>
+              <input
+                type="text"
+                required
+                placeholder="Seu nome completo"
+                value={personName}
+                onChange={(e) => setPersonName(e.target.value)}
+                className="w-full px-3 py-2 text-sm border border-stone-200 rounded-lg"
+              />
+            </div>
+            <div>
+              <label className="block text-xs font-semibold text-stone-700 mb-1">
+                Nome da empresa
+              </label>
+              <input
+                type="text"
+                required
+                placeholder="Razão / nome fantasia"
+                value={companyName}
+                onChange={(e) => setCompanyName(e.target.value)}
+                className="w-full px-3 py-2 text-sm border border-stone-200 rounded-lg"
+              />
+            </div>
+            <div>
+              <label className="block text-xs font-semibold text-stone-700 mb-1">
+                Responsável
+              </label>
+              <input
+                type="text"
+                placeholder="Quem responde pelo anúncio"
+                value={contactName}
+                onChange={(e) => setContactName(e.target.value)}
+                className="w-full px-3 py-2 text-sm border border-stone-200 rounded-lg"
+              />
+            </div>
+            <div>
+              <label className="block text-xs font-semibold text-stone-700 mb-1">WhatsApp</label>
+              <input
+                type="text"
+                required
+                placeholder="(88) 9 9999-9999"
+                value={phone}
+                onChange={(e) => setPhone(e.target.value)}
+                className="w-full px-3 py-2 text-sm border border-stone-200 rounded-lg"
+              />
+            </div>
+          </div>
+
+          <div>
+            <label className="block text-xs font-semibold text-stone-700 mb-1">
+              E-mail comercial
+            </label>
+            <input
+              type="email"
+              required
+              placeholder="contato@empresa.com.br"
+              value={email}
+              onChange={(e) => setEmail(e.target.value)}
+              className="w-full px-3 py-2 text-sm border border-stone-200 rounded-lg"
+            />
+          </div>
+
+          <div>
+            <label className="block text-xs font-semibold text-stone-700 mb-1">
+              Plano escolhido
+            </label>
+            <select
+              value={selectedPlanObj?.name || selectedPlan}
+              onChange={(e) => setSelectedPlan(e.target.value)}
+              className="w-full px-3 py-2 text-sm border border-stone-200 rounded-lg bg-white"
+            >
+              {activePlans.map((p) => (
+                <option key={p.id || p.slug} value={p.name}>
+                  {p.name} — R$ {p.price.toFixed(2).replace('.', ',')}
+                </option>
+              ))}
+            </select>
+          </div>
+
+          <div className="space-y-1.5">
+            <span className="block text-xs font-semibold text-stone-700">
+              Forma de pagamento
+            </span>
+            <div className="grid grid-cols-3 gap-2">
+              {([
+                { id: 'pix', label: 'PIX' },
+                { id: 'boleto', label: 'Boleto' },
+                { id: 'cartao', label: 'Cartão' },
+              ] as const).map((m) => (
+                <button
+                  key={m.id}
+                  type="button"
+                  onClick={() => setMethod(m.id)}
+                  className={`py-2 rounded-lg text-xs font-bold border transition-colors ${
+                    method === m.id
+                      ? 'bg-emerald-50 border-[#006a4f] text-[#006a4f]'
+                      : 'bg-white border-stone-200 text-stone-700 hover:bg-stone-50'
+                  }`}
+                >
+                  {m.label}
+                </button>
+              ))}
+            </div>
+          </div>
+
+          <div>
+            <label className="block text-xs font-semibold text-stone-700 mb-1">
+              Observações (opcional)
+            </label>
+            <textarea
+              rows={3}
+              placeholder="Conte mais sobre sua empresa ou anúncio"
+              value={notes}
+              onChange={(e) => setNotes(e.target.value)}
+              className="w-full px-3 py-2 text-sm border border-stone-200 rounded-lg"
+            />
+          </div>
+
+          {checkoutState.msg && (
+            <div className="text-xs text-emerald-900 bg-emerald-50 border border-emerald-200 rounded-lg p-3 space-y-2">
+              <p>{checkoutState.msg}</p>
+              <a
+                href={claraWhatsappHref}
+                target="_blank"
+                rel="noopener noreferrer"
+                className="inline-flex items-center gap-1.5 font-bold text-[#006a4f] hover:underline"
+              >
+                <MessageCircle className="w-3.5 h-3.5" />
+                Enviar comprovante para a Clara no WhatsApp →
+              </a>
+            </div>
+          )}
+
+          <button
+            type="submit"
+            disabled={checkoutState.loading}
+            className="w-full py-3 bg-[#ff5200] hover:bg-orange-600 text-white text-xs font-bold rounded-lg disabled:opacity-60 transition-colors"
+          >
+            {checkoutState.loading ? 'Processando...' : 'Prosseguir para Contratação'}
+          </button>
+        </form>
+
+        {/* Pague com PIX Card */}
+        <div className="lg:col-span-5 bg-white border border-stone-200 rounded-2xl p-6 space-y-4 text-center">
+          <div>
+            <h2 className="font-editorial text-xl font-bold text-[#222222]">Pague com PIX</h2>
+            <p className="text-xs text-zinc-600 mt-1">
+              Escaneie o QR Code ou copie a chave abaixo.
+            </p>
+          </div>
+
+          <div className="mx-auto w-52 h-52 p-2.5 bg-white border border-stone-200 rounded-xl flex items-center justify-center">
+            {pixQrDataUrl ? (
+              <img
+                src={pixQrDataUrl}
+                alt={`QR Code PIX para ${selectedPlanObj?.name || selectedPlan}`}
+                className="w-full h-full object-contain"
+              />
+            ) : (
+              <QrCode className="w-16 h-16 text-[#006a4f]" />
+            )}
+          </div>
+
+          <div className="border border-dashed border-[#006a4f]/40 bg-emerald-50/40 rounded-lg px-3 py-2.5 text-xs font-bold text-[#111111] break-all">
+            {pixKey} · {pixHolder}
+          </div>
+
+          <button
+            type="button"
+            onClick={() => void handleCopyPixKey()}
+            className="w-full inline-flex items-center justify-center gap-2 py-2.5 bg-[#006a4f] hover:bg-[#205d39] text-white text-xs font-bold rounded-lg transition-colors"
+          >
+            {pixCopied ? <Check className="w-4 h-4" /> : <Copy className="w-4 h-4" />}
+            {pixCopied ? 'Chave PIX copiada!' : 'Copiar chave PIX'}
+          </button>
+
+          <p className="text-[11px] text-zinc-600 leading-relaxed">
+            Após o pagamento, envie o comprovante para a{' '}
+            <a
+              href={claraWhatsappHref}
+              target="_blank"
+              rel="noopener noreferrer"
+              className="font-semibold text-[#006a4f] hover:underline"
+            >
+              Clara pelo WhatsApp
+            </a>
+            . Boleto e cartão também podem ser combinados diretamente com o atendimento.
+          </p>
+        </div>
+      </div>
     </div>
   );
 };

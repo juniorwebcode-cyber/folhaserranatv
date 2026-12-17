@@ -412,7 +412,7 @@ service cloud.firestore {
       return data.keys().hasAll(['title', 'category', 'status', 'createdAt']) &&
         data.keys().hasOnly(['title', 'category', 'price', 'city', 'description', 'contact', 'imageUrl', 'status', 'createdAt']) &&
         isValidStr(data.title, 3, 160) &&
-        data.category in ['Imóveis', 'Veículos', 'Produtos', 'Serviços', 'Oportunidades'] &&
+        data.category in ['Imóveis', 'Veículos', 'Produtos', 'Serviços', 'Oportunidades', 'Agronegócio', 'Casa e escritório'] &&
         isOptionalStr(data, 'price', 60) &&
         isOptionalStr(data, 'city', 100) &&
         isOptionalStr(data, 'description', 2000) &&
@@ -466,30 +466,35 @@ service cloud.firestore {
 
     function isValidComment(data) {
       return data.keys().hasAll(['newsId', 'authorName', 'content', 'status', 'createdAt']) &&
-        data.keys().hasOnly(['newsId', 'authorName', 'content', 'status', 'createdAt']) &&
+        data.keys().hasOnly(['newsId', 'authorName', 'content', 'messageType', 'mediaName', 'mediaUrl', 'status', 'createdAt']) &&
         isValidId(data.newsId) &&
         isValidStr(data.authorName, 2, 100) &&
         isValidStr(data.content, 2, 1000) &&
+        (!('messageType' in data) || data.messageType in ['Comentário', 'Elogio', 'Denúncia', 'Sugestão', 'Flagrante', 'Relato']) &&
+        isOptionalStr(data, 'mediaName', 180) &&
+        isOptionalStr(data, 'mediaUrl', 50000) &&
         data.status in ['pending', 'approved', 'rejected'] &&
         isValidStr(data.createdAt, 4, 40);
     }
 
     function isValidPublicService(data) {
       return data.keys().hasAll(['name', 'category', 'active', 'createdAt']) &&
-        data.keys().hasOnly(['name', 'category', 'phone', 'address', 'hours', 'notes', 'active', 'createdAt']) &&
+        data.keys().hasOnly(['name', 'category', 'phone', 'address', 'hours', 'notes', 'mapUrl', 'isEmergency', 'active', 'createdAt']) &&
         isValidStr(data.name, 2, 160) &&
         data.category in ['Hospital', 'Escola', 'Farmácia', 'Órgão Público', 'Segurança', 'Comunicado', 'Telefone Útil'] &&
         isOptionalStr(data, 'phone', 60) &&
         isOptionalStr(data, 'address', 240) &&
         isOptionalStr(data, 'hours', 140) &&
         isOptionalStr(data, 'notes', 1000) &&
+        isOptionalStr(data, 'mapUrl', 800) &&
+        (!('isEmergency' in data) || data.isEmergency is bool) &&
         data.active is bool &&
         isValidStr(data.createdAt, 4, 40);
     }
 
     function isValidPortalSettings(data) {
       return data.keys().hasAll(['siteName', 'slogan', 'updatedAt']) &&
-        data.keys().hasOnly(['siteName', 'slogan', 'logoUrl', 'primaryColor', 'darkColor', 'accentColor', 'whatsapp', 'email', 'address', 'domain', 'youtubeChannel', 'gaMeasurementId', 'searchConsoleCode', 'blobQuotaMb', 'updatedAt']) &&
+        data.keys().hasOnly(['siteName', 'slogan', 'logoUrl', 'primaryColor', 'darkColor', 'accentColor', 'whatsapp', 'email', 'pixKey', 'pixHolder', 'address', 'domain', 'youtubeChannel', 'gaMeasurementId', 'searchConsoleCode', 'blobQuotaMb', 'updatedAt']) &&
         isValidStr(data.siteName, 2, 120) &&
         isValidStr(data.slogan, 2, 200) &&
         isOptionalStr(data, 'logoUrl', 800) &&
@@ -498,6 +503,8 @@ service cloud.firestore {
         isOptionalStr(data, 'accentColor', 20) &&
         isOptionalStr(data, 'whatsapp', 40) &&
         isOptionalStr(data, 'email', 160) &&
+        isOptionalStr(data, 'pixKey', 140) &&
+        isOptionalStr(data, 'pixHolder', 160) &&
         isOptionalStr(data, 'address', 240) &&
         isOptionalStr(data, 'domain', 200) &&
         isOptionalStr(data, 'youtubeChannel', 300) &&
@@ -732,7 +739,7 @@ service cloud.firestore {
     match /commercial_leads/{leadId} {
       allow get: if isValidId(leadId) && (isAdmin() || isCommercialOrAdmin());
       allow list: if isAdmin() || isCommercialOrAdmin();
-      allow create: if isValidId(leadId) && (isAdmin() || isCommercialOrAdmin());
+      allow create: if isValidId(leadId) && (isAdmin() || isCommercialOrAdmin() || (isValidCommercialLead(incoming()) && incoming().stage in ['prospeccao', 'proposta']));
       allow update: if isValidId(leadId) && (isAdmin() || isCommercialOrAdmin());
       allow delete: if isValidId(leadId) && isAdmin();
     }
@@ -740,7 +747,7 @@ service cloud.firestore {
     match /comments/{commentId} {
       allow get: if isValidId(commentId) && (existing().status == 'approved' || isEditorOrAdmin());
       allow list: if existing().status == 'approved' || isEditorOrAdmin();
-      allow create: if isValidId(commentId) && isValidComment(incoming()) && incoming().status == 'pending';
+      allow create: if isValidId(commentId) && (isAdmin() || isEditorOrAdmin() || (isValidComment(incoming()) && incoming().status == 'pending'));
       allow update: if isValidId(commentId) && (isAdmin() || isEditorOrAdmin());
       allow delete: if isValidId(commentId) && isAdmin();
     }

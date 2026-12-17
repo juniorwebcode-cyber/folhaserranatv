@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import {
   Camera,
   Check,
@@ -20,11 +20,16 @@ import {
 } from 'lucide-react';
 import { DeviceUploadField } from '../../components/DeviceUploadField';
 import { usePortal } from '../../context/PortalContext';
-import { BUSINESS_CATEGORIES } from '../../data/seedCatalog';
+import {
+  BUSINESS_CATEGORIES,
+  resolvePixHolder,
+  resolvePixKey,
+} from '../../data/seedCatalog';
 import type {
   Banner,
   Category,
   ClassifiedAd,
+  CommentItem,
   CommercialLead,
   Company,
   CompanyMenuItem,
@@ -239,6 +244,7 @@ export const AdminModules: React.FC<{ sectionId: string }> = ({ sectionId }) => 
     imageUrl: '',
   });
 
+  const [editingJobId, setEditingJobId] = useState<string | null>(null);
   const [jobForm, setJobForm] = useState<Partial<JobVacancy>>({
     title: '',
     company: '',
@@ -251,6 +257,7 @@ export const AdminModules: React.FC<{ sectionId: string }> = ({ sectionId }) => 
     deadline: '',
   });
 
+  const [editingClassId, setEditingClassId] = useState<string | null>(null);
   const [classForm, setClassForm] = useState<Partial<ClassifiedAd>>({
     title: '',
     category: 'Produtos',
@@ -269,6 +276,7 @@ export const AdminModules: React.FC<{ sectionId: string }> = ({ sectionId }) => 
     imageUrl: '',
   });
 
+  const [editingServiceId, setEditingServiceId] = useState<string | null>(null);
   const [serviceForm, setServiceForm] = useState<Partial<PublicService>>({
     name: '',
     category: 'Órgão Público',
@@ -276,16 +284,24 @@ export const AdminModules: React.FC<{ sectionId: string }> = ({ sectionId }) => 
     address: '',
     hours: '',
     notes: '',
+    mapUrl: '',
+    isEmergency: false,
   });
+
+  const [vozAdminAuthor, setVozAdminAuthor] = useState('');
+  const [vozAdminType, setVozAdminType] = useState<
+    'Elogio' | 'Denúncia' | 'Sugestão' | 'Flagrante' | 'Relato'
+  >('Elogio');
+  const [vozAdminContent, setVozAdminContent] = useState('');
 
   const [leadForm, setLeadForm] = useState<Partial<CommercialLead>>({
     companyName: '',
     contactName: '',
     phone: '',
     email: '',
-    interestedPlan: 'Destaque',
+    interestedPlan: 'Plano Profissional',
     stage: 'prospeccao',
-    estimatedValue: 199,
+    estimatedValue: 100,
     notes: '',
   });
 
@@ -296,6 +312,9 @@ export const AdminModules: React.FC<{ sectionId: string }> = ({ sectionId }) => 
   });
 
   const [settingsForm, setSettingsForm] = useState(state.settings);
+  useEffect(() => {
+    setSettingsForm(state.settings);
+  }, [state.settings]);
 
   // Commercial Plans Editor state
   const [editingPlanId, setEditingPlanId] = useState<string | null>(null);
@@ -2058,10 +2077,38 @@ export const AdminModules: React.FC<{ sectionId: string }> = ({ sectionId }) => 
       );
     }
 
+    const resetJobEditor = () => {
+      setEditingJobId(null);
+      setJobForm({
+        title: '',
+        company: '',
+        city: 'Iracema — CE',
+        type: 'CLT',
+        salary: '',
+        description: '',
+        requirements: '',
+        contact: '',
+        deadline: '',
+      });
+    };
+
     return (
       <div className="space-y-6">
         <div className="bg-white border border-stone-200 rounded-xl p-6 space-y-4">
-          <h1 className="font-editorial text-2xl font-bold">Publicar Vaga de Emprego</h1>
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <h1 className="font-editorial text-2xl font-bold">
+              {editingJobId ? 'Editar Vaga de Emprego' : 'Publicar Vaga de Emprego'}
+            </h1>
+            {editingJobId && (
+              <button
+                type="button"
+                onClick={resetJobEditor}
+                className="text-xs font-semibold text-stone-600 hover:text-stone-900 underline"
+              >
+                Cancelar edição
+              </button>
+            )}
+          </div>
           <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
             <input
               type="text"
@@ -2109,9 +2156,23 @@ export const AdminModules: React.FC<{ sectionId: string }> = ({ sectionId }) => 
               onChange={(e) => setJobForm({ ...jobForm, contact: e.target.value })}
               className="px-3 py-2 text-sm border border-stone-200 rounded-lg"
             />
+            <input
+              type="text"
+              placeholder="Requisitos (opcional)"
+              value={jobForm.requirements || ''}
+              onChange={(e) => setJobForm({ ...jobForm, requirements: e.target.value })}
+              className="md:col-span-2 px-3 py-2 text-sm border border-stone-200 rounded-lg"
+            />
+            <input
+              type="text"
+              placeholder="Prazo de inscrição (opcional)"
+              value={jobForm.deadline || ''}
+              onChange={(e) => setJobForm({ ...jobForm, deadline: e.target.value })}
+              className="px-3 py-2 text-sm border border-stone-200 rounded-lg"
+            />
             <textarea
               rows={2}
-              placeholder="Requisitos e descrição da vaga"
+              placeholder="Descrição das atividades"
               value={jobForm.description || ''}
               onChange={(e) => setJobForm({ ...jobForm, description: e.target.value })}
               className="md:col-span-3 px-3 py-2 text-sm border border-stone-200 rounded-lg"
@@ -2122,41 +2183,85 @@ export const AdminModules: React.FC<{ sectionId: string }> = ({ sectionId }) => 
             type="button"
             onClick={async () => {
               if (!jobForm.title || !jobForm.company) return;
-              await saveItem<JobVacancy>('job_vacancies', 'jobs', {
-                title: jobForm.title,
-                company: jobForm.company,
-                city: jobForm.city || 'Iracema — CE',
-                type: jobForm.type || 'CLT',
-                salary: jobForm.salary,
-                description: jobForm.description,
-                contact: jobForm.contact,
-                status: 'active',
-                views: 0,
-                applicationsCount: 0,
-                createdAt: new Date().toISOString(),
-              });
-              setJobForm({ title: '', company: '', city: 'Iracema — CE', type: 'CLT' });
-              flash('Vaga publicada!');
+              const existing = editingJobId
+                ? state.jobs.find((j) => j.id === editingJobId)
+                : undefined;
+              await saveItem<JobVacancy>(
+                'job_vacancies',
+                'jobs',
+                {
+                  ...(editingJobId ? { id: editingJobId } : {}),
+                  title: jobForm.title,
+                  company: jobForm.company,
+                  city: jobForm.city || 'Iracema — CE',
+                  type: jobForm.type || 'CLT',
+                  salary: jobForm.salary,
+                  description: jobForm.description,
+                  requirements: jobForm.requirements,
+                  contact: jobForm.contact,
+                  deadline: jobForm.deadline,
+                  status: existing?.status || 'active',
+                  views: existing?.views ?? 0,
+                  applicationsCount: existing?.applicationsCount ?? 0,
+                  createdAt: existing?.createdAt || new Date().toISOString(),
+                },
+                editingJobId ? `Vaga atualizada: ${jobForm.title}` : `Vaga publicada: ${jobForm.title}`
+              );
+              resetJobEditor();
+              flash(editingJobId ? 'Vaga atualizada!' : 'Vaga publicada!');
             }}
             className="px-5 py-2.5 bg-[#006a4f] text-white text-xs font-semibold rounded-lg"
           >
-            Publicar Vaga
+            {editingJobId ? 'Salvar Alterações da Vaga' : 'Publicar Vaga'}
           </button>
         </div>
 
         <div className="bg-white border border-stone-200 rounded-xl divide-y divide-stone-100">
           {state.jobs.map((j) => (
-            <div key={j.id} className="p-4 flex justify-between items-center text-xs">
-              <span>
-                <strong>{j.title}</strong> · {j.company} ({j.city})
-              </span>
-              <button
-                type="button"
-                onClick={() => j.id && void deleteItem('job_vacancies', 'jobs', j.id)}
-                className="text-red-600"
-              >
-                Excluir
-              </button>
+            <div
+              key={j.id}
+              className="p-4 flex flex-wrap justify-between items-center gap-3 text-xs"
+            >
+              <div>
+                <p>
+                  <strong>{j.title}</strong> · {j.company} ({j.city})
+                </p>
+                <p className="text-stone-500">
+                  {j.type} · Status: <strong>{j.status === 'active' ? 'Ativa' : 'Encerrada'}</strong>
+                </p>
+              </div>
+              <div className="flex items-center gap-2">
+                <button
+                  type="button"
+                  onClick={() => {
+                    setEditingJobId(j.id || null);
+                    setJobForm({ ...j });
+                    window.scrollTo({ top: 0, behavior: 'smooth' });
+                  }}
+                  className="px-2.5 py-1 bg-[#006a4f] text-white rounded font-semibold"
+                >
+                  Editar
+                </button>
+                <button
+                  type="button"
+                  onClick={() =>
+                    void saveItem<JobVacancy>('job_vacancies', 'jobs', {
+                      ...j,
+                      status: j.status === 'active' ? 'closed' : 'active',
+                    })
+                  }
+                  className="px-2.5 py-1 border border-stone-200 rounded text-stone-700"
+                >
+                  {j.status === 'active' ? 'Encerrar' : 'Reativar'}
+                </button>
+                <button
+                  type="button"
+                  onClick={() => j.id && void deleteItem('job_vacancies', 'jobs', j.id)}
+                  className="text-red-600 font-semibold"
+                >
+                  Excluir
+                </button>
+              </div>
             </div>
           ))}
         </div>
@@ -2168,10 +2273,36 @@ export const AdminModules: React.FC<{ sectionId: string }> = ({ sectionId }) => 
   // 16. CLASSIFICADOS
   // =========================================================================
   if (sectionId === 'classificados') {
+    const resetClassEditor = () => {
+      setEditingClassId(null);
+      setClassForm({
+        title: '',
+        category: 'Produtos',
+        price: '',
+        city: 'Iracema — CE',
+        description: '',
+        contact: '',
+        imageUrl: '',
+      });
+    };
+
     return (
       <div className="space-y-6">
         <div className="bg-white border border-stone-200 rounded-xl p-6 space-y-4">
-          <h1 className="font-editorial text-2xl font-bold">Classificados</h1>
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <h1 className="font-editorial text-2xl font-bold">
+              {editingClassId ? 'Editar Classificado' : 'Classificados'}
+            </h1>
+            {editingClassId && (
+              <button
+                type="button"
+                onClick={resetClassEditor}
+                className="text-xs font-semibold text-stone-600 hover:text-stone-900 underline"
+              >
+                Cancelar edição
+              </button>
+            )}
+          </div>
           <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
             <input
               type="text"
@@ -2185,7 +2316,15 @@ export const AdminModules: React.FC<{ sectionId: string }> = ({ sectionId }) => 
               onChange={(e) => setClassForm({ ...classForm, category: e.target.value as any })}
               className="px-3 py-2 text-sm border border-stone-200 rounded-lg"
             >
-              {['Imóveis', 'Veículos', 'Produtos', 'Serviços', 'Oportunidades'].map((c) => (
+              {[
+                'Imóveis',
+                'Veículos',
+                'Agronegócio',
+                'Casa e escritório',
+                'Produtos',
+                'Serviços',
+                'Oportunidades',
+              ].map((c) => (
                 <option key={c} value={c}>
                   {c}
                 </option>
@@ -2193,9 +2332,16 @@ export const AdminModules: React.FC<{ sectionId: string }> = ({ sectionId }) => 
             </select>
             <input
               type="text"
-              placeholder="Valor (ex: R$ 45.000)"
+              placeholder="Valor (ex: R$ 8.500 ou Sob consulta)"
               value={classForm.price || ''}
               onChange={(e) => setClassForm({ ...classForm, price: e.target.value })}
+              className="px-3 py-2 text-sm border border-stone-200 rounded-lg"
+            />
+            <input
+              type="text"
+              placeholder="Cidade (ex: Iracema — CE)"
+              value={classForm.city || ''}
+              onChange={(e) => setClassForm({ ...classForm, city: e.target.value })}
               className="px-3 py-2 text-sm border border-stone-200 rounded-lg"
             />
             <input
@@ -2203,6 +2349,13 @@ export const AdminModules: React.FC<{ sectionId: string }> = ({ sectionId }) => 
               placeholder="Contato / WhatsApp"
               value={classForm.contact || ''}
               onChange={(e) => setClassForm({ ...classForm, contact: e.target.value })}
+              className="md:col-span-2 px-3 py-2 text-sm border border-stone-200 rounded-lg"
+            />
+            <textarea
+              rows={2}
+              placeholder="Descrição do classificado (opcional)"
+              value={classForm.description || ''}
+              onChange={(e) => setClassForm({ ...classForm, description: e.target.value })}
               className="md:col-span-3 px-3 py-2 text-sm border border-stone-200 rounded-lg"
             />
           </div>
@@ -2217,38 +2370,84 @@ export const AdminModules: React.FC<{ sectionId: string }> = ({ sectionId }) => 
             type="button"
             onClick={async () => {
               if (!classForm.title) return;
-              await saveItem<ClassifiedAd>('classifieds', 'classifieds', {
-                title: classForm.title,
-                category: classForm.category || 'Produtos',
-                price: classForm.price,
-                city: classForm.city || 'Iracema — CE',
-                contact: classForm.contact,
-                imageUrl: classForm.imageUrl,
-                status: 'active',
-                createdAt: new Date().toISOString(),
-              });
-              setClassForm({ title: '', category: 'Produtos', price: '', contact: '' });
-              flash('Classificado publicado!');
+              const existing = editingClassId
+                ? state.classifieds.find((c) => c.id === editingClassId)
+                : undefined;
+              await saveItem<ClassifiedAd>(
+                'classifieds',
+                'classifieds',
+                {
+                  ...(editingClassId ? { id: editingClassId } : {}),
+                  title: classForm.title,
+                  category: classForm.category || 'Produtos',
+                  price: classForm.price,
+                  city: classForm.city || 'Iracema — CE',
+                  description: classForm.description,
+                  contact: classForm.contact,
+                  imageUrl: classForm.imageUrl,
+                  status: existing?.status || 'active',
+                  createdAt: existing?.createdAt || new Date().toISOString(),
+                },
+                editingClassId
+                  ? `Classificado atualizado: ${classForm.title}`
+                  : `Classificado publicado: ${classForm.title}`
+              );
+              resetClassEditor();
+              flash(editingClassId ? 'Classificado atualizado!' : 'Classificado publicado!');
             }}
             className="px-5 py-2.5 bg-[#006a4f] text-white text-xs font-semibold rounded-lg"
           >
-            Publicar Classificado
+            {editingClassId ? 'Salvar Alterações do Classificado' : 'Publicar Classificado'}
           </button>
         </div>
 
         <div className="bg-white border border-stone-200 rounded-xl divide-y divide-stone-100">
           {state.classifieds.map((c) => (
-            <div key={c.id} className="p-4 flex justify-between items-center text-xs">
-              <span>
-                <strong>{c.title}</strong> · {c.category} {c.price ? `· ${c.price}` : ''}
-              </span>
-              <button
-                type="button"
-                onClick={() => c.id && void deleteItem('classifieds', 'classifieds', c.id)}
-                className="text-red-600"
-              >
-                Excluir
-              </button>
+            <div
+              key={c.id}
+              className="p-4 flex flex-wrap justify-between items-center gap-3 text-xs"
+            >
+              <div>
+                <p>
+                  <strong>{c.title}</strong> · {c.category} {c.price ? `· ${c.price}` : ''}
+                </p>
+                <p className="text-stone-500">
+                  {c.city || 'Iracema — CE'} · Status:{' '}
+                  <strong>{c.status === 'active' ? 'Ativo' : 'Encerrado'}</strong>
+                </p>
+              </div>
+              <div className="flex items-center gap-2">
+                <button
+                  type="button"
+                  onClick={() => {
+                    setEditingClassId(c.id || null);
+                    setClassForm({ ...c });
+                    window.scrollTo({ top: 0, behavior: 'smooth' });
+                  }}
+                  className="px-2.5 py-1 bg-[#006a4f] text-white rounded font-semibold"
+                >
+                  Editar
+                </button>
+                <button
+                  type="button"
+                  onClick={() =>
+                    void saveItem<ClassifiedAd>('classifieds', 'classifieds', {
+                      ...c,
+                      status: c.status === 'active' ? 'sold' : 'active',
+                    })
+                  }
+                  className="px-2.5 py-1 border border-stone-200 rounded text-stone-700"
+                >
+                  {c.status === 'active' ? 'Marcar vendido' : 'Reativar'}
+                </button>
+                <button
+                  type="button"
+                  onClick={() => c.id && void deleteItem('classifieds', 'classifieds', c.id)}
+                  className="text-red-600 font-semibold"
+                >
+                  Excluir
+                </button>
+              </div>
             </div>
           ))}
         </div>
@@ -2686,7 +2885,18 @@ export const AdminModules: React.FC<{ sectionId: string }> = ({ sectionId }) => 
           )}
 
           {sectionId === 'pagamentos' && (
-            <div className="space-y-3">
+            <div className="space-y-4">
+              <div className="bg-emerald-50/70 border border-emerald-200 rounded-xl p-4 flex flex-wrap items-center justify-between gap-3 text-xs">
+                <div>
+                  <p className="font-bold text-[#006a4f]">
+                    PIX Ativo no Portal (/anuncie): {resolvePixKey(state.settings.pixKey)} ·{' '}
+                    {resolvePixHolder(state.settings.pixHolder)}
+                  </p>
+                  <p className="text-stone-600 mt-0.5">
+                    Altere chave e titular em “30. Configurações Gerais”. {state.commercialLeads.length} solicitação(ões) de contratação no CRM.
+                  </p>
+                </div>
+              </div>
               <p className="text-xs text-stone-600">
                 Pagamentos verificados via webhook seguro (`/api/payments/webhook`). Nenhum pagamento simulado é exibido.
               </p>
@@ -2895,46 +3105,141 @@ export const AdminModules: React.FC<{ sectionId: string }> = ({ sectionId }) => 
   }
 
   // =========================================================================
-  // 25. COMENTÁRIOS
+  // 25. COMENTÁRIOS & VOZ DO POVO
   // =========================================================================
   if (sectionId === 'comentarios') {
     return (
-      <div className="bg-white border border-stone-200 rounded-xl p-6 space-y-4">
-        <h1 className="font-editorial text-2xl font-bold">Moderação de Comentários</h1>
-        {state.comments.length === 0 ? (
-          <p className="text-xs text-stone-500">Nenhum comentário enviado ainda.</p>
-        ) : (
-          <div className="divide-y divide-stone-100">
-            {state.comments.map((c) => (
-              <div key={c.id} className="py-3 flex flex-wrap justify-between items-center gap-3 text-xs">
-                <div>
-                  <p className="font-bold">
-                    {c.authorName} · <span className="uppercase text-[#205d39]">{c.status}</span>
-                  </p>
-                  <p className="text-stone-600 mt-1">{c.content}</p>
-                </div>
-                <div className="flex gap-2">
-                  <button
-                    type="button"
-                    onClick={() =>
-                      void saveItem('comments', 'comments', { ...c, status: 'approved' })
-                    }
-                    className="px-3 py-1 bg-emerald-100 text-emerald-900 rounded font-semibold"
-                  >
-                    Aprovar
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => c.id && void deleteItem('comments', 'comments', c.id)}
-                    className="px-3 py-1 bg-red-100 text-red-800 rounded font-semibold"
-                  >
-                    Excluir
-                  </button>
-                </div>
-              </div>
-            ))}
+      <div className="space-y-6">
+        <div className="bg-white border border-stone-200 rounded-xl p-6 space-y-4">
+          <h1 className="font-editorial text-2xl font-bold">
+            Publicar no Mural “A Voz é do Povo”
+          </h1>
+          <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
+            <input
+              type="text"
+              placeholder="Nome do cidadão *"
+              value={vozAdminAuthor}
+              onChange={(e) => setVozAdminAuthor(e.target.value)}
+              className="px-3 py-2 text-sm border border-stone-200 rounded-lg"
+            />
+            <select
+              value={vozAdminType}
+              onChange={(e) => setVozAdminType(e.target.value as any)}
+              className="px-3 py-2 text-sm border border-stone-200 rounded-lg"
+            >
+              {(['Elogio', 'Denúncia', 'Sugestão', 'Flagrante', 'Relato'] as const).map((t) => (
+                <option key={t} value={t}>
+                  {t}
+                </option>
+              ))}
+            </select>
+            <textarea
+              rows={2}
+              placeholder="Mensagem para exibição no Mural da comunidade *"
+              value={vozAdminContent}
+              onChange={(e) => setVozAdminContent(e.target.value)}
+              className="md:col-span-2 px-3 py-2 text-sm border border-stone-200 rounded-lg"
+            />
           </div>
-        )}
+          {notice && <p className="text-xs text-[#205d39] font-semibold">{notice}</p>}
+          <button
+            type="button"
+            onClick={async () => {
+              if (!vozAdminContent.trim()) return;
+              await saveItem<CommentItem>(
+                'comments',
+                'comments',
+                {
+                  newsId: 'voz-do-povo',
+                  authorName: vozAdminAuthor.trim() || 'Comunidade de Iracema',
+                  messageType: vozAdminType,
+                  content: vozAdminContent.trim(),
+                  status: 'approved',
+                  createdAt: new Date().toISOString(),
+                },
+                `Mensagem publicada na Voz do Povo (${vozAdminType})`
+              );
+              setVozAdminAuthor('');
+              setVozAdminContent('');
+              flash('Participação publicada no Mural da comunidade!');
+            }}
+            className="px-5 py-2.5 bg-[#006a4f] text-white text-xs font-semibold rounded-lg"
+          >
+            Publicar no Mural
+          </button>
+        </div>
+
+        <div className="bg-white border border-stone-200 rounded-xl p-6 space-y-4">
+          <h2 className="font-editorial text-xl font-bold">
+            Moderação de Comentários & Voz do Povo
+          </h2>
+          {state.comments.length === 0 ? (
+            <p className="text-xs text-stone-500">Nenhuma participação enviada ainda.</p>
+          ) : (
+            <div className="divide-y divide-stone-100">
+              {state.comments.map((c) => (
+                <div
+                  key={c.id}
+                  className="py-3 flex flex-wrap justify-between items-center gap-3 text-xs"
+                >
+                  <div className="space-y-1 max-w-2xl">
+                    <p className="font-bold">
+                      {c.authorName} ·{' '}
+                      {c.newsId === 'voz-do-povo' && (
+                        <span className="px-2 py-0.5 mr-1 bg-emerald-50 border border-emerald-200 text-[#006a4f] rounded">
+                          Voz do Povo{c.messageType ? ` · ${c.messageType}` : ''}
+                        </span>
+                      )}
+                      <span className="uppercase text-[#205d39]">{c.status}</span>
+                    </p>
+                    <p className="text-stone-700">{c.content}</p>
+                    {c.mediaUrl && (
+                      <img
+                        src={c.mediaUrl}
+                        alt={c.mediaName || 'Anexo enviado'}
+                        className="w-24 h-16 object-cover rounded border border-stone-200 mt-1"
+                      />
+                    )}
+                    {!c.mediaUrl && c.mediaName && (
+                      <p className="text-stone-500">Arquivo anexado: {c.mediaName}</p>
+                    )}
+                  </div>
+                  <div className="flex gap-2">
+                    <button
+                      type="button"
+                      onClick={() =>
+                        void saveItem('comments', 'comments', { ...c, status: 'approved' }).then(
+                          () => flash('Comentário aprovado e visível no portal!')
+                        )
+                      }
+                      className="px-3 py-1 bg-emerald-100 text-emerald-900 rounded font-semibold"
+                    >
+                      Aprovar
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() =>
+                        void saveItem('comments', 'comments', { ...c, status: 'rejected' }).then(
+                          () => flash('Comentário ocultado.')
+                        )
+                      }
+                      className="px-3 py-1 bg-amber-100 text-amber-900 rounded font-semibold"
+                    >
+                      Rejeitar
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => c.id && void deleteItem('comments', 'comments', c.id)}
+                      className="px-3 py-1 bg-red-100 text-red-800 rounded font-semibold"
+                    >
+                      Excluir
+                    </button>
+                  </div>
+                </div>
+              ))}
+            </div>
+          )}
+        </div>
       </div>
     );
   }
@@ -2943,10 +3248,39 @@ export const AdminModules: React.FC<{ sectionId: string }> = ({ sectionId }) => 
   // 26. UTILIDADE PÚBLICA
   // =========================================================================
   if (sectionId === 'utilidade') {
+    const resetServiceEditor = () => {
+      setEditingServiceId(null);
+      setServiceForm({
+        name: '',
+        category: 'Órgão Público',
+        phone: '',
+        address: '',
+        hours: '',
+        notes: '',
+        mapUrl: '',
+        isEmergency: false,
+      });
+    };
+
     return (
       <div className="space-y-6">
         <div className="bg-white border border-stone-200 rounded-xl p-6 space-y-4">
-          <h1 className="font-editorial text-2xl font-bold">Utilidade Pública</h1>
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <h1 className="font-editorial text-2xl font-bold">
+              {editingServiceId
+                ? 'Editar Serviço / Emergência'
+                : 'Utilidade Pública & Emergências 24h'}
+            </h1>
+            {editingServiceId && (
+              <button
+                type="button"
+                onClick={resetServiceEditor}
+                className="text-xs font-semibold text-stone-600 hover:text-stone-900 underline"
+              >
+                Cancelar edição
+              </button>
+            )}
+          </div>
           <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
             <input
               type="text"
@@ -2976,54 +3310,141 @@ export const AdminModules: React.FC<{ sectionId: string }> = ({ sectionId }) => 
             </select>
             <input
               type="text"
-              placeholder="Telefone"
+              placeholder="Telefone (ex: 192 ou (88) ...)"
               value={serviceForm.phone || ''}
               onChange={(e) => setServiceForm({ ...serviceForm, phone: e.target.value })}
               className="px-3 py-2 text-sm border border-stone-200 rounded-lg"
             />
+            <input
+              type="text"
+              placeholder="Endereço / Local"
+              value={serviceForm.address || ''}
+              onChange={(e) => setServiceForm({ ...serviceForm, address: e.target.value })}
+              className="px-3 py-2 text-sm border border-stone-200 rounded-lg"
+            />
+            <input
+              type="text"
+              placeholder="Horário de funcionamento"
+              value={serviceForm.hours || ''}
+              onChange={(e) => setServiceForm({ ...serviceForm, hours: e.target.value })}
+              className="px-3 py-2 text-sm border border-stone-200 rounded-lg"
+            />
+            <input
+              type="url"
+              placeholder="Link do Google Maps (https://...)"
+              value={serviceForm.mapUrl || ''}
+              onChange={(e) => setServiceForm({ ...serviceForm, mapUrl: e.target.value })}
+              className="px-3 py-2 text-sm border border-stone-200 rounded-lg"
+            />
             <textarea
               rows={2}
-              placeholder="Observações / Endereço"
+              placeholder="Descrição / Observações ao cidadão"
               value={serviceForm.notes || ''}
               onChange={(e) => setServiceForm({ ...serviceForm, notes: e.target.value })}
               className="md:col-span-3 px-3 py-2 text-sm border border-stone-200 rounded-lg"
             />
           </div>
+          <label className="inline-flex items-center gap-2 text-xs font-semibold text-stone-700 cursor-pointer">
+            <input
+              type="checkbox"
+              checked={Boolean(serviceForm.isEmergency)}
+              onChange={(e) =>
+                setServiceForm({ ...serviceForm, isEmergency: e.target.checked })
+              }
+            />
+            Exibir no bloco “Emergências e serviços essenciais (24h)”
+          </label>
           {notice && <p className="text-xs text-[#205d39] font-semibold">{notice}</p>}
-          <button
-            type="button"
-            onClick={async () => {
-              if (!serviceForm.name) return;
-              await saveItem<PublicService>('public_services', 'publicServices', {
-                name: serviceForm.name,
-                category: serviceForm.category || 'Órgão Público',
-                phone: serviceForm.phone,
-                notes: serviceForm.notes,
-                active: true,
-                createdAt: new Date().toISOString(),
-              });
-              setServiceForm({ name: '', category: 'Órgão Público', phone: '', notes: '' });
-              flash('Serviço público adicionado!');
-            }}
-            className="px-5 py-2.5 bg-[#006a4f] text-white text-xs font-semibold rounded-lg"
-          >
-            Salvar Serviço
-          </button>
+          <div>
+            <button
+              type="button"
+              onClick={async () => {
+                if (!serviceForm.name) return;
+                const existing = editingServiceId
+                  ? state.publicServices.find((s) => s.id === editingServiceId)
+                  : undefined;
+                await saveItem<PublicService>(
+                  'public_services',
+                  'publicServices',
+                  {
+                    ...(editingServiceId ? { id: editingServiceId } : {}),
+                    name: serviceForm.name,
+                    category: serviceForm.category || 'Órgão Público',
+                    phone: serviceForm.phone,
+                    address: serviceForm.address,
+                    hours: serviceForm.hours,
+                    notes: serviceForm.notes,
+                    mapUrl: serviceForm.mapUrl,
+                    isEmergency: Boolean(serviceForm.isEmergency),
+                    active: existing?.active ?? true,
+                    createdAt: existing?.createdAt || new Date().toISOString(),
+                  },
+                  editingServiceId
+                    ? `Serviço atualizado: ${serviceForm.name}`
+                    : `Serviço adicionado: ${serviceForm.name}`
+                );
+                resetServiceEditor();
+                flash(editingServiceId ? 'Serviço atualizado!' : 'Serviço público adicionado!');
+              }}
+              className="px-5 py-2.5 bg-[#006a4f] text-white text-xs font-semibold rounded-lg"
+            >
+              {editingServiceId ? 'Salvar Alterações do Serviço' : 'Salvar Serviço'}
+            </button>
+          </div>
         </div>
 
         <div className="bg-white border border-stone-200 rounded-xl divide-y divide-stone-100">
           {state.publicServices.map((s) => (
-            <div key={s.id} className="p-4 flex justify-between items-center text-xs">
-              <span>
-                <strong>{s.name}</strong> · {s.category} ({s.phone})
-              </span>
-              <button
-                type="button"
-                onClick={() => s.id && void deleteItem('public_services', 'publicServices', s.id)}
-                className="text-red-600"
-              >
-                Excluir
-              </button>
+            <div
+              key={s.id}
+              className="p-4 flex flex-wrap justify-between items-center gap-3 text-xs"
+            >
+              <div>
+                <p>
+                  <strong>{s.name}</strong> · {s.category}{' '}
+                  {s.phone ? `(${s.phone})` : ''}{' '}
+                  {s.isEmergency && (
+                    <span className="ml-1 px-2 py-0.5 bg-emerald-100 text-[#006a4f] rounded font-bold">
+                      24h Essencial
+                    </span>
+                  )}
+                </p>
+                <p className="text-stone-500">
+                  {s.address || 'Iracema — CE'} · {s.active ? 'Ativo' : 'Oculto'}
+                </p>
+              </div>
+              <div className="flex items-center gap-2">
+                <button
+                  type="button"
+                  onClick={() => {
+                    setEditingServiceId(s.id || null);
+                    setServiceForm({ ...s });
+                    window.scrollTo({ top: 0, behavior: 'smooth' });
+                  }}
+                  className="px-2.5 py-1 bg-[#006a4f] text-white rounded font-semibold"
+                >
+                  Editar
+                </button>
+                <button
+                  type="button"
+                  onClick={() =>
+                    void saveItem<PublicService>('public_services', 'publicServices', {
+                      ...s,
+                      active: !s.active,
+                    })
+                  }
+                  className="px-2.5 py-1 border border-stone-200 rounded text-stone-700"
+                >
+                  {s.active ? 'Ocultar' : 'Ativar'}
+                </button>
+                <button
+                  type="button"
+                  onClick={() => s.id && void deleteItem('public_services', 'publicServices', s.id)}
+                  className="text-red-600 font-semibold"
+                >
+                  Excluir
+                </button>
+              </div>
             </div>
           ))}
         </div>
@@ -3185,43 +3606,90 @@ export const AdminModules: React.FC<{ sectionId: string }> = ({ sectionId }) => 
       <div className="bg-white border border-stone-200 rounded-xl p-6 space-y-4">
         <h1 className="font-editorial text-2xl font-bold">Configurações Gerais do Portal</h1>
         <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-          <input
-            type="text"
-            placeholder="Nome do Portal"
-            value={settingsForm.siteName}
-            onChange={(e) => setSettingsForm({ ...settingsForm, siteName: e.target.value })}
-            className="px-3 py-2 text-sm border border-stone-200 rounded-lg"
-          />
-          <input
-            type="text"
-            placeholder="Slogan"
-            value={settingsForm.slogan}
-            onChange={(e) => setSettingsForm({ ...settingsForm, slogan: e.target.value })}
-            className="px-3 py-2 text-sm border border-stone-200 rounded-lg"
-          />
-          <input
-            type="text"
-            placeholder="WhatsApp oficial"
-            value={settingsForm.whatsapp || ''}
-            onChange={(e) => setSettingsForm({ ...settingsForm, whatsapp: e.target.value })}
-            className="px-3 py-2 text-sm border border-stone-200 rounded-lg"
-          />
-          <input
-            type="email"
-            placeholder="E-mail oficial"
-            value={settingsForm.email || ''}
-            onChange={(e) => setSettingsForm({ ...settingsForm, email: e.target.value })}
-            className="px-3 py-2 text-sm border border-stone-200 rounded-lg"
-          />
-          <input
-            type="number"
-            placeholder="Cota Vercel Blob (MB)"
-            value={settingsForm.blobQuotaMb || 1024}
-            onChange={(e) =>
-              setSettingsForm({ ...settingsForm, blobQuotaMb: Number(e.target.value) })
-            }
-            className="px-3 py-2 text-sm border border-stone-200 rounded-lg"
-          />
+          <div>
+            <label className="block text-xs font-semibold text-stone-700 mb-1">
+              Nome do Portal
+            </label>
+            <input
+              type="text"
+              placeholder="Nome do Portal"
+              value={settingsForm.siteName}
+              onChange={(e) => setSettingsForm({ ...settingsForm, siteName: e.target.value })}
+              className="w-full px-3 py-2 text-sm border border-stone-200 rounded-lg"
+            />
+          </div>
+          <div>
+            <label className="block text-xs font-semibold text-stone-700 mb-1">Slogan</label>
+            <input
+              type="text"
+              placeholder="Slogan"
+              value={settingsForm.slogan}
+              onChange={(e) => setSettingsForm({ ...settingsForm, slogan: e.target.value })}
+              className="w-full px-3 py-2 text-sm border border-stone-200 rounded-lg"
+            />
+          </div>
+          <div>
+            <label className="block text-xs font-semibold text-stone-700 mb-1">
+              WhatsApp oficial
+            </label>
+            <input
+              type="text"
+              placeholder="WhatsApp oficial"
+              value={settingsForm.whatsapp || ''}
+              onChange={(e) => setSettingsForm({ ...settingsForm, whatsapp: e.target.value })}
+              className="w-full px-3 py-2 text-sm border border-stone-200 rounded-lg"
+            />
+          </div>
+          <div>
+            <label className="block text-xs font-semibold text-stone-700 mb-1">
+              E-mail oficial
+            </label>
+            <input
+              type="email"
+              placeholder="E-mail oficial"
+              value={settingsForm.email || ''}
+              onChange={(e) => setSettingsForm({ ...settingsForm, email: e.target.value })}
+              className="w-full px-3 py-2 text-sm border border-stone-200 rounded-lg"
+            />
+          </div>
+          <div>
+            <label className="block text-xs font-semibold text-stone-700 mb-1">
+              Chave PIX (CPF / CNPJ / Celular / Aleatória)
+            </label>
+            <input
+              type="text"
+              placeholder="43468730306"
+              value={settingsForm.pixKey ?? resolvePixKey(settingsForm.pixKey)}
+              onChange={(e) => setSettingsForm({ ...settingsForm, pixKey: e.target.value })}
+              className="w-full px-3 py-2 text-sm border border-stone-200 rounded-lg"
+            />
+          </div>
+          <div>
+            <label className="block text-xs font-semibold text-stone-700 mb-1">
+              Titular da Chave PIX
+            </label>
+            <input
+              type="text"
+              placeholder="Francisco Bezerra Filho"
+              value={settingsForm.pixHolder ?? resolvePixHolder(settingsForm.pixHolder)}
+              onChange={(e) => setSettingsForm({ ...settingsForm, pixHolder: e.target.value })}
+              className="w-full px-3 py-2 text-sm border border-stone-200 rounded-lg"
+            />
+          </div>
+          <div>
+            <label className="block text-xs font-semibold text-stone-700 mb-1">
+              Cota Vercel Blob (MB)
+            </label>
+            <input
+              type="number"
+              placeholder="Cota Vercel Blob (MB)"
+              value={settingsForm.blobQuotaMb || 1024}
+              onChange={(e) =>
+                setSettingsForm({ ...settingsForm, blobQuotaMb: Number(e.target.value) })
+              }
+              className="w-full px-3 py-2 text-sm border border-stone-200 rounded-lg"
+            />
+          </div>
         </div>
         <DeviceUploadField
           label="Logotipo Institucional"
@@ -3234,8 +3702,12 @@ export const AdminModules: React.FC<{ sectionId: string }> = ({ sectionId }) => 
         <button
           type="button"
           onClick={async () => {
-            await saveSettings(settingsForm);
-            flash('Configurações gerais aplicadas ao site!');
+            await saveSettings({
+              ...settingsForm,
+              pixKey: resolvePixKey(settingsForm.pixKey),
+              pixHolder: resolvePixHolder(settingsForm.pixHolder),
+            });
+            flash('Configurações gerais e chave PIX aplicadas ao site!');
           }}
           className="px-5 py-2.5 bg-[#006a4f] text-white text-xs font-semibold rounded-lg"
         >

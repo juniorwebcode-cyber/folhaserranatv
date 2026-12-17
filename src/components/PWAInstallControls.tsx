@@ -5,7 +5,7 @@ import { OFFICIAL_LOGO_URL } from '../data/seedCatalog';
 import { useOnlineStatus, usePWAInstall } from '../hooks/usePWAInstall';
 
 interface PWAInstallButtonProps {
-  variant?: 'compact' | 'drawer';
+  variant?: 'compact' | 'drawer' | 'apk';
 }
 
 const DISMISS_SESSION_KEY = 'fstv_pwa_notice_dismissed_v1';
@@ -83,7 +83,7 @@ export const PWAInstallNotification: React.FC = () => {
               src={OFFICIAL_LOGO_URL}
               alt="Folha Serrana TV"
               referrerPolicy="no-referrer"
-              className="h-11 w-auto max-w-[120px] object-contain bg-transparent shrink-0 mt-0.5"
+              className="h-10 w-auto max-w-[132px] object-contain bg-transparent shrink-0 mt-0.5"
             />
 
             <div className="min-w-0 flex-1 space-y-1">
@@ -143,7 +143,7 @@ export const PWAInstallButton: React.FC<PWAInstallButtonProps> = ({ variant = 'c
   const { isInstallable, isInstalled, isIOS, isInstalling, installDirect } = usePWAInstall();
   const [showFallbackInfo, setShowFallbackInfo] = useState(false);
 
-  if (isInstalled) return null;
+  if (isInstalled && variant !== 'apk') return null;
 
   const handleClick = async () => {
     const status = await installDirect();
@@ -152,21 +152,24 @@ export const PWAInstallButton: React.FC<PWAInstallButtonProps> = ({ variant = 'c
     }
   };
 
-  if (isInstallable || isIOS) {
+  if (isInstallable || isIOS || variant === 'apk') {
     return (
       <>
         <button
           type="button"
           disabled={isInstalling}
           onClick={() => void handleClick()}
+          title="Instalar aplicativo Folha Serrana TV (APK / PWA)"
           className={
             variant === 'drawer'
               ? 'w-full flex items-center justify-center gap-2 py-2.5 px-4 bg-[#006a4f] hover:bg-[#205d39] text-white text-xs font-bold rounded-lg transition-colors'
+              : variant === 'apk'
+              ? 'inline-flex items-center gap-1.5 px-2.5 sm:px-3 py-1.5 sm:py-2 border border-stone-300 bg-white hover:border-[#006a4f] hover:text-[#006a4f] text-[#1A1A1A] text-xs font-bold uppercase tracking-wide rounded-sm whitespace-nowrap shrink-0 transition-colors'
               : 'inline-flex items-center gap-1.5 px-3 py-1.5 bg-[#006a4f] hover:bg-[#205d39] text-white text-xs font-semibold rounded-sm whitespace-nowrap shrink-0 transition-colors'
           }
         >
           <Download className="w-3.5 h-3.5" />
-          {isInstalling ? 'Instalando...' : 'Instalar App'}
+          {isInstalling ? 'Instalando...' : variant === 'apk' ? 'APK' : 'Instalar App'}
         </button>
 
         {showFallbackInfo && (
@@ -195,7 +198,7 @@ export const PWAInstallButton: React.FC<PWAInstallButtonProps> = ({ variant = 'c
                     e escolha <strong>Adicionar à Tela de Início</strong>.
                   </>
                 ) : (
-                  'Toque no ícone de instalação na barra do seu navegador para concluir.'
+                  'No menu do seu navegador (Chrome, Edge ou Android), toque em "Instalar aplicativo" ou "Adicionar à tela inicial" para ter o app da Folha Serrana TV.'
                 )}
               </p>
               <button

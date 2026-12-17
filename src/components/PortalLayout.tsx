@@ -4,8 +4,8 @@ import {
   Menu,
   Pause,
   Play,
-  Radio,
   RefreshCw,
+  Settings,
   Volume2,
   VolumeX,
   X,
@@ -81,7 +81,7 @@ export const PortalLayout: React.FC<PortalLayoutProps> = ({
   onNavigate,
   children,
 }) => {
-  const { state } = usePortal();
+  const { state, isAdminAuthenticated } = usePortal();
   const radio = useRadio();
   const [drawerOpen, setDrawerOpen] = useState(false);
 
@@ -100,12 +100,12 @@ export const PortalLayout: React.FC<PortalLayoutProps> = ({
   };
 
   return (
-    <div className="min-h-screen flex flex-col bg-[#F7F7F7] text-[#222222] pb-14 max-w-full overflow-x-clip">
+    <div className="min-h-screen flex flex-col bg-[#F7F7F7] text-[#222222] max-w-full overflow-x-clip">
       {/* Strict 3-Zone Top Bar */}
       <header className="sticky top-0 z-40 bg-white/95 backdrop-blur-md border-b border-stone-200">
-        <div className="max-w-[1320px] mx-auto px-3 sm:px-4 md:px-6 h-16 sm:h-[74px] flex items-center justify-between gap-2 sm:gap-4 lg:gap-8">
+        <div className="max-w-[1320px] mx-auto px-3 sm:px-4 md:px-6 h-16 sm:h-[74px] flex items-center justify-between gap-2 sm:gap-3 lg:gap-5">
           {/* Zone 1: Menu Toggle + Complete Transparent 3D Logo */}
-          <div className="flex items-center gap-2 sm:gap-3 min-w-0">
+          <div className="flex items-center gap-1.5 sm:gap-3 min-w-0">
             <button
               type="button"
               onClick={() => setDrawerOpen(true)}
@@ -125,13 +125,13 @@ export const PortalLayout: React.FC<PortalLayoutProps> = ({
                 alt={state.settings.siteName || 'Folha Serrana TV'}
                 referrerPolicy="no-referrer"
                 decoding="async"
-                className="h-11 sm:h-14 md:h-[58px] w-auto max-w-[190px] sm:max-w-[250px] object-contain bg-transparent shrink-0 select-none"
+                className="h-10 sm:h-12 md:h-[54px] w-auto max-w-[132px] sm:max-w-[185px] md:max-w-[210px] object-contain bg-transparent shrink-0 select-none"
               />
             </button>
           </div>
 
           {/* Zone 2: 5 concise single-line text nav links */}
-          <nav className="hidden lg:flex items-center gap-6 xl:gap-7 text-[14px] xl:text-[15px] font-bold uppercase tracking-wide text-[#1A1A1A]">
+          <nav className="hidden lg:flex items-center gap-4 xl:gap-6 text-[13px] xl:text-[14px] font-bold uppercase tracking-wide text-[#1A1A1A]">
             {[
               { label: 'Notícias', path: '/noticias' },
               { label: 'Web TV', path: '/web-tv' },
@@ -159,16 +159,112 @@ export const PortalLayout: React.FC<PortalLayoutProps> = ({
             ))}
           </nav>
 
-          {/* Zone 3: 1 Primary Action */}
-          <div className="flex items-center shrink-0">
+          {/* Zone 3: Quick Utility Gear (APK + ADMIN) & Live Top Radio Player */}
+          <div className="flex items-center gap-1.5 sm:gap-2 shrink-0">
+            <PWAInstallButton variant="apk" />
             <button
               type="button"
-              onClick={() => handleLink('/web-radio')}
-              className="inline-flex items-center gap-1.5 sm:gap-2 px-3 sm:px-4 py-1.5 sm:py-2 bg-[#ff5200] hover:bg-[#e04800] text-white text-xs sm:text-[13px] font-bold uppercase tracking-wide rounded-sm transition-colors whitespace-nowrap shrink-0"
+              onClick={() => handleLink(isAdminAuthenticated ? '/admin' : '/admin/login')}
+              title="Painel Administrativo (Engrenagem)"
+              aria-label="Abrir Painel Administrativo"
+              className="inline-flex items-center gap-1.5 px-2 sm:px-2.5 py-1.5 sm:py-2 border border-stone-300 bg-white hover:border-[#006a4f] hover:text-[#006a4f] text-[#1A1A1A] text-xs font-bold uppercase tracking-wide rounded-sm transition-colors whitespace-nowrap shrink-0"
             >
-              <Radio className="w-3.5 h-3.5" />
-              Ouvir Rádio
+              <Settings className="w-3.5 h-3.5 text-[#006a4f]" />
+              <span className="hidden sm:inline">ADMIN</span>
             </button>
+
+            {/* Header Live Web Radio Player */}
+            <div
+              className="inline-flex items-center gap-1.5 sm:gap-2 px-1.5 sm:px-2.5 py-1 bg-[#07110b] text-white border border-[#17643a] rounded-sm shadow-xs shrink-0"
+              role="region"
+              aria-label="Player da Web Rádio ao Vivo"
+            >
+              <button
+                type="button"
+                onClick={radio.status === 'erro' ? radio.reconnect : radio.toggle}
+                aria-label={
+                  radio.status === 'erro'
+                    ? 'Reconectar Web Rádio'
+                    : radio.status === 'ao_vivo' || radio.status === 'conectando'
+                    ? 'Pausar Web Rádio'
+                    : 'Tocar Web Rádio ao Vivo'
+                }
+                title={
+                  radio.status === 'erro'
+                    ? 'Reconectar transmissão'
+                    : radio.status === 'ao_vivo' || radio.status === 'conectando'
+                    ? 'Pausar rádio'
+                    : 'Ouvir rádio ao vivo'
+                }
+                className="w-7 h-7 sm:w-8 sm:h-8 rounded-sm bg-[#ff5200] hover:bg-[#e04800] text-white flex items-center justify-center shrink-0 transition-colors"
+              >
+                {radio.status === 'erro' ? (
+                  <RefreshCw className="w-3.5 h-3.5" />
+                ) : radio.status === 'ao_vivo' || radio.status === 'conectando' ? (
+                  <Pause className="w-3.5 h-3.5" />
+                ) : (
+                  <Play className="w-3.5 h-3.5 ml-0.5" />
+                )}
+              </button>
+
+              <button
+                type="button"
+                onClick={() => handleLink('/web-radio')}
+                title="Abrir página e programação da Web Rádio"
+                className="text-left min-w-0 leading-tight group"
+              >
+                <div className="flex items-center gap-1.5">
+                  <span className="text-[11px] sm:text-xs font-bold uppercase tracking-wide text-white group-hover:text-[#00df72] transition-colors whitespace-nowrap sm:hidden">
+                    Rádio
+                  </span>
+                  <span className="hidden sm:inline text-xs font-bold tracking-wide text-white group-hover:text-[#00df72] transition-colors truncate max-w-[116px] xl:max-w-[138px]">
+                    {radio.settings.stationName || 'Rádio Serrana'}
+                  </span>
+                  {radio.status === 'ao_vivo' && (
+                    <span className="inline-flex items-center gap-1 text-[9px] font-extrabold uppercase tracking-wider text-[#00df72] shrink-0">
+                      <span className="w-1.5 h-1.5 rounded-full bg-[#00df72] animate-pulse" />
+                      <span className="hidden sm:inline">NO AR</span>
+                    </span>
+                  )}
+                  {radio.status === 'conectando' && (
+                    <span className="text-[9px] font-semibold text-amber-300 shrink-0 hidden sm:inline">
+                      Conectando...
+                    </span>
+                  )}
+                </div>
+                <p className="hidden md:block text-[10px] text-emerald-200/90 truncate max-w-[138px]">
+                  {radio.status === 'erro'
+                    ? 'Falha · Clique p/ reconectar'
+                    : radio.settings.currentProgram || 'Web Rádio 24h · Programação'}
+                </p>
+              </button>
+
+              <div className="hidden sm:flex items-center gap-1.5 pl-1 border-l border-emerald-900/80">
+                <button
+                  type="button"
+                  onClick={radio.toggleMute}
+                  aria-label={radio.isMuted || radio.volume === 0 ? 'Ativar som da rádio' : 'Silenciar rádio'}
+                  title={radio.isMuted || radio.volume === 0 ? 'Ativar som' : 'Silenciar'}
+                  className="p-1 text-emerald-100 hover:text-[#00df72] transition-colors"
+                >
+                  {radio.isMuted || radio.volume === 0 ? (
+                    <VolumeX className="w-3.5 h-3.5" />
+                  ) : (
+                    <Volume2 className="w-3.5 h-3.5" />
+                  )}
+                </button>
+                <input
+                  type="range"
+                  min={0}
+                  max={1}
+                  step={0.05}
+                  value={radio.isMuted ? 0 : radio.volume}
+                  onChange={(e) => radio.setVolume(Number(e.target.value))}
+                  aria-label="Volume da Rádio Web"
+                  className="hidden xl:block w-14 accent-[#ff5200] cursor-pointer"
+                />
+              </div>
+            </div>
           </div>
         </div>
       </header>
@@ -278,14 +374,16 @@ export const PortalLayout: React.FC<PortalLayoutProps> = ({
           <div className="grid grid-cols-1 md:grid-cols-12 gap-8 pb-10 border-b border-emerald-900">
             <div className="md:col-span-5 space-y-4">
               <div className="space-y-2.5">
-                <img
-                  src={resolveBrandLogoUrl(state.settings.logoUrl)}
-                  alt={state.settings.siteName || 'Folha Serrana TV'}
-                  referrerPolicy="no-referrer"
-                  loading="lazy"
-                  decoding="async"
-                  className="h-14 sm:h-16 w-auto max-w-[260px] object-contain bg-transparent select-none"
-                />
+                <div className="inline-flex items-center bg-white/95 px-3.5 py-2 rounded-lg shadow-sm">
+                  <img
+                    src={resolveBrandLogoUrl(state.settings.logoUrl)}
+                    alt={state.settings.siteName || 'Folha Serrana TV'}
+                    referrerPolicy="no-referrer"
+                    loading="lazy"
+                    decoding="async"
+                    className="h-12 sm:h-14 w-auto max-w-[230px] object-contain bg-transparent select-none"
+                  />
+                </div>
                 <p className="text-[11px] font-bold uppercase tracking-widest text-[#00df72]">
                   {state.settings.slogan || 'UM CANAL A SERVIÇO DO POVO!'}
                 </p>
@@ -432,96 +530,6 @@ export const PortalLayout: React.FC<PortalLayoutProps> = ({
           </div>
         </div>
       </footer>
-
-      {/* Compact Sticky Radio Player (#web-radio-serrana colors: #07110b, #17643a, #00df72, #ff5200) */}
-      <div className="fixed bottom-0 inset-x-0 z-40 bg-[#07110b] text-white border-t border-[#17643a] shadow-lg no-print">
-        <div className="max-w-[1320px] mx-auto px-4 h-13 flex items-center justify-between gap-3">
-          <div className="flex items-center gap-3 min-w-0">
-            <button
-              type="button"
-              onClick={radio.toggle}
-              aria-label={radio.status === 'ao_vivo' ? 'Pausar rádio' : 'Tocar rádio'}
-              className="w-8 h-8 rounded-sm bg-[#ff5200] hover:bg-[#e04800] text-white flex items-center justify-center shrink-0 transition-colors"
-            >
-              {radio.status === 'ao_vivo' || radio.status === 'conectando' ? (
-                <Pause className="w-4 h-4" />
-              ) : (
-                <Play className="w-4 h-4 ml-0.5" />
-              )}
-            </button>
-
-            <div className="min-w-0">
-              <div className="flex items-center gap-2">
-                <button
-                  type="button"
-                  onClick={() => handleLink('/web-radio')}
-                  className="text-xs sm:text-sm font-semibold truncate hover:underline"
-                >
-                  {radio.settings.stationName}
-                </button>
-                {radio.status === 'ao_vivo' && (
-                  <span className="inline-flex items-center gap-1 text-[10px] font-semibold uppercase tracking-wider text-[#00df72] shrink-0">
-                    <span className="w-1.5 h-1.5 rounded-full bg-[#00df72] animate-pulse" />
-                    NO AR
-                  </span>
-                )}
-                {radio.status === 'conectando' && (
-                  <span className="text-[10px] text-amber-300 shrink-0">Conectando...</span>
-                )}
-              </div>
-              <p className="text-[11px] text-emerald-100 font-medium truncate hidden sm:block">
-                {radio.errorMessage || radio.settings.currentProgram || radio.settings.tagline}
-              </p>
-            </div>
-          </div>
-
-          <div className="flex items-center gap-3 shrink-0">
-            {radio.status === 'erro' && (
-              <button
-                type="button"
-                onClick={radio.reconnect}
-                className="inline-flex items-center gap-1 px-2.5 py-1 bg-[#006a4f] hover:bg-[#205d39] text-xs font-semibold text-white"
-              >
-                <RefreshCw className="w-3 h-3" />
-                Reconectar
-              </button>
-            )}
-
-            <div className="hidden sm:flex items-center gap-2">
-              <button
-                type="button"
-                onClick={radio.toggleMute}
-                aria-label="Alternar som"
-                className="p-1 text-white hover:text-[#00df72]"
-              >
-                {radio.isMuted || radio.volume === 0 ? (
-                  <VolumeX className="w-4 h-4" />
-                ) : (
-                  <Volume2 className="w-4 h-4" />
-                )}
-              </button>
-              <input
-                type="range"
-                min={0}
-                max={1}
-                step={0.05}
-                value={radio.isMuted ? 0 : radio.volume}
-                onChange={(e) => radio.setVolume(Number(e.target.value))}
-                aria-label="Volume da Rádio Web"
-                className="w-20 accent-[#ff5200] cursor-pointer"
-              />
-            </div>
-
-            <button
-              type="button"
-              onClick={() => handleLink('/web-radio')}
-              className="text-xs font-semibold text-white hover:text-[#00df72] whitespace-nowrap"
-            >
-              Programação
-            </button>
-          </div>
-        </div>
-      </div>
 
       <FloatingPortalActions onNavigate={handleLink} />
       <PWAInstallNotification />

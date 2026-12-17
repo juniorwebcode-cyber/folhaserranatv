@@ -396,7 +396,7 @@
       "type": "object",
       "properties": {
         "title": { "type": "string", "minLength": 3, "maxLength": 160 },
-        "category": { "type": "string", "enum": ["Imóveis", "Veículos", "Produtos", "Serviços", "Oportunidades"] },
+        "category": { "type": "string", "enum": ["Imóveis", "Veículos", "Produtos", "Serviços", "Oportunidades", "Agronegócio", "Casa e escritório"] },
         "price": { "type": "string", "maxLength": 60 },
         "city": { "type": "string", "maxLength": 100 },
         "description": { "type": "string", "maxLength": 2000 },
@@ -466,6 +466,9 @@
         "newsId": { "type": "string", "minLength": 1, "maxLength": 128 },
         "authorName": { "type": "string", "minLength": 2, "maxLength": 100 },
         "content": { "type": "string", "minLength": 2, "maxLength": 1000 },
+        "messageType": { "type": "string", "enum": ["Comentário", "Elogio", "Denúncia", "Sugestão", "Flagrante", "Relato"] },
+        "mediaName": { "type": "string", "maxLength": 180 },
+        "mediaUrl": { "type": "string", "maxLength": 50000 },
         "status": { "type": "string", "enum": ["pending", "approved", "rejected"] },
         "createdAt": { "type": "string", "format": "date-time" }
       },
@@ -482,6 +485,8 @@
         "address": { "type": "string", "maxLength": 240 },
         "hours": { "type": "string", "maxLength": 140 },
         "notes": { "type": "string", "maxLength": 1000 },
+        "mapUrl": { "type": "string", "maxLength": 800 },
+        "isEmergency": { "type": "boolean" },
         "active": { "type": "boolean" },
         "createdAt": { "type": "string", "format": "date-time" }
       },
@@ -500,6 +505,8 @@
         "accentColor": { "type": "string", "maxLength": 20 },
         "whatsapp": { "type": "string", "maxLength": 40 },
         "email": { "type": "string", "maxLength": 160 },
+        "pixKey": { "type": "string", "maxLength": 140 },
+        "pixHolder": { "type": "string", "maxLength": 160 },
         "address": { "type": "string", "maxLength": 240 },
         "domain": { "type": "string", "maxLength": 200 },
         "youtubeChannel": { "type": "string", "maxLength": 300 },

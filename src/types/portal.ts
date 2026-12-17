@@ -344,7 +344,14 @@ export interface MenuItem {
 export interface ClassifiedAd {
   id?: string;
   title: string;
-  category: 'Imóveis' | 'Veículos' | 'Produtos' | 'Serviços' | 'Oportunidades';
+  category:
+    | 'Imóveis'
+    | 'Veículos'
+    | 'Produtos'
+    | 'Serviços'
+    | 'Oportunidades'
+    | 'Agronegócio'
+    | 'Casa e escritório';
   price?: string;
   city?: string;
   description?: string;
@@ -398,6 +405,9 @@ export interface CommentItem {
   newsId: string;
   authorName: string;
   content: string;
+  messageType?: 'Comentário' | 'Elogio' | 'Denúncia' | 'Sugestão' | 'Flagrante' | 'Relato';
+  mediaName?: string;
+  mediaUrl?: string;
   status: 'pending' | 'approved' | 'rejected';
   createdAt: string;
 }
@@ -410,6 +420,8 @@ export interface PublicService {
   address?: string;
   hours?: string;
   notes?: string;
+  mapUrl?: string;
+  isEmergency?: boolean;
   active: boolean;
   createdAt: string;
 }
@@ -424,6 +436,8 @@ export interface PortalSettings {
   accentColor?: string;
   whatsapp?: string;
   email?: string;
+  pixKey?: string;
+  pixHolder?: string;
   address?: string;
   domain?: string;
   youtubeChannel?: string;

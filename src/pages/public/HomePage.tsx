@@ -2,19 +2,31 @@ import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { motion } from 'motion/react';
 import {
   ArrowRight,
+  Briefcase,
   Building2,
+  ChevronDown,
   ChevronLeft,
   ChevronRight,
+  ChevronUp,
   Clock,
+  CloudRain,
   CloudSun,
+  Droplets,
   ExternalLink,
+  MapPin,
+  MessageCircle,
+  MessageSquare,
   Newspaper,
+  Paperclip,
   Pause,
   Play,
   Radio,
   Search,
+  Send,
   Sun,
+  Tag,
   Tv,
+  Wind,
   X,
 } from 'lucide-react';
 import { usePortal } from '../../context/PortalContext';
@@ -23,24 +35,84 @@ import { usePWAInstall } from '../../hooks/usePWAInstall';
 import { PWAInstallButton } from '../../components/PWAInstallControls';
 import { FounderHomeSection } from '../../components/FounderSpotlight';
 import { ZODIAC_SIGNS, type ZodiacSign } from '../../data/horoscopeData';
-import { DEFAULT_VIDEOS } from '../../data/seedCatalog';
+import { ZodiacSignCard } from '../../components/ZodiacSignCard';
+import { ZodiacEmblemSvg } from '../../components/ZodiacEmblemSvg';
+import {
+  BUSINESS_CATEGORIES,
+  companyMatchesCategory,
+  DEFAULT_VIDEOS,
+} from '../../data/seedCatalog';
 import { CompanyCard } from '../../components/CompanyCard';
 import { CompanyDetailModal } from '../../components/CompanyDetailModal';
 import { sortNewsNewestFirst } from '../../utils/newsOrder';
-import type { Company, NewsArticle, VideoItem } from '../../types/portal';
+import type { CommentItem, Company, NewsArticle, VideoItem } from '../../types/portal';
 
 interface HomePageProps {
   onNavigate: (path: string) => void;
   onOpenArticle: (article: NewsArticle) => void;
 }
 
+interface WeatherPeriod {
+  temp: number;
+  rainChance: number;
+}
+
 interface WeatherData {
   city: string;
   temperature: number;
+  apparentTemperature?: number;
   humidity: number | null;
   windSpeed: number;
   maxTemp: number;
   minTemp: number;
+  uvIndex?: number;
+  uvLabel?: string;
+  periods?: {
+    morning: WeatherPeriod;
+    afternoon: WeatherPeriod;
+    night: WeatherPeriod;
+  };
+}
+
+function toWhatsappHref(phone?: string, text?: string): string {
+  const digits = (phone || '').replace(/\D/g, '');
+  const clean = digits.length >= 10 ? (digits.startsWith('55') ? digits : `55${digits}`) : '5588988222140';
+  return `https://wa.me/${clean}${text ? `?text=${encodeURIComponent(text)}` : ''}`;
+}
+
+function toMapsHref(query?: string): string {
+  return `https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(
+    (query || 'Iracema CE').trim()
+  )}`;
+}
+
+async function compressImageDataUrl(file: File): Promise<string | undefined> {
+  if (!file.type.startsWith('image/')) return undefined;
+  return new Promise((resolve) => {
+    const reader = new FileReader();
+    reader.onload = () => {
+      const img = new Image();
+      img.onload = () => {
+        const maxSide = 720;
+        const scale = Math.min(1, maxSide / Math.max(img.width, img.height));
+        const canvas = document.createElement('canvas');
+        canvas.width = Math.max(1, Math.round(img.width * scale));
+        canvas.height = Math.max(1, Math.round(img.height * scale));
+        const ctx = canvas.getContext('2d');
+        if (!ctx) {
+          resolve(undefined);
+          return;
+        }
+        ctx.drawImage(img, 0, 0, canvas.width, canvas.height);
+        const dataUrl = canvas.toDataURL('image/jpeg', 0.68);
+        resolve(dataUrl.length <= 45000 ? dataUrl : undefined);
+      };
+      img.onerror = () => resolve(undefined);
+      img.src = String(reader.result || '');
+    };
+    reader.onerror = () => resolve(undefined);
+    reader.readAsDataURL(file);
+  });
 }
 
 function estimateReadMinutes(text: string): number {
@@ -57,28 +129,48 @@ function extractYoutubeId(v?: { youtubeId?: string; youtubeUrl?: string } | null
 }
 
 export const HomePage: React.FC<HomePageProps> = ({ onNavigate, onOpenArticle }) => {
-  const { state, trackEvent } = usePortal();
+  const { state, trackEvent, saveItem } = usePortal();
   const radio = useRadio();
   const { isInstalled: isPwaStandalone } = usePWAInstall();
   const [weather, setWeather] = useState<WeatherData | null>({
     city: 'Iracema — CE',
-    temperature: 31,
-    humidity: 65,
-    windSpeed: 14,
+    temperature: 32,
+    apparentTemperature: 34,
+    humidity: 58,
+    windSpeed: 12,
     maxTemp: 34,
     minTemp: 24,
+    uvLabel: 'Alto',
+    periods: {
+      morning: { temp: 27, rainChance: 10 },
+      afternoon: { temp: 33, rainChance: 5 },
+      night: { temp: 26, rainChance: 15 },
+    },
   });
   const [searchTerm, setSearchTerm] = useState('');
   const [youtubeFeed, setYoutubeFeed] = useState<VideoItem[]>([]);
   const [activeVideo, setActiveVideo] = useState<VideoItem | null>(null);
   const [playingInline, setPlayingInline] = useState(false);
   const [guideCategoryFilter, setGuideCategoryFilter] = useState<string>('Todos');
+  const [expandedHomeClassifiedId, setExpandedHomeClassifiedId] = useState<string | null>(null);
   const [selectedHomeCompany, setSelectedHomeCompany] = useState<{
     company: Company;
     initialPhotoIndex: number;
   } | null>(null);
   const [selectedHomeSign, setSelectedHomeSign] = useState<ZodiacSign | null>(null);
   const [iracemaTime, setIracemaTime] = useState<string>('');
+  const [vozName, setVozName] = useState('');
+  const [vozType, setVozType] = useState<'Elogio' | 'Denúncia' | 'Sugestão' | 'Flagrante' | 'Relato'>(
+    'Elogio'
+  );
+  const [vozMessage, setVozMessage] = useState('');
+  const [vozMediaName, setVozMediaName] = useState('');
+  const [vozMediaUrl, setVozMediaUrl] = useState<string | undefined>(undefined);
+  const [vozSubmitting, setVozSubmitting] = useState(false);
+  const [vozStatusMsg, setVozStatusMsg] = useState<string | null>(null);
+  const [vozSlideIdx, setVozSlideIdx] = useState(0);
+  const vozFileInputRef = useRef<HTMLInputElement | null>(null);
+  const vozFormInputRef = useRef<HTMLInputElement | null>(null);
   const carouselTrackRef = useRef<HTMLDivElement | null>(null);
   const carouselPausedRef = useRef(false);
   const carouselPauseUntilRef = useRef(0);
@@ -251,17 +343,38 @@ export const HomePage: React.FC<HomePageProps> = ({ onNavigate, onOpenArticle })
   }, [state.companies]);
 
   const guideCategories = useMemo(() => {
-    const cats = Array.from(new Set(activeAdvertisers.map((c) => c.category).filter(Boolean)));
-    return ['Todos', ...cats];
+    const usedOfficial = BUSINESS_CATEGORIES.filter((cat) =>
+      activeAdvertisers.some((c) => companyMatchesCategory(c.category, cat))
+    );
+    const extras = Array.from(new Set(activeAdvertisers.map((c) => c.category).filter(Boolean))).filter(
+      (cat) => !BUSINESS_CATEGORIES.some((official) => companyMatchesCategory(cat, official))
+    );
+    return ['Todos', ...usedOfficial, ...extras];
   }, [activeAdvertisers]);
 
   const visibleAdvertisers = useMemo(() => {
     const filtered =
       guideCategoryFilter === 'Todos'
         ? activeAdvertisers
-        : activeAdvertisers.filter((c) => c.category === guideCategoryFilter);
+        : activeAdvertisers.filter((c) => companyMatchesCategory(c.category, guideCategoryFilter));
     return filtered.slice(0, 8);
   }, [activeAdvertisers, guideCategoryFilter]);
+
+  const homeClassifieds = useMemo(
+    () => state.classifieds.filter((c) => c.status === 'active').slice(0, 4),
+    [state.classifieds]
+  );
+  const homeJobs = useMemo(
+    () => state.jobs.filter((j) => j.status === 'active').slice(0, 4),
+    [state.jobs]
+  );
+  const vozApprovedPosts = useMemo(
+    () =>
+      state.comments.filter(
+        (c) => c.newsId === 'voz-do-povo' && c.status === 'approved'
+      ),
+    [state.comments]
+  );
 
   const deskLocal = publishedNews.filter((n) =>
     ['iracema', 'agricultura'].includes(n.category.toLowerCase())
@@ -719,67 +832,123 @@ export const HomePage: React.FC<HomePageProps> = ({ onNavigate, onOpenArticle })
               </div>
             </div>
 
-            {/* Weather & Radar Widget (Exact match to reference image with large Iracema clock) */}
+            {/* Weather & Radar Widget (Real Open-Meteo metrics + Periods) */}
             <div className="space-y-0 shadow-lg">
-              <div className="bg-[#006a4f] text-white text-xs font-bold uppercase tracking-widest px-4 py-2.5 text-center flex items-center justify-center gap-2">
-                <CloudSun className="w-4 h-4 text-[#ff5200]" />
-                <span>Previsão do Tempo · Iracema</span>
+              <div className="bg-[#006a4f] text-white text-xs font-bold uppercase tracking-widest px-4 py-2.5 flex items-center justify-between gap-2">
+                <span className="inline-flex items-center gap-2">
+                  <Sun className="w-4 h-4 text-[#ff5200]" />
+                  <span>Previsão do Tempo</span>
+                </span>
+                <span className="text-[10px] font-bold px-2 py-0.5 bg-white/15 rounded-full tracking-wider">
+                  ATUALIZADO AGORA
+                </span>
               </div>
-              <div className="bg-gradient-to-br from-[#1976d2] to-[#115293] text-white p-5 space-y-4">
-                <div className="flex items-center justify-between text-xs text-blue-100 font-medium border-b border-white/20 pb-2">
-                  <span className="uppercase tracking-wider font-bold">atual</span>
+              <div className="relative overflow-hidden bg-[#07110b] text-white p-5 space-y-4">
+                <img
+                  src="/src/assets/images/hero_iracema_serra_1797002065554.jpg"
+                  alt="Vista de Iracema e Serra dos Bastiões no Ceará"
+                  loading="lazy"
+                  decoding="async"
+                  className="absolute inset-0 w-full h-full object-cover object-center"
+                />
+                <div
+                  aria-hidden="true"
+                  className="absolute inset-0 bg-gradient-to-b from-[#07110b]/75 via-[#07110b]/55 to-[#07110b]/90"
+                />
+
+                <div className="relative z-10 flex items-center justify-between text-xs text-emerald-100 font-medium border-b border-white/25 pb-2">
+                  <span className="uppercase tracking-wider font-bold drop-shadow-sm">
+                    Iracema - CE
+                  </span>
                   <div className="flex items-center gap-2">
                     {iracemaTime && (
-                      <span className="font-mono-tabular font-bold text-white bg-black/20 px-2 py-0.5 text-sm">
+                      <span className="font-mono-tabular font-bold text-white bg-black/45 backdrop-blur-[2px] border border-white/15 px-2 py-0.5 text-sm rounded">
                         {iracemaTime}
                       </span>
                     )}
-                    <span className="font-bold tracking-tight text-white/90">clima & radar</span>
                   </div>
                 </div>
 
-                <div className="flex items-center justify-between py-1">
+                <div className="relative z-10 flex items-center justify-between py-1">
                   <div>
-                    <h3 className="font-editorial text-lg font-bold text-white">Iracema / Bastiões</h3>
-                    <div className="flex items-baseline gap-2 mt-1">
-                      <span className="text-4xl font-extrabold tracking-tighter">
-                        {weather?.temperature || 32}°
+                    <div className="flex items-baseline gap-2">
+                      <span className="text-4xl font-extrabold tracking-tighter tabular-nums drop-shadow">
+                        {weather?.temperature ?? 32}°
                       </span>
-                      <Sun className="w-8 h-8 text-yellow-300 animate-spin-slow" />
+                      <Sun className="w-7 h-7 text-yellow-300 animate-spin-slow drop-shadow" />
                     </div>
+                    <p className="text-xs text-white/95 font-medium mt-1 drop-shadow-sm">
+                      Ensolarado com nuvens · Sensação de {weather?.apparentTemperature ?? 34}°
+                    </p>
                   </div>
                   <div className="text-right space-y-1">
-                    <div className="inline-flex items-center gap-1 text-xs text-blue-100">
-                      <span>◀ {weather?.windSpeed || 15} km/h</span>
-                    </div>
-                    <p className="text-[11px] text-blue-100 font-medium">
-                      Máx {weather?.maxTemp || 35}° · Mín {weather?.minTemp || 22}°
+                    <p className="text-[11px] text-white/90 font-semibold tabular-nums drop-shadow-sm">
+                      Máx {weather?.maxTemp ?? 34}° · Mín {weather?.minTemp ?? 24}°
                     </p>
                   </div>
                 </div>
 
-                <div className="border-t border-white/20 pt-3 grid grid-cols-4 gap-2 text-center">
+                <div className="relative z-10 border-t border-white/25 pt-3 grid grid-cols-3 gap-2 text-center">
                   {[
-                    { label: 'hoje', max: weather?.maxTemp || 32, min: weather?.minTemp || 22 },
-                    { label: 'amanhã', max: 33, min: 22 },
-                    { label: 'domingo', max: 33, min: 22 },
-                    { label: 'segunda', max: 33, min: 22 },
-                  ].map((day, dIdx) => (
-                    <div key={dIdx} className="space-y-1 bg-black/10 p-1.5 rounded">
-                      <span className="block text-[10px] font-semibold text-blue-100 uppercase tracking-wider">
-                        {day.label}
+                    {
+                      label: 'Manhã',
+                      temp: weather?.periods?.morning?.temp ?? 27,
+                      rain: weather?.periods?.morning?.rainChance ?? 10,
+                    },
+                    {
+                      label: 'Tarde',
+                      temp: weather?.periods?.afternoon?.temp ?? 33,
+                      rain: weather?.periods?.afternoon?.rainChance ?? 5,
+                    },
+                    {
+                      label: 'Noite',
+                      temp: weather?.periods?.night?.temp ?? 26,
+                      rain: weather?.periods?.night?.rainChance ?? 15,
+                    },
+                  ].map((period) => (
+                    <div
+                      key={period.label}
+                      className="space-y-1 bg-black/40 backdrop-blur-[2px] border border-white/20 p-2 rounded-lg"
+                    >
+                      <span className="block text-[11px] font-bold text-white">
+                        {period.label}
                       </span>
-                      <span className="block text-sm font-bold">{day.max}°</span>
-                      <span className="block text-xs text-blue-200">{day.min}°</span>
-                      <Sun className="w-4 h-4 text-yellow-300 mx-auto mt-1" />
+                      <span className="inline-flex items-center justify-center gap-1 text-[10px] text-emerald-100 tabular-nums">
+                        <CloudRain className="w-3 h-3 text-sky-200" />
+                        {period.rain}% chuva
+                      </span>
+                      <span className="block text-base font-extrabold tabular-nums">
+                        {period.temp}°
+                      </span>
                     </div>
                   ))}
                 </div>
 
-                <div className="text-center pt-1 border-t border-white/10">
-                  <span className="text-[10px] text-blue-200 tracking-wide">
-                    mais infos em climaeradar.com.br
-                  </span>
+                <div className="relative z-10 border-t border-white/25 pt-3 grid grid-cols-3 gap-2 text-center text-xs">
+                  <div>
+                    <span className="inline-flex items-center justify-center gap-1 text-[10px] text-emerald-100/90 uppercase">
+                      <Droplets className="w-3 h-3" />
+                      Umidade
+                    </span>
+                    <p className="font-bold tabular-nums drop-shadow-sm">
+                      {weather?.humidity ?? 58}%
+                    </p>
+                  </div>
+                  <div>
+                    <span className="inline-flex items-center justify-center gap-1 text-[10px] text-emerald-100/90 uppercase">
+                      <Wind className="w-3 h-3" />
+                      Vento
+                    </span>
+                    <p className="font-bold tabular-nums drop-shadow-sm">
+                      {weather?.windSpeed ?? 12} km/h
+                    </p>
+                  </div>
+                  <div>
+                    <span className="block text-[10px] text-emerald-100/90 uppercase">
+                      Índice UV
+                    </span>
+                    <p className="font-bold drop-shadow-sm">{weather?.uvLabel || 'Alto'}</p>
+                  </div>
                 </div>
               </div>
             </div>
@@ -1157,6 +1326,149 @@ export const HomePage: React.FC<HomePageProps> = ({ onNavigate, onOpenArticle })
         </section>
       )}
 
+      {/* 5A. Classificados & Vagas de Emprego Regionais */}
+      {(homeClassifieds.length > 0 || homeJobs.length > 0) && (
+        <section className="max-w-[1320px] mx-auto px-4 md:px-6 border-t border-stone-200 pt-10 cv-auto">
+          <div className="grid grid-cols-1 lg:grid-cols-2 gap-6 items-start">
+            {/* Classificados */}
+            <div className="bg-white border border-stone-200 border-t-2 border-t-[#006a4f] p-5 space-y-4">
+              <div className="flex items-center justify-between gap-2 border-b border-stone-200 pb-3">
+                <h2 className="font-editorial text-xl font-bold text-[#111111] inline-flex items-center gap-2">
+                  <Tag className="w-4 h-4 text-[#ff5200]" />
+                  Classificados
+                </h2>
+                <button
+                  type="button"
+                  onClick={() => onNavigate('/classificados')}
+                  className="text-xs font-bold text-[#006a4f] hover:underline"
+                >
+                  Ver todos →
+                </button>
+              </div>
+
+              <div className="divide-y divide-stone-200">
+                {homeClassifieds.map((item, idx) => {
+                  const rowKey = item.id || `${item.title}-${idx}`;
+                  const isOpen = expandedHomeClassifiedId === rowKey;
+                  return (
+                    <div key={rowKey} className="py-3 first:pt-0 last:pb-0 space-y-2">
+                      <button
+                        type="button"
+                        onClick={() =>
+                          setExpandedHomeClassifiedId(isOpen ? null : rowKey)
+                        }
+                        className="w-full text-left flex items-start justify-between gap-3 group"
+                      >
+                        <div className="min-w-0 space-y-0.5">
+                          <p className="font-editorial text-sm font-bold text-[#111111] group-hover:text-[#006a4f] leading-snug">
+                            {item.title}
+                          </p>
+                          <p className="text-[11px] font-medium text-zinc-600">
+                            {item.category} · {item.city || 'Iracema — CE'} ·{' '}
+                            <span className="text-[#006a4f] font-semibold">
+                              Toque para expandir · WhatsApp e mapa
+                            </span>
+                          </p>
+                        </div>
+                        <div className="flex items-center gap-1.5 shrink-0">
+                          {item.price && (
+                            <span className="text-xs font-bold text-[#006a4f] bg-emerald-50 border border-emerald-200 px-2.5 py-0.5 rounded tabular-nums">
+                              {item.price}
+                            </span>
+                          )}
+                          {isOpen ? (
+                            <ChevronUp className="w-4 h-4 text-zinc-500" />
+                          ) : (
+                            <ChevronDown className="w-4 h-4 text-zinc-500" />
+                          )}
+                        </div>
+                      </button>
+
+                      {isOpen && (
+                        <div className="bg-[#F9F9F8] border border-stone-200 p-3 space-y-2 text-xs">
+                          {item.description && (
+                            <p className="text-[#1A1A1A] leading-relaxed">{item.description}</p>
+                          )}
+                          <div className="flex flex-wrap items-center gap-2">
+                            <a
+                              href={toWhatsappHref(
+                                item.contact,
+                                `Olá! Tenho interesse no classificado "${item.title}" publicado na Folha Serrana TV.`
+                              )}
+                              target="_blank"
+                              rel="noopener noreferrer"
+                              className="inline-flex items-center gap-1.5 px-3 py-1.5 bg-[#006a4f] text-white font-semibold hover:bg-[#205d39]"
+                            >
+                              <MessageCircle className="w-3.5 h-3.5" />
+                              Falar no WhatsApp
+                            </a>
+                            <a
+                              href={toMapsHref(`${item.city || 'Iracema CE'} ${item.title}`)}
+                              target="_blank"
+                              rel="noopener noreferrer"
+                              className="inline-flex items-center gap-1.5 px-3 py-1.5 border border-stone-300 bg-white text-stone-800 font-semibold hover:border-[#006a4f] hover:text-[#006a4f]"
+                            >
+                              <MapPin className="w-3.5 h-3.5" />
+                              Ver no mapa
+                            </a>
+                          </div>
+                        </div>
+                      )}
+                    </div>
+                  );
+                })}
+              </div>
+            </div>
+
+            {/* Vagas de Emprego */}
+            <div className="bg-white border border-stone-200 border-t-2 border-t-[#006a4f] p-5 space-y-4">
+              <div className="flex items-center justify-between gap-2 border-b border-stone-200 pb-3">
+                <h2 className="font-editorial text-xl font-bold text-[#111111] inline-flex items-center gap-2">
+                  <Briefcase className="w-4 h-4 text-[#ff5200]" />
+                  Vagas de Emprego
+                </h2>
+                <button
+                  type="button"
+                  onClick={() => onNavigate('/empregos')}
+                  className="text-xs font-bold text-[#006a4f] hover:underline"
+                >
+                  Ver todas →
+                </button>
+              </div>
+
+              <div className="divide-y divide-stone-200">
+                {homeJobs.map((job, idx) => (
+                  <div
+                    key={job.id || `${job.title}-${idx}`}
+                    className="py-3 first:pt-0 last:pb-0 flex items-center justify-between gap-3"
+                  >
+                    <div className="min-w-0 space-y-0.5">
+                      <p className="font-editorial text-sm font-bold text-[#111111] leading-snug">
+                        {job.title}
+                      </p>
+                      <p className="text-[11px] font-medium text-zinc-600">
+                        {job.company} · {job.city} · {job.type}
+                      </p>
+                    </div>
+                    <a
+                      href={toWhatsappHref(
+                        job.contact,
+                        `Olá! Vi a vaga "${job.title}" no portal Folha Serrana TV e tenho interesse.`
+                      )}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      className="px-3 py-1.5 border border-[#006a4f] text-[#006a4f] hover:bg-[#006a4f] hover:text-white text-[11px] font-bold whitespace-nowrap transition-colors"
+                    >
+                      Candidatar
+                    </a>
+                  </div>
+                ))}
+              </div>
+            </div>
+          </div>
+        </section>
+      )}
+
       {/* 5B. Guia Comercial Oficial — Anunciantes em Destaque com Logo */}
       <section className="max-w-[1320px] mx-auto px-4 md:px-6 border-t border-stone-200 pt-10 cv-auto">
         <div className="flex flex-col md:flex-row md:items-end justify-between gap-4 mb-6">
@@ -1262,20 +1574,14 @@ export const HomePage: React.FC<HomePageProps> = ({ onNavigate, onOpenArticle })
           </button>
         </div>
 
-        <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-6 gap-3">
+        <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-6 gap-3.5">
           {ZODIAC_SIGNS.map((sign) => (
-            <button
+            <ZodiacSignCard
               key={sign.id}
-              type="button"
-              onClick={() => setSelectedHomeSign(sign)}
-              className="bg-white border border-stone-200 hover:border-[#006a4f] p-4 rounded-xl text-center flex flex-col items-center justify-center gap-1.5 transition-colors group"
-            >
-              <span className="text-2xl group-hover:scale-110 transition-transform">{sign.symbol}</span>
-              <span className="font-editorial text-sm font-bold text-[#111111] group-hover:text-[#006a4f]">
-                {sign.name}
-              </span>
-              <span className="text-[10px] text-zinc-500">{sign.dates}</span>
-            </button>
+              sign={sign}
+              variant="compact"
+              onSelect={setSelectedHomeSign}
+            />
           ))}
         </div>
       </section>
@@ -1440,36 +1746,292 @@ export const HomePage: React.FC<HomePageProps> = ({ onNavigate, onOpenArticle })
         </div>
       </section>
 
-      {/* 7A. Voz do Povo — Authentic Community Desk from Jornal Folha Serrana */}
-      <section className="max-w-[1320px] mx-auto px-4 md:px-6 cv-auto">
-        <div className="bg-[#006a4f] text-white p-6 sm:p-8 flex flex-col md:flex-row items-start md:items-center justify-between gap-6 border-b-4 border-[#ff5200]">
-          <div className="space-y-2 max-w-2xl">
-            <p className="text-[11px] font-bold uppercase tracking-widest text-[#00df72]">
-              Espaço Comunitário · Folha Serrana TV
-            </p>
-            <h2 className="font-editorial text-2xl sm:text-3xl font-bold text-white">
-              Voz do Povo — Aqui, o povo de Iracema tem vez e tem voz!
+      {/* 7A. A Voz é do Povo — Interactive Community Channel + Mural */}
+      <section className="max-w-[1320px] mx-auto px-4 md:px-6 cv-auto space-y-6">
+        <div className="bg-[#006a4f] text-white p-6 sm:p-8 flex flex-col lg:flex-row items-start lg:items-center justify-between gap-6 border-b-4 border-[#ff5200]">
+          <div className="space-y-3 max-w-2xl">
+            <span className="inline-flex items-center gap-1.5 px-3 py-1 bg-white/10 border border-white/25 rounded-full text-[11px] font-bold uppercase tracking-widest text-[#00df72]">
+              A VOZ É DO POVO
+            </span>
+            <h2 className="font-editorial text-2xl sm:text-4xl font-bold text-white leading-tight">
+              Aqui quem fala é <span className="text-[#ff5200]">você!</span>
             </h2>
             <p className="text-sm text-white font-medium leading-relaxed">
-              Este espaço é dedicado às reivindicações, denúncias, desabafos e sugestões da população. Se você tem uma notícia, denúncia, sugestão ou registro da sua comunidade, fale direto com nossa equipe.
+              Tem uma denúncia, sugestão, flagrante ou relato da sua comunidade? Envie pelo WhatsApp, formulário ou anexe foto e vídeo. Sua participação aparece no mural da comunidade.
+            </p>
+            <div className="flex flex-wrap items-center gap-2.5 pt-1">
+              <a
+                href={toWhatsappHref(
+                  state.settings.whatsapp,
+                  'Olá Voz do Povo Folha Serrana TV! Gostaria de enviar uma denúncia, sugestão ou flagrante.'
+                )}
+                target="_blank"
+                rel="noopener noreferrer"
+                className="inline-flex items-center gap-2 px-4 py-2.5 bg-[#16a34a] hover:bg-[#15803d] text-white text-xs font-bold rounded-lg whitespace-nowrap transition-colors"
+              >
+                <MessageCircle className="w-4 h-4" />
+                Falar no WhatsApp agora
+              </a>
+              <button
+                type="button"
+                onClick={() => vozFileInputRef.current?.click()}
+                className="inline-flex items-center gap-2 px-4 py-2.5 bg-white text-[#111111] hover:bg-emerald-50 text-xs font-bold rounded-lg whitespace-nowrap transition-colors"
+              >
+                <Paperclip className="w-4 h-4 text-[#006a4f]" />
+                Enviar foto ou vídeo
+              </button>
+              <button
+                type="button"
+                onClick={() => vozFormInputRef.current?.focus()}
+                className="inline-flex items-center gap-2 px-4 py-2.5 bg-[#ff5200] hover:bg-[#e04800] text-white text-xs font-bold rounded-lg whitespace-nowrap transition-colors"
+              >
+                <MessageSquare className="w-4 h-4" />
+                Preencher formulário
+              </button>
+            </div>
+            <p className="text-[11px] font-semibold text-emerald-100">
+              Denúncia sigilosa · Resposta em até 24h
             </p>
           </div>
-          <div className="flex flex-wrap items-center gap-3 shrink-0">
-            <a
-              href="https://wa.me/5588988222140?text=Ol%C3%A1%20Voz%20do%20Povo%20Folha%20Serrana%20TV!%20Gostaria%20de%20enviar%20uma%20reivindica%C3%A7%C3%A3o%20ou%20sugest%C3%A3o."
-              target="_blank"
-              rel="noopener noreferrer"
-              className="px-5 py-3 bg-[#ff5200] hover:bg-[#e04800] text-white text-xs font-semibold uppercase tracking-wider whitespace-nowrap transition-colors"
-            >
-              Enviar no WhatsApp
-            </a>
+
+          <div className="bg-black/20 border border-white/20 rounded-xl px-6 py-4 text-center shrink-0 min-w-[170px]">
+            <p className="font-mono-tabular text-3xl font-extrabold text-white">
+              {vozApprovedPosts.length}
+            </p>
+            <p className="text-xs font-medium text-emerald-100 mt-1">
+              participações da comunidade
+            </p>
+          </div>
+        </div>
+
+        <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
+          {/* Left: Community Submission Form */}
+          <form
+            onSubmit={async (e) => {
+              e.preventDefault();
+              if (!vozMessage.trim()) return;
+              setVozSubmitting(true);
+              setVozStatusMsg(null);
+              try {
+                await saveItem<CommentItem>('comments', 'comments', {
+                  newsId: 'voz-do-povo',
+                  authorName: vozName.trim() || 'Morador(a) de Iracema',
+                  messageType: vozType,
+                  content: vozMessage.trim(),
+                  ...(vozMediaName ? { mediaName: vozMediaName } : {}),
+                  ...(vozMediaUrl ? { mediaUrl: vozMediaUrl } : {}),
+                  status: 'pending',
+                  createdAt: new Date().toISOString(),
+                });
+                setVozName('');
+                setVozMessage('');
+                setVozMediaName('');
+                setVozMediaUrl(undefined);
+                setVozStatusMsg(
+                  'Mensagem enviada com sucesso! Após conferência da redação, ela aparecerá no Mural da comunidade.'
+                );
+              } catch {
+                setVozStatusMsg(
+                  'Não foi possível salvar no mural agora. Você pode enviar diretamente pelo WhatsApp da redação.'
+                );
+              } finally {
+                setVozSubmitting(false);
+              }
+            }}
+            className="lg:col-span-6 bg-white border border-stone-200 p-6 space-y-4"
+          >
+            <div>
+              <h3 className="font-editorial text-xl font-bold text-[#111111]">
+                Deixe sua mensagem
+              </h3>
+              <p className="text-xs text-zinc-700 mt-1">
+                A Folha Serrana TV é um canal a serviço do povo. Participe! Você pode anexar fotos e vídeos.
+              </p>
+            </div>
+
+            <div className="space-y-1">
+              <label className="block text-xs font-semibold text-stone-700">Seu nome</label>
+              <input
+                ref={vozFormInputRef}
+                type="text"
+                placeholder="Como quer ser identificado"
+                value={vozName}
+                onChange={(e) => setVozName(e.target.value)}
+                className="w-full px-3 py-2 text-sm border border-stone-300 bg-[#F9F9F8] focus:outline-none focus:border-[#006a4f]"
+              />
+            </div>
+
+            <div className="space-y-1">
+              <label className="block text-xs font-semibold text-stone-700">
+                Tipo de mensagem
+              </label>
+              <select
+                value={vozType}
+                onChange={(e) =>
+                  setVozType(
+                    e.target.value as 'Elogio' | 'Denúncia' | 'Sugestão' | 'Flagrante' | 'Relato'
+                  )
+                }
+                className="w-full px-3 py-2 text-sm border border-stone-300 bg-white focus:outline-none focus:border-[#006a4f]"
+              >
+                {(['Elogio', 'Denúncia', 'Sugestão', 'Flagrante', 'Relato'] as const).map(
+                  (t) => (
+                    <option key={t} value={t}>
+                      {t}
+                    </option>
+                  )
+                )}
+              </select>
+            </div>
+
+            <div className="space-y-1">
+              <label className="block text-xs font-semibold text-stone-700">Mensagem *</label>
+              <textarea
+                rows={4}
+                required
+                placeholder="Escreva sua mensagem..."
+                value={vozMessage}
+                onChange={(e) => setVozMessage(e.target.value)}
+                className="w-full px-3 py-2 text-sm border border-stone-300 bg-[#F9F9F8] focus:outline-none focus:border-[#006a4f]"
+              />
+            </div>
+
+            <div className="space-y-1.5">
+              <label className="block text-xs font-semibold text-stone-700">
+                Fotos ou vídeos (opcional)
+              </label>
+              <input
+                ref={vozFileInputRef}
+                type="file"
+                accept="image/*,video/*"
+                onChange={async (e) => {
+                  const file = e.target.files?.[0];
+                  if (!file) return;
+                  setVozMediaName(file.name);
+                  const compressed = await compressImageDataUrl(file);
+                  setVozMediaUrl(compressed);
+                }}
+                className="hidden"
+              />
+              <button
+                type="button"
+                onClick={() => vozFileInputRef.current?.click()}
+                className="w-full py-2.5 px-3 border border-dashed border-stone-300 hover:border-[#006a4f] text-xs font-medium text-zinc-700 flex items-center justify-center gap-2 transition-colors"
+              >
+                <Paperclip className="w-3.5 h-3.5 text-[#006a4f]" />
+                <span>
+                  {vozMediaName
+                    ? `Arquivo selecionado: ${vozMediaName}`
+                    : 'Clique para selecionar foto ou vídeo do dispositivo'}
+                </span>
+              </button>
+            </div>
+
+            {vozStatusMsg && (
+              <p className="text-xs font-semibold text-[#006a4f] bg-emerald-50 border border-emerald-200 p-3">
+                {vozStatusMsg}
+              </p>
+            )}
+
             <button
-              type="button"
-              onClick={() => onNavigate('/contato')}
-              className="px-5 py-3 bg-white text-[#006a4f] hover:bg-emerald-50 text-xs font-semibold uppercase tracking-wider whitespace-nowrap transition-colors"
+              type="submit"
+              disabled={vozSubmitting}
+              className="inline-flex items-center justify-center gap-2 w-full py-2.5 bg-[#006a4f] hover:bg-[#205d39] text-white text-xs font-bold uppercase tracking-wider disabled:opacity-60 transition-colors"
             >
-              Formulário de Contato
+              <Send className="w-3.5 h-3.5" />
+              {vozSubmitting ? 'Enviando...' : 'Enviar mensagem'}
             </button>
+          </form>
+
+          {/* Right: Mural da comunidade */}
+          <div className="lg:col-span-6 bg-white border border-stone-200 p-6 space-y-5">
+            <div className="flex items-center justify-between border-b border-stone-200 pb-3">
+              <h3 className="font-editorial text-xl font-bold text-[#111111] inline-flex items-center gap-2">
+                <MessageSquare className="w-4 h-4 text-[#006a4f]" />
+                Mural da comunidade
+              </h3>
+
+              <div className="flex items-center gap-1.5">
+                <button
+                  type="button"
+                  aria-label="Mensagem anterior"
+                  disabled={vozApprovedPosts.length <= 1}
+                  onClick={() =>
+                    setVozSlideIdx((prev) =>
+                      vozApprovedPosts.length > 0
+                        ? (prev - 1 + vozApprovedPosts.length) % vozApprovedPosts.length
+                        : 0
+                    )
+                  }
+                  className="w-8 h-8 inline-flex items-center justify-center border border-stone-200 hover:border-[#006a4f] disabled:opacity-40"
+                >
+                  <ChevronLeft className="w-4 h-4" />
+                </button>
+                <button
+                  type="button"
+                  aria-label="Próxima mensagem"
+                  disabled={vozApprovedPosts.length <= 1}
+                  onClick={() =>
+                    setVozSlideIdx((prev) =>
+                      vozApprovedPosts.length > 0 ? (prev + 1) % vozApprovedPosts.length : 0
+                    )
+                  }
+                  className="w-8 h-8 inline-flex items-center justify-center border border-stone-200 hover:border-[#006a4f] disabled:opacity-40"
+                >
+                  <ChevronRight className="w-4 h-4" />
+                </button>
+              </div>
+            </div>
+
+            {vozApprovedPosts.length === 0 ? (
+              <div className="py-16 text-center space-y-2 text-xs text-zinc-700">
+                <MessageSquare className="w-7 h-7 text-stone-400 mx-auto" />
+                <p className="font-medium">
+                  Nenhuma mensagem publicada ainda. Seja a primeira pessoa a participar da Voz do Povo!
+                </p>
+              </div>
+            ) : (
+              (() => {
+                const safeIdx = vozSlideIdx % vozApprovedPosts.length;
+                const post = vozApprovedPosts[safeIdx];
+                return (
+                  <div className="space-y-4">
+                    <div className="bg-[#F9F9F8] border border-stone-200 p-5 space-y-3">
+                      <div className="flex items-center justify-between gap-2 text-xs">
+                        <span className="font-bold text-[#006a4f] uppercase tracking-wider">
+                          {post.messageType || 'Comunidade'}
+                        </span>
+                        <span className="text-zinc-600 tabular-nums">
+                          {formatDate(post.createdAt)}
+                        </span>
+                      </div>
+                      <p className="text-sm text-[#111111] leading-relaxed font-medium">
+                        “{post.content}”
+                      </p>
+                      {post.mediaUrl && (
+                        <img
+                          src={post.mediaUrl}
+                          alt={post.mediaName || 'Registro enviado pela comunidade'}
+                          className="w-full max-h-56 object-cover border border-stone-200"
+                        />
+                      )}
+                      {!post.mediaUrl && post.mediaName && (
+                        <p className="text-xs text-zinc-600 inline-flex items-center gap-1.5">
+                          <Paperclip className="w-3.5 h-3.5" />
+                          Anexo: {post.mediaName}
+                        </p>
+                      )}
+                      <div className="pt-2 border-t border-stone-200 flex items-center justify-between text-xs">
+                        <span className="font-bold text-[#111111]">{post.authorName}</span>
+                        <span className="text-zinc-600 tabular-nums">
+                          {safeIdx + 1} de {vozApprovedPosts.length}
+                        </span>
+                      </div>
+                    </div>
+                  </div>
+                );
+              })()
+            )}
           </div>
         </div>
       </section>
@@ -1550,67 +2112,84 @@ export const HomePage: React.FC<HomePageProps> = ({ onNavigate, onOpenArticle })
       {/* Home Horoscope Modal Preview */}
       {selectedHomeSign && (
         <div
-          className="fixed inset-0 z-50 bg-black/60 flex items-center justify-center p-4"
+          className="fixed inset-0 z-50 bg-black/70 backdrop-blur-[2px] flex items-center justify-center p-4"
           onClick={() => setSelectedHomeSign(null)}
         >
           <div
-            className="bg-white rounded-3xl max-w-xl w-full p-6 sm:p-7 space-y-5 shadow-2xl relative"
+            className="bg-white rounded-3xl max-w-xl w-full overflow-hidden shadow-2xl relative border border-stone-200"
             onClick={(e) => e.stopPropagation()}
           >
-            <div className="flex items-start justify-between gap-4 border-b border-stone-200 pb-4">
-              <div className="flex items-center gap-3">
-                <span className="text-4xl bg-emerald-50 text-[#006a4f] w-14 h-14 rounded-2xl flex items-center justify-center border border-emerald-200">
-                  {selectedHomeSign.symbol}
-                </span>
-                <div>
-                  <span className="text-xs font-bold text-[#ff5200]">
-                    {selectedHomeSign.element} · {selectedHomeSign.dates}
-                  </span>
-                  <h3 className="font-editorial text-2xl font-bold text-[#111111]">
-                    {selectedHomeSign.name}
-                  </h3>
-                </div>
-              </div>
+            {/* Cinematic Astrophotography Header */}
+            <div className="relative h-44 sm:h-48 overflow-hidden bg-[#091210]">
+              <img
+                src={selectedHomeSign.backdropUrl}
+                alt={`Cenário de ${selectedHomeSign.name}`}
+                referrerPolicy="no-referrer"
+                className={`w-full h-full object-cover ${selectedHomeSign.focalPosition}`}
+              />
+              <div
+                aria-hidden="true"
+                className="absolute inset-0 bg-gradient-to-t from-black/95 via-black/45 to-black/30"
+              />
               <button
                 type="button"
                 onClick={() => setSelectedHomeSign(null)}
                 aria-label="Fechar"
-                className="p-2 rounded-lg text-zinc-700 hover:bg-stone-100"
+                className="absolute top-3 right-3 p-2 rounded-full bg-black/50 text-white hover:bg-black/75 transition-colors"
               >
                 <X className="w-5 h-5" />
               </button>
+
+              <div className="absolute inset-x-0 bottom-0 p-5 sm:p-6 flex items-end gap-4">
+                <div className="w-14 h-14 rounded-full border border-[#f3d382]/60 bg-black/45 backdrop-blur-[2px] flex items-center justify-center shrink-0">
+                  <ZodiacEmblemSvg
+                    signId={selectedHomeSign.id}
+                    className="w-8 h-8 text-[#f6dfa2]"
+                  />
+                </div>
+                <div>
+                  <span className="text-[11px] font-semibold uppercase tracking-[0.14em] text-amber-200/90">
+                    {selectedHomeSign.element} · Regente {selectedHomeSign.ruler} · {selectedHomeSign.dates}
+                  </span>
+                  <h3 className="font-editorial text-2xl sm:text-3xl font-bold text-white leading-tight">
+                    {selectedHomeSign.name}
+                  </h3>
+                </div>
+              </div>
             </div>
 
-            <p className="text-sm text-[#1A1A1A] leading-relaxed font-medium bg-emerald-50/70 p-3.5 rounded-xl border border-emerald-200">
-              {selectedHomeSign.summary}
-            </p>
+            <div className="p-6 sm:p-7 space-y-5">
+              <p className="text-sm text-[#1A1A1A] leading-relaxed font-medium bg-emerald-50/70 p-3.5 rounded-xl border border-emerald-200">
+                {selectedHomeSign.summary}
+              </p>
 
-            <div className="space-y-3 text-xs text-[#1A1A1A]">
-              <div className="p-3 bg-stone-50 rounded-xl border border-stone-200 space-y-1">
-                <span className="font-bold text-[#ff5200] uppercase tracking-wider">Amor:</span>
-                <p>{selectedHomeSign.love}</p>
+              <div className="space-y-3 text-xs text-[#1A1A1A]">
+                <div className="p-3 bg-stone-50 rounded-xl border border-stone-200 space-y-1">
+                  <span className="font-bold text-[#ff5200] uppercase tracking-wider">Amor:</span>
+                  <p>{selectedHomeSign.love}</p>
+                </div>
+                <div className="p-3 bg-stone-50 rounded-xl border border-stone-200 space-y-1">
+                  <span className="font-bold text-[#006a4f] uppercase tracking-wider">Trabalho:</span>
+                  <p>{selectedHomeSign.career}</p>
+                </div>
               </div>
-              <div className="p-3 bg-stone-50 rounded-xl border border-stone-200 space-y-1">
-                <span className="font-bold text-[#006a4f] uppercase tracking-wider">Trabalho:</span>
-                <p>{selectedHomeSign.career}</p>
-              </div>
-            </div>
 
-            <div className="flex items-center justify-between pt-2">
-              <span className="text-xs text-zinc-600">
-                Cor: <strong>{selectedHomeSign.color}</strong> · Número:{' '}
-                <strong className="text-[#006a4f]">{selectedHomeSign.luckyNumber}</strong>
-              </span>
-              <button
-                type="button"
-                onClick={() => {
-                  setSelectedHomeSign(null);
-                  onNavigate('/horoscopo');
-                }}
-                className="px-4 py-2 bg-[#006a4f] text-white text-xs font-semibold rounded-lg hover:bg-[#205d39]"
-              >
-                Ver Página Completa →
-              </button>
+              <div className="flex items-center justify-between pt-2 border-t border-stone-200">
+                <span className="text-xs text-zinc-700">
+                  Cor: <strong>{selectedHomeSign.color}</strong> · Número:{' '}
+                  <strong className="text-[#006a4f] tabular-nums">{selectedHomeSign.luckyNumber}</strong>
+                </span>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setSelectedHomeSign(null);
+                    onNavigate('/horoscopo');
+                  }}
+                  className="px-4 py-2 bg-[#006a4f] text-white text-xs font-semibold rounded-lg hover:bg-[#205d39]"
+                >
+                  Ver Página Completa →
+                </button>
+              </div>
             </div>
           </div>
         </div>
