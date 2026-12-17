@@ -11,6 +11,7 @@ import {
 } from 'lucide-react';
 import { DeviceUploadField } from '../../components/DeviceUploadField';
 import { usePortal } from '../../context/PortalContext';
+import { sortNewsNewestFirst } from '../../utils/newsOrder';
 import { FIELD_LIMITS, type NewsArticle } from '../../types/portal';
 
 function toFriendlySlug(text: string): string {
@@ -60,10 +61,11 @@ export const AdminNewsEditor: React.FC = () => {
   const [saveMsg, setSaveMsg] = useState<string | null>(null);
 
   const newsCategories = state.categories.filter((c) => c.type === 'news');
-  const filteredNews =
+  const filteredNews = sortNewsNewestFirst(
     filterStatus === 'all'
       ? state.news
-      : state.news.filter((n) => n.status === filterStatus);
+      : state.news.filter((n) => n.status === filterStatus)
+  );
 
   const handleOpenNew = () => {
     setEditing({
@@ -159,7 +161,9 @@ export const AdminNewsEditor: React.FC = () => {
       status: nextStatus,
       publishedAt:
         nextStatus === 'published'
-          ? editing.publishedAt || new Date().toISOString()
+          ? editing.status !== 'published' || !editing.publishedAt
+            ? new Date().toISOString()
+            : editing.publishedAt
           : editing.publishedAt,
       updatedAt: new Date().toISOString(),
     };

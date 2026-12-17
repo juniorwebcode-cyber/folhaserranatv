@@ -169,6 +169,16 @@ export interface SocialLink {
   updatedAt: string;
 }
 
+export interface CompanyMenuItem {
+  id: string;
+  name: string;
+  category?: string;
+  description?: string;
+  price: number;
+  imageUrl?: string;
+  available?: boolean;
+}
+
 export interface Company {
   id?: string;
   name: string;
@@ -189,6 +199,10 @@ export interface Company {
   hours?: string;
   logoUrl?: string;
   coverUrl?: string;
+  galleryUrls?: string[];
+  menuTitle?: string;
+  menuUrl?: string;
+  menuItems?: CompanyMenuItem[];
   services?: string;
   promotions?: string;
   planId?: string;

@@ -131,7 +131,7 @@ export const PortalLayout: React.FC<PortalLayoutProps> = ({
           </div>
 
           {/* Zone 2: 5 concise single-line text nav links */}
-          <nav className="hidden lg:flex items-center gap-7 text-[13px] font-semibold text-[#1A1A1A]">
+          <nav className="hidden lg:flex items-center gap-6 xl:gap-7 text-[14px] xl:text-[15px] font-bold uppercase tracking-wide text-[#1A1A1A]">
             {[
               { label: 'Notícias', path: '/noticias' },
               { label: 'Web TV', path: '/web-tv' },
@@ -164,7 +164,7 @@ export const PortalLayout: React.FC<PortalLayoutProps> = ({
             <button
               type="button"
               onClick={() => handleLink('/web-radio')}
-              className="inline-flex items-center gap-1.5 sm:gap-2 px-3 sm:px-4 py-1.5 sm:py-2 bg-[#ff5200] hover:bg-[#e04800] text-white text-xs font-semibold rounded-sm transition-colors whitespace-nowrap shrink-0"
+              className="inline-flex items-center gap-1.5 sm:gap-2 px-3 sm:px-4 py-1.5 sm:py-2 bg-[#ff5200] hover:bg-[#e04800] text-white text-xs sm:text-[13px] font-bold uppercase tracking-wide rounded-sm transition-colors whitespace-nowrap shrink-0"
             >
               <Radio className="w-3.5 h-3.5" />
               Ouvir Rádio
@@ -175,7 +175,7 @@ export const PortalLayout: React.FC<PortalLayoutProps> = ({
 
       {/* Signature #006a4f Top Desk Ribbon from Jornal Folha Serrana */}
       <div className="bg-[#006a4f] text-white border-b-2 border-[#ff5200] max-w-full overflow-hidden">
-        <div className="max-w-[1320px] mx-auto px-3 sm:px-4 md:px-6 flex items-center gap-4 sm:gap-5 overflow-x-auto no-scrollbar h-10 text-xs">
+        <div className="max-w-[1320px] mx-auto px-3 sm:px-4 md:px-6 flex items-center gap-5 sm:gap-6 overflow-x-auto no-scrollbar h-11 sm:h-12 text-[13px] sm:text-[14px]">
           {DESK_RIBBON_LINKS.map((desk) => {
             const active = currentPath === desk.path;
             return (
@@ -183,7 +183,7 @@ export const PortalLayout: React.FC<PortalLayoutProps> = ({
                 key={desk.path}
                 type="button"
                 onClick={() => handleLink(desk.path)}
-                className={`whitespace-nowrap shrink-0 py-2 border-b-2 transition-colors font-semibold ${
+                className={`whitespace-nowrap shrink-0 py-2.5 border-b-2 transition-colors font-bold uppercase tracking-wide ${
                   active
                     ? 'border-[#ff5200] text-[#00df72]'
                     : 'border-transparent text-white hover:text-[#ff5200]'
@@ -242,7 +242,7 @@ export const PortalLayout: React.FC<PortalLayoutProps> = ({
               <div className="mt-5 space-y-6 flex-1">
                 {['Editorial', 'Cidade & Região', 'Serviços', 'Multimídia', 'Comercial'].map((group) => (
                   <div key={group}>
-                    <p className="text-[11px] font-bold uppercase tracking-widest text-[#006a4f] mb-2">
+                    <p className="text-xs font-extrabold uppercase tracking-widest text-[#006a4f] mb-2">
                       {group}
                     </p>
                     <div className="grid grid-cols-1 divide-y divide-stone-200 border-t border-b border-stone-200">
@@ -251,9 +251,9 @@ export const PortalLayout: React.FC<PortalLayoutProps> = ({
                           key={item.path}
                           type="button"
                           onClick={() => handleLink(item.path)}
-                          className={`text-left px-2 py-2.5 text-sm font-medium transition-colors ${
+                          className={`text-left px-2 py-2.5 text-[15px] font-bold uppercase tracking-wide transition-colors ${
                             currentPath === item.path
-                              ? 'text-[#006a4f] font-bold bg-emerald-50'
+                              ? 'text-[#006a4f] font-extrabold bg-emerald-50'
                               : 'text-[#1A1A1A] hover:text-[#006a4f] hover:bg-stone-100'
                           }`}
                         >

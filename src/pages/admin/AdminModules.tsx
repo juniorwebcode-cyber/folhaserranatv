@@ -1,8 +1,10 @@
 import React, { useState } from 'react';
 import {
+  Camera,
   Check,
   Compass,
   Download,
+  Edit3,
   ExternalLink,
   Loader2,
   MapPin,
@@ -13,6 +15,8 @@ import {
   Sparkles,
   Star,
   Trash2,
+  UtensilsCrossed,
+  X,
 } from 'lucide-react';
 import { DeviceUploadField } from '../../components/DeviceUploadField';
 import { usePortal } from '../../context/PortalContext';
@@ -23,6 +27,7 @@ import type {
   ClassifiedAd,
   CommercialLead,
   Company,
+  CompanyMenuItem,
   JobVacancy,
   MenuItem,
   Plan,
@@ -99,13 +104,48 @@ export const AdminModules: React.FC<{ sectionId: string }> = ({ sectionId }) => 
     promotions: '',
     logoUrl: '',
     coverUrl: '',
+    galleryUrls: [],
+    menuTitle: '',
+    menuUrl: '',
+    menuItems: [],
     planId: '',
     status: 'active',
     featured: true,
   });
+  const [newCompanyPhotoUrl, setNewCompanyPhotoUrl] = useState('');
+  const [editingMenuDraftId, setEditingMenuDraftId] = useState<string | null>(null);
+  const [companyMenuDraft, setCompanyMenuDraft] = useState<{
+    name: string;
+    category: string;
+    price: string;
+    description: string;
+    imageUrl: string;
+    available: boolean;
+  }>({
+    name: '',
+    category: 'Destaques',
+    price: '',
+    description: '',
+    imageUrl: '',
+    available: true,
+  });
+
+  const resetCompanyMenuDraft = () => {
+    setEditingMenuDraftId(null);
+    setCompanyMenuDraft({
+      name: '',
+      category: 'Destaques',
+      price: '',
+      description: '',
+      imageUrl: '',
+      available: true,
+    });
+  };
 
   const resetCompanyForm = () => {
     setEditingCompanyId(null);
+    setNewCompanyPhotoUrl('');
+    resetCompanyMenuDraft();
     setCompanyForm({
       name: '',
       category: BUSINESS_CATEGORIES[0],
@@ -126,6 +166,10 @@ export const AdminModules: React.FC<{ sectionId: string }> = ({ sectionId }) => 
       promotions: '',
       logoUrl: '',
       coverUrl: '',
+      galleryUrls: [],
+      menuTitle: '',
+      menuUrl: '',
+      menuItems: [],
       planId: '',
       status: 'active',
       featured: true,
@@ -134,6 +178,8 @@ export const AdminModules: React.FC<{ sectionId: string }> = ({ sectionId }) => 
 
   const startEditCompany = (company: Company) => {
     setEditingCompanyId(company.id || null);
+    setNewCompanyPhotoUrl('');
+    resetCompanyMenuDraft();
     setCompanyForm({
       name: company.name || '',
       category: company.category || BUSINESS_CATEGORIES[0],
@@ -154,6 +200,10 @@ export const AdminModules: React.FC<{ sectionId: string }> = ({ sectionId }) => 
       promotions: company.promotions || '',
       logoUrl: company.logoUrl || '',
       coverUrl: company.coverUrl || '',
+      galleryUrls: Array.isArray(company.galleryUrls) ? [...company.galleryUrls] : [],
+      menuTitle: company.menuTitle || '',
+      menuUrl: company.menuUrl || '',
+      menuItems: Array.isArray(company.menuItems) ? [...company.menuItems] : [],
       planId: company.planId || '',
       status: company.status || 'active',
       featured: Boolean(company.featured),
@@ -695,6 +745,30 @@ export const AdminModules: React.FC<{ sectionId: string }> = ({ sectionId }) => 
             )}`
           : `https://www.google.com/maps/dir/?api=1&destination=${isNaN(parsedLat) ? -5.8118 : parsedLat},${isNaN(parsedLng) ? -38.3072 : parsedLng}`);
 
+      const cleanGalleryUrls = Array.from(
+        new Set(
+          (companyForm.galleryUrls || [])
+            .map((url) => (typeof url === 'string' ? url.trim() : ''))
+            .filter(Boolean)
+        )
+      ).slice(0, 16);
+
+      const cleanMenuItems: CompanyMenuItem[] = (companyForm.menuItems || [])
+        .filter((item) => item && item.name && item.name.trim())
+        .slice(0, 60)
+        .map((item, idx) => ({
+          id: item.id || `mitem-${Date.now()}-${idx}`,
+          name: item.name.trim().slice(0, 140),
+          category: (item.category || '').trim().slice(0, 60),
+          description: (item.description || '').trim().slice(0, 300),
+          price:
+            typeof item.price === 'number' && !isNaN(item.price) && item.price >= 0
+              ? item.price
+              : 0,
+          imageUrl: (item.imageUrl || '').trim(),
+          available: item.available !== false,
+        }));
+
       await saveItem<Company>(
         'companies',
         'companies',
@@ -723,6 +797,10 @@ export const AdminModules: React.FC<{ sectionId: string }> = ({ sectionId }) => 
           promotions: companyForm.promotions?.trim() || '',
           logoUrl: companyForm.logoUrl?.trim() || '',
           coverUrl: companyForm.coverUrl?.trim() || '',
+          galleryUrls: cleanGalleryUrls,
+          menuTitle: companyForm.menuTitle?.trim() || '',
+          menuUrl: companyForm.menuUrl?.trim() || '',
+          menuItems: cleanMenuItems,
           planId: companyForm.planId || '',
           status: companyForm.status || 'active',
           featured: Boolean(companyForm.featured),
@@ -1144,6 +1222,375 @@ export const AdminModules: React.FC<{ sectionId: string }> = ({ sectionId }) => 
             </div>
           </div>
 
+          {/* Galeria de Fotos Extras (Multi-Foto na Vitrine & Card) */}
+          <div className="border border-stone-200 rounded-xl p-4 sm:p-5 bg-stone-50/60 space-y-4">
+            <div className="flex flex-wrap items-center justify-between gap-2 border-b border-stone-200 pb-3">
+              <div className="flex items-center gap-2.5">
+                <div className="w-8 h-8 rounded-lg bg-emerald-100 text-[#006a4f] flex items-center justify-center shrink-0">
+                  <Camera className="w-4 h-4" />
+                </div>
+                <div>
+                  <h3 className="text-sm font-bold text-[#111111]">
+                    Galeria de Mais Fotos da Empresa ({(companyForm.galleryUrls || []).length}/16)
+                  </h3>
+                  <p className="text-xs text-stone-600">
+                    Adicione fotos extras dos produtos, interior da loja ou pratos. Aparecem em mosaico no card e na galeria ampliada.
+                  </p>
+                </div>
+              </div>
+            </div>
+
+            <div className="grid grid-cols-1 md:grid-cols-2 gap-4 items-start">
+              <div className="space-y-2">
+                <label className="text-xs font-semibold text-stone-700">
+                  Adicionar foto por URL
+                </label>
+                <div className="flex items-center gap-2">
+                  <input
+                    type="text"
+                    placeholder="https://... ou /src/assets/images/..."
+                    value={newCompanyPhotoUrl}
+                    onChange={(e) => setNewCompanyPhotoUrl(e.target.value)}
+                    className="w-full px-3 py-2 text-xs bg-white border border-stone-200 rounded-lg"
+                  />
+                  <button
+                    type="button"
+                    onClick={() => {
+                      const clean = newCompanyPhotoUrl.trim();
+                      if (!clean) return;
+                      setCompanyForm((prev) => {
+                        const existing = prev.galleryUrls || [];
+                        if (existing.includes(clean) || existing.length >= 16) return prev;
+                        return { ...prev, galleryUrls: [...existing, clean] };
+                      });
+                      setNewCompanyPhotoUrl('');
+                    }}
+                    className="inline-flex items-center gap-1 px-3 py-2 bg-[#006a4f] hover:bg-[#205d39] text-white text-xs font-semibold rounded-lg shrink-0"
+                  >
+                    <Plus className="w-3.5 h-3.5" />
+                    Adicionar
+                  </button>
+                </div>
+              </div>
+
+              <div>
+                <DeviceUploadField
+                  label="Enviar nova foto extra do celular/PC"
+                  category="galerias"
+                  defaultTargetSize="card"
+                  onUploaded={(url) =>
+                    setCompanyForm((prev) => {
+                      const existing = prev.galleryUrls || [];
+                      if (existing.includes(url) || existing.length >= 16) return prev;
+                      return { ...prev, galleryUrls: [...existing, url] };
+                    })
+                  }
+                />
+              </div>
+            </div>
+
+            {(companyForm.galleryUrls || []).length > 0 && (
+              <div className="grid grid-cols-2 sm:grid-cols-4 md:grid-cols-6 gap-3 pt-1">
+                {(companyForm.galleryUrls || []).map((photoUrl, idx) => (
+                  <div
+                    key={`${photoUrl}-${idx}`}
+                    className="relative group bg-white border border-stone-200 rounded-lg overflow-hidden"
+                  >
+                    <img
+                      src={photoUrl}
+                      alt={`Galeria ${idx + 1}`}
+                      referrerPolicy="no-referrer"
+                      className="w-full h-24 object-cover"
+                    />
+                    <button
+                      type="button"
+                      onClick={() =>
+                        setCompanyForm((prev) => ({
+                          ...prev,
+                          galleryUrls: (prev.galleryUrls || []).filter((_, i) => i !== idx),
+                        }))
+                      }
+                      aria-label={`Remover foto ${idx + 1}`}
+                      className="absolute top-1.5 right-1.5 w-6 h-6 rounded-full bg-red-600 text-white flex items-center justify-center shadow hover:bg-red-700"
+                    >
+                      <X className="w-3.5 h-3.5" />
+                    </button>
+                  </div>
+                ))}
+              </div>
+            )}
+          </div>
+
+          {/* Cardápio Digital / Catálogo de Produtos, Pratos & Serviços */}
+          <div className="border border-stone-200 rounded-xl p-4 sm:p-5 bg-stone-50/60 space-y-4">
+            <div className="flex flex-wrap items-center justify-between gap-2 border-b border-stone-200 pb-3">
+              <div className="flex items-center gap-2.5">
+                <div className="w-8 h-8 rounded-lg bg-orange-100 text-[#ff5200] flex items-center justify-center shrink-0">
+                  <UtensilsCrossed className="w-4 h-4" />
+                </div>
+                <div>
+                  <h3 className="text-sm font-bold text-[#111111]">
+                    Cardápio Digital / Catálogo de Produtos & Preços ({(companyForm.menuItems || []).length})
+                  </h3>
+                  <p className="text-xs text-stone-600">
+                    Cadastre pratos, produtos ou planos com preço e foto para exibir diretamente no card e receber pedidos no WhatsApp.
+                  </p>
+                </div>
+              </div>
+            </div>
+
+            <div className="grid grid-cols-1 md:grid-cols-2 gap-3.5">
+              <div>
+                <label className="text-xs font-semibold text-stone-700">
+                  Título do Cardápio / Catálogo
+                </label>
+                <input
+                  type="text"
+                  placeholder="Ex: Cardápio Regional, Ofertas da Semana, Catálogo..."
+                  value={companyForm.menuTitle || ''}
+                  onChange={(e) => setCompanyForm({ ...companyForm, menuTitle: e.target.value })}
+                  className="w-full mt-1 px-3 py-2 text-xs bg-white border border-stone-200 rounded-lg"
+                />
+              </div>
+              <div>
+                <label className="text-xs font-semibold text-stone-700">
+                  Link Externo / PDF do Cardápio (Opcional)
+                </label>
+                <input
+                  type="url"
+                  placeholder="https://... (se possuir cardápio em PDF ou link externo)"
+                  value={companyForm.menuUrl || ''}
+                  onChange={(e) => setCompanyForm({ ...companyForm, menuUrl: e.target.value })}
+                  className="w-full mt-1 px-3 py-2 text-xs bg-white border border-stone-200 rounded-lg"
+                />
+              </div>
+            </div>
+
+            {/* Criador Inline de Item do Cardápio */}
+            <div className="bg-white border border-stone-200 rounded-xl p-4 space-y-3">
+              <div className="flex items-center justify-between gap-2">
+                <p className="text-xs font-bold uppercase tracking-wider text-[#006a4f]">
+                  {editingMenuDraftId ? 'Editar Item do Cardápio' : 'Adicionar Novo Item ao Cardápio / Catálogo'}
+                </p>
+                {editingMenuDraftId && (
+                  <button
+                    type="button"
+                    onClick={resetCompanyMenuDraft}
+                    className="text-xs font-semibold text-stone-600 hover:underline"
+                  >
+                    Cancelar edição do item
+                  </button>
+                )}
+              </div>
+
+              <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
+                <div className="sm:col-span-2">
+                  <label className="text-[11px] font-semibold text-stone-700">
+                    Nome do Prato, Produto ou Serviço
+                  </label>
+                  <input
+                    type="text"
+                    placeholder="Ex: Carne de Sol na Brasa Completa"
+                    value={companyMenuDraft.name}
+                    onChange={(e) =>
+                      setCompanyMenuDraft({ ...companyMenuDraft, name: e.target.value })
+                    }
+                    className="w-full mt-1 px-3 py-2 text-xs border border-stone-200 rounded-lg"
+                  />
+                </div>
+
+                <div>
+                  <label className="text-[11px] font-semibold text-stone-700">Categoria</label>
+                  <input
+                    type="text"
+                    placeholder="Ex: Pratos, Bebidas, Produtos..."
+                    value={companyMenuDraft.category}
+                    onChange={(e) =>
+                      setCompanyMenuDraft({ ...companyMenuDraft, category: e.target.value })
+                    }
+                    className="w-full mt-1 px-3 py-2 text-xs border border-stone-200 rounded-lg"
+                  />
+                </div>
+
+                <div>
+                  <label className="text-[11px] font-semibold text-stone-700">Preço (R$)</label>
+                  <input
+                    type="number"
+                    step="0.01"
+                    min="0"
+                    placeholder="0,00 (0 = Sob consulta)"
+                    value={companyMenuDraft.price}
+                    onChange={(e) =>
+                      setCompanyMenuDraft({ ...companyMenuDraft, price: e.target.value })
+                    }
+                    className="w-full mt-1 px-3 py-2 text-xs border border-stone-200 rounded-lg font-mono"
+                  />
+                </div>
+
+                <div className="sm:col-span-2">
+                  <label className="text-[11px] font-semibold text-stone-700">
+                    Descrição / Ingredientes / Detalhes
+                  </label>
+                  <input
+                    type="text"
+                    placeholder="Ex: Acompanha baião de dois, macaxeira e vinagrete"
+                    value={companyMenuDraft.description}
+                    onChange={(e) =>
+                      setCompanyMenuDraft({ ...companyMenuDraft, description: e.target.value })
+                    }
+                    className="w-full mt-1 px-3 py-2 text-xs border border-stone-200 rounded-lg"
+                  />
+                </div>
+
+                <div className="sm:col-span-2 space-y-2">
+                  <label className="text-[11px] font-semibold text-stone-700">
+                    Foto do Item (URL ou Upload)
+                  </label>
+                  <input
+                    type="text"
+                    placeholder="Cole a URL da foto ou envie abaixo"
+                    value={companyMenuDraft.imageUrl}
+                    onChange={(e) =>
+                      setCompanyMenuDraft({ ...companyMenuDraft, imageUrl: e.target.value })
+                    }
+                    className="w-full px-3 py-2 text-xs border border-stone-200 rounded-lg"
+                  />
+                  <DeviceUploadField
+                    label="Foto do item"
+                    category="cardapios"
+                    defaultTargetSize="miniatura"
+                    currentUrl={companyMenuDraft.imageUrl}
+                    onUploaded={(url) =>
+                      setCompanyMenuDraft((prev) => ({ ...prev, imageUrl: url }))
+                    }
+                  />
+                </div>
+              </div>
+
+              <div className="flex flex-wrap items-center justify-between gap-3 pt-2">
+                <label className="inline-flex items-center gap-2 text-xs font-medium text-stone-700 cursor-pointer">
+                  <input
+                    type="checkbox"
+                    checked={companyMenuDraft.available}
+                    onChange={(e) =>
+                      setCompanyMenuDraft({ ...companyMenuDraft, available: e.target.checked })
+                    }
+                  />
+                  Item disponível para pedido
+                </label>
+
+                <button
+                  type="button"
+                  onClick={() => {
+                    const cleanItemName = companyMenuDraft.name.trim();
+                    if (!cleanItemName) return;
+                    const parsedPrice = parseFloat(companyMenuDraft.price.replace(',', '.')) || 0;
+                    const nextItem: CompanyMenuItem = {
+                      id: editingMenuDraftId || `mitem-${Date.now()}`,
+                      name: cleanItemName,
+                      category: companyMenuDraft.category.trim() || 'Geral',
+                      description: companyMenuDraft.description.trim(),
+                      price: Math.max(0, parsedPrice),
+                      imageUrl: companyMenuDraft.imageUrl.trim(),
+                      available: companyMenuDraft.available,
+                    };
+                    setCompanyForm((prev) => {
+                      const current = prev.menuItems || [];
+                      if (editingMenuDraftId) {
+                        return {
+                          ...prev,
+                          menuItems: current.map((it) =>
+                            it.id === editingMenuDraftId ? nextItem : it
+                          ),
+                        };
+                      }
+                      return {
+                        ...prev,
+                        menuItems: [...current, nextItem].slice(0, 60),
+                      };
+                    });
+                    resetCompanyMenuDraft();
+                  }}
+                  className="inline-flex items-center gap-1.5 px-4 py-2 bg-[#ff5200] hover:bg-[#e04800] text-white text-xs font-semibold rounded-lg"
+                >
+                  <Plus className="w-3.5 h-3.5" />
+                  {editingMenuDraftId ? 'Atualizar Item na Lista' : 'Adicionar Item ao Cardápio'}
+                </button>
+              </div>
+            </div>
+
+            {(companyForm.menuItems || []).length > 0 && (
+              <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
+                {(companyForm.menuItems || []).map((item) => (
+                  <div
+                    key={item.id || item.name}
+                    className="bg-white border border-stone-200 rounded-lg p-3 flex items-start gap-3 justify-between"
+                  >
+                    <div className="flex items-start gap-3 min-w-0">
+                      {item.imageUrl && (
+                        <img
+                          src={item.imageUrl}
+                          alt={item.name}
+                          referrerPolicy="no-referrer"
+                          className="w-12 h-12 rounded-md object-cover border border-stone-200 shrink-0"
+                        />
+                      )}
+                      <div className="min-w-0">
+                        <span className="block text-[10px] font-bold uppercase text-[#006a4f]">
+                          {item.category || 'Geral'} ·{' '}
+                          {item.available !== false ? 'Disponível' : 'Pausado'}
+                        </span>
+                        <p className="text-xs font-bold text-[#111111] truncate">{item.name}</p>
+                        <p className="text-xs font-mono font-bold text-[#ff5200]">
+                          {item.price > 0
+                            ? item.price.toLocaleString('pt-BR', {
+                                style: 'currency',
+                                currency: 'BRL',
+                              })
+                            : 'Sob consulta'}
+                        </p>
+                      </div>
+                    </div>
+
+                    <div className="flex items-center gap-1 shrink-0">
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setEditingMenuDraftId(item.id);
+                          setCompanyMenuDraft({
+                            name: item.name,
+                            category: item.category || 'Destaques',
+                            price: item.price ? String(item.price) : '',
+                            description: item.description || '',
+                            imageUrl: item.imageUrl || '',
+                            available: item.available !== false,
+                          });
+                        }}
+                        title="Editar item"
+                        className="p-1.5 text-stone-600 hover:text-[#006a4f] hover:bg-stone-100 rounded"
+                      >
+                        <Edit3 className="w-3.5 h-3.5" />
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() =>
+                          setCompanyForm((prev) => ({
+                            ...prev,
+                            menuItems: (prev.menuItems || []).filter((it) => it.id !== item.id),
+                          }))
+                        }
+                        title="Remover item"
+                        className="p-1.5 text-red-600 hover:bg-red-50 rounded"
+                      >
+                        <Trash2 className="w-3.5 h-3.5" />
+                      </button>
+                    </div>
+                  </div>
+                ))}
+              </div>
+            )}
+          </div>
+
           <div className="flex flex-wrap items-center justify-between gap-4 pt-2 border-t border-stone-200">
             <label className="inline-flex items-center gap-2 text-xs font-semibold text-[#111111] cursor-pointer">
               <input
@@ -1246,6 +1693,10 @@ export const AdminModules: React.FC<{ sectionId: string }> = ({ sectionId }) => 
                       </h3>
                       <p className="text-xs text-stone-600 truncate">
                         {[c.address, c.whatsapp || c.phone].filter(Boolean).join(' · ')}
+                      </p>
+                      <p className="text-[11px] font-semibold text-[#006a4f]">
+                        {(c.galleryUrls?.length || 0) + (c.coverUrl ? 1 : 0)} fotos ·{' '}
+                        {c.menuItems?.length || 0} itens no cardápio
                       </p>
                     </div>
                   </div>

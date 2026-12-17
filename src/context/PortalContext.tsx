@@ -33,6 +33,7 @@ import {
   resolveOfficialEmail,
 } from '../data/seedCatalog';
 import { auth, db, googleProvider, handleFirestoreError, OperationType } from '../lib/firebase';
+import { sortNewsNewestFirst } from '../utils/newsOrder';
 import type {
   Advertisement,
   AnalyticsEvent,
@@ -202,8 +203,22 @@ function sanitizeFirestorePayload(data: Record<string, unknown>): Record<string,
   return clean;
 }
 
+function hydrateCompanyDefaults(list: Company[]): Company[] {
+  const byId = new Map(DEFAULT_COMPANIES.map((c) => [c.id, c]));
+  return list.map((item) => {
+    const seed = item.id ? byId.get(item.id) : undefined;
+    if (!seed) return item;
+    return {
+      ...item,
+      galleryUrls: item.galleryUrls !== undefined ? item.galleryUrls : seed.galleryUrls,
+      menuTitle: item.menuTitle !== undefined ? item.menuTitle : seed.menuTitle,
+      menuItems: item.menuItems !== undefined ? item.menuItems : seed.menuItems,
+    };
+  });
+}
+
 const INITIAL_PORTAL_STATE: PortalState = {
-  news: readLocalOverride('news') ?? DEFAULT_NEWS,
+  news: sortNewsNewestFirst(readLocalOverride('news') ?? DEFAULT_NEWS),
   categories: readLocalOverride('categories') ?? DEFAULT_CATEGORIES,
   media: readLocalOverride('media') ?? [],
   videos: readLocalOverride('videos') ?? DEFAULT_VIDEOS,
@@ -212,13 +227,13 @@ const INITIAL_PORTAL_STATE: PortalState = {
   socialLinks: readLocalOverride('socialLinks') ?? DEFAULT_SOCIAL_LINKS,
   companies: (() => {
     const overridden = readLocalOverride('companies');
-    if (Array.isArray(overridden)) return overridden;
+    if (Array.isArray(overridden)) return hydrateCompanyDefaults(overridden);
     try {
       const saved =
         typeof window !== 'undefined' ? localStorage.getItem('fstv_companies_local') : null;
       if (saved !== null) {
         const parsed = JSON.parse(saved);
-        if (Array.isArray(parsed)) return parsed;
+        if (Array.isArray(parsed)) return hydrateCompanyDefaults(parsed);
       }
     } catch {
       // ignore local storage read errors
@@ -455,7 +470,7 @@ export const PortalProvider: React.FC<{ children: React.ReactNode }> = ({ childr
         settingsDocs,
         commentDocs,
       ] = await Promise.all([
-        fetchCollectionSafe<NewsArticle>('news', [where('status', '==', 'published'), limit(80)]),
+        fetchCollectionSafe<NewsArticle>('news', [where('status', '==', 'published'), limit(250)]),
         fetchCollectionSafe<Category>('categories', [where('active', '==', true), limit(50)]),
         fetchCollectionSafe<VideoItem>('videos', [where('status', '==', 'published'), limit(40)]),
         fetchCollectionSafe<RadioSettings>('radio_settings', [limit(5)]),
@@ -488,13 +503,19 @@ export const PortalProvider: React.FC<{ children: React.ReactNode }> = ({ childr
 
       setState((prev) => ({
         ...prev,
-        news: !pendingKeys.has('news') && newsDocs.length > 0 ? newsDocs : prev.news,
+        news:
+          !pendingKeys.has('news') && newsDocs.length > 0
+            ? sortNewsNewestFirst(newsDocs)
+            : prev.news,
         categories: !pendingKeys.has('categories') && catDocs.length > 0 ? catDocs : prev.categories,
         videos: !pendingKeys.has('videos') && vidDocs.length > 0 ? vidDocs : prev.videos,
         radioSettings: resolvedRadio,
         radioPrograms: !pendingKeys.has('radioPrograms') && radioProgDocs.length > 0 ? radioProgDocs : prev.radioPrograms,
         socialLinks: !pendingKeys.has('socialLinks') && socialDocs.length > 0 ? socialDocs : prev.socialLinks,
-        companies: !pendingKeys.has('companies') && compDocs.length > 0 ? compDocs : prev.companies,
+        companies:
+          !pendingKeys.has('companies') && compDocs.length > 0
+            ? hydrateCompanyDefaults(compDocs)
+            : prev.companies,
         advertisements: !pendingKeys.has('advertisements') && adDocs.length > 0 ? adDocs : prev.advertisements,
         plans: !pendingKeys.has('plans') && planDocs.length > 0 ? planDocs : prev.plans,
         jobs: !pendingKeys.has('jobs') && jobDocs.length > 0 ? jobDocs : prev.jobs,
@@ -541,7 +562,7 @@ export const PortalProvider: React.FC<{ children: React.ReactNode }> = ({ childr
         allClassifieds,
         allPlans,
       ] = await Promise.all([
-        fetchCollectionSafe<NewsArticle>('news', [limit(150)]),
+        fetchCollectionSafe<NewsArticle>('news', [limit(250)]),
         fetchCollectionSafe<MediaAsset>('media', [limit(250)]),
         fetchCollectionSafe<Subscription>('subscriptions', [limit(100)]),
         fetchCollectionSafe<Payment>('payments', [limit(150)]),
@@ -562,7 +583,7 @@ export const PortalProvider: React.FC<{ children: React.ReactNode }> = ({ childr
 
       setState((prev) => ({
         ...prev,
-        news: allNews.length > 0 ? allNews : prev.news,
+        news: allNews.length > 0 ? sortNewsNewestFirst(allNews) : prev.news,
         media: allMedia,
         subscriptions: allSubs,
         payments: allPay,
@@ -573,7 +594,8 @@ export const PortalProvider: React.FC<{ children: React.ReactNode }> = ({ childr
         auditLogs: allLogs,
         analyticsEvents: allEvents,
         comments: allComments,
-        companies: allCompanies.length > 0 ? allCompanies : prev.companies,
+        companies:
+          allCompanies.length > 0 ? hydrateCompanyDefaults(allCompanies) : prev.companies,
         banners: allBanners,
         advertisements: allAds,
         jobs: allJobs.length > 0 ? allJobs : prev.jobs,
@@ -610,7 +632,14 @@ export const PortalProvider: React.FC<{ children: React.ReactNode }> = ({ childr
         if (!active || !data?.slices || typeof data.slices !== 'object') return;
         const slices = data.slices as Partial<PortalState>;
         if (Object.keys(slices).length === 0) return;
-        setState((prev) => ({ ...prev, ...slices }));
+        const normalizedSlices: Partial<PortalState> = {
+          ...slices,
+          ...(Array.isArray(slices.news) ? { news: sortNewsNewestFirst(slices.news) } : {}),
+          ...(Array.isArray(slices.companies)
+            ? { companies: hydrateCompanyDefaults(slices.companies) }
+            : {}),
+        };
+        setState((prev) => ({ ...prev, ...normalizedSlices }));
         if (slices.radioSettings) {
           setRadioContextSettings(slices.radioSettings);
         }
@@ -632,7 +661,13 @@ export const PortalProvider: React.FC<{ children: React.ReactNode }> = ({ childr
       channel.onmessage = (evt) => {
         const msg = evt.data as { type?: string; key?: keyof PortalState; value?: unknown };
         if (msg?.type === 'slice_update' && msg.key) {
-          setState((prev) => ({ ...prev, [msg.key!]: msg.value }));
+          const nextValue =
+            msg.key === 'news' && Array.isArray(msg.value)
+              ? sortNewsNewestFirst(msg.value as NewsArticle[])
+              : msg.key === 'companies' && Array.isArray(msg.value)
+              ? hydrateCompanyDefaults(msg.value as Company[])
+              : msg.value;
+          setState((prev) => ({ ...prev, [msg.key!]: nextValue }));
           if (msg.key === 'radioSettings' && msg.value) {
             setRadioContextSettings(msg.value as RadioSettings);
           }
@@ -644,7 +679,14 @@ export const PortalProvider: React.FC<{ children: React.ReactNode }> = ({ childr
       if (evt.key !== LOCAL_STATE_KEY || !evt.newValue) return;
       try {
         const parsed = JSON.parse(evt.newValue) as Partial<PortalState>;
-        setState((prev) => ({ ...prev, ...parsed }));
+        const normalized: Partial<PortalState> = {
+          ...parsed,
+          ...(Array.isArray(parsed.news) ? { news: sortNewsNewestFirst(parsed.news) } : {}),
+          ...(Array.isArray(parsed.companies)
+            ? { companies: hydrateCompanyDefaults(parsed.companies) }
+            : {}),
+        };
+        setState((prev) => ({ ...prev, ...normalized }));
         if (parsed.radioSettings) {
           setRadioContextSettings(parsed.radioSettings);
         }
@@ -668,7 +710,7 @@ export const PortalProvider: React.FC<{ children: React.ReactNode }> = ({ childr
       constraints: any[];
       single?: boolean;
     }> = [
-      { key: 'news', col: 'news', constraints: [where('status', '==', 'published'), limit(80)] },
+      { key: 'news', col: 'news', constraints: [where('status', '==', 'published'), limit(250)] },
       { key: 'categories', col: 'categories', constraints: [where('active', '==', true), limit(50)] },
       { key: 'videos', col: 'videos', constraints: [where('status', '==', 'published'), limit(40)] },
       { key: 'radioSettings', col: 'radio_settings', constraints: [limit(5)], single: true },
@@ -716,7 +758,13 @@ export const PortalProvider: React.FC<{ children: React.ReactNode }> = ({ childr
               setRadioContextSettings(first as RadioSettings);
             }
           } else {
-            setState((prev) => ({ ...prev, [key]: docs as any }));
+            const nextDocs =
+              key === 'news'
+                ? sortNewsNewestFirst(docs as unknown as NewsArticle[])
+                : key === 'companies'
+                ? hydrateCompanyDefaults(docs as unknown as Company[])
+                : docs;
+            setState((prev) => ({ ...prev, [key]: nextDocs as any }));
           }
         },
         (err) => {
@@ -867,9 +915,13 @@ export const PortalProvider: React.FC<{ children: React.ReactNode }> = ({ childr
         const list = prev[stateKey];
         if (Array.isArray(list)) {
           const exists = list.some((x: any) => x.id === id);
-          const updated = exists
+          const rawUpdated = exists
             ? list.map((x: any) => (x.id === id ? withId : x))
             : [withId, ...list];
+          const updated =
+            stateKey === 'news'
+              ? sortNewsNewestFirst(rawUpdated as unknown as NewsArticle[])
+              : rawUpdated;
           nextListForSync = updated;
           writeLocalOverride(stateKey, updated as PortalState[typeof stateKey]);
           broadcastSliceUpdate(stateKey, updated);

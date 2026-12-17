@@ -238,7 +238,7 @@ service cloud.firestore {
 
     function isValidCompany(data) {
       return data.keys().hasAll(['name', 'slug', 'category', 'status', 'featured', 'createdAt', 'updatedAt']) &&
-        data.keys().hasOnly(['name', 'slug', 'category', 'description', 'address', 'city', 'neighborhood', 'zipCode', 'reference', 'latitude', 'longitude', 'googleMapsUrl', 'phone', 'whatsapp', 'instagram', 'hours', 'logoUrl', 'coverUrl', 'services', 'promotions', 'planId', 'ownerId', 'status', 'featured', 'createdAt', 'updatedAt']) &&
+        data.keys().hasOnly(['name', 'slug', 'category', 'description', 'address', 'city', 'neighborhood', 'zipCode', 'reference', 'latitude', 'longitude', 'googleMapsUrl', 'phone', 'whatsapp', 'instagram', 'hours', 'logoUrl', 'coverUrl', 'galleryUrls', 'menuTitle', 'menuUrl', 'menuItems', 'services', 'promotions', 'planId', 'ownerId', 'status', 'featured', 'createdAt', 'updatedAt']) &&
         isValidStr(data.name, 2, 140) &&
         isValidStr(data.slug, 2, 160) && data.slug.matches('^[a-z0-9\\-]+$') &&
         isValidStr(data.category, 2, 60) &&
@@ -257,6 +257,10 @@ service cloud.firestore {
         isOptionalStr(data, 'hours', 200) &&
         isOptionalStr(data, 'logoUrl', 50000) &&
         isOptionalStr(data, 'coverUrl', 50000) &&
+        (!('galleryUrls' in data) || (data.galleryUrls is list && data.galleryUrls.size() <= 16 && (data.galleryUrls.size() == 0 || (data.galleryUrls[0] is string && data.galleryUrls[0].size() <= 50000)))) &&
+        isOptionalStr(data, 'menuTitle', 120) &&
+        isOptionalStr(data, 'menuUrl', 1000) &&
+        (!('menuItems' in data) || (data.menuItems is list && data.menuItems.size() <= 60 && (data.menuItems.size() == 0 || (data.menuItems[0] is map && 'name' in data.menuItems[0] && isValidStr(data.menuItems[0].name, 1, 140) && 'price' in data.menuItems[0] && data.menuItems[0].price is number && data.menuItems[0].price >= 0)))) &&
         isOptionalStr(data, 'services', 1000) &&
         isOptionalStr(data, 'promotions', 1000) &&
         isOptionalStr(data, 'planId', 80) &&

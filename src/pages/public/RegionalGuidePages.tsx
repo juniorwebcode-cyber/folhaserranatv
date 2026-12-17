@@ -7,20 +7,23 @@ import {
   Phone,
   Search,
   Utensils,
-  X,
 } from 'lucide-react';
 import { usePortal } from '../../context/PortalContext';
 import { BUSINESS_CATEGORIES } from '../../data/seedCatalog';
-import { CompanyLocationMap } from '../../components/CompanyLocationMap';
+import { CompanyCard } from '../../components/CompanyCard';
+import { CompanyDetailModal } from '../../components/CompanyDetailModal';
 import type { Company } from '../../types/portal';
 
 export const CommercialGuidePage: React.FC<{ onNavigate: (path: string) => void }> = ({
   onNavigate,
 }) => {
-  const { state } = usePortal();
+  const { state, trackEvent } = usePortal();
   const [selectedCat, setSelectedCat] = useState<string>('Todas');
   const [search, setSearch] = useState('');
-  const [selectedCompany, setSelectedCompany] = useState<Company | null>(null);
+  const [selectedCompany, setSelectedCompany] = useState<{
+    company: Company;
+    initialPhotoIndex: number;
+  } | null>(null);
 
   const activeCompanies = state.companies
     .filter((c) => c.status === 'active')
@@ -114,196 +117,36 @@ export const CommercialGuidePage: React.FC<{ onNavigate: (path: string) => void 
       ) : (
         <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6">
           {filtered.map((company) => (
-            <div
-              key={company.id}
-              onClick={() => setSelectedCompany(company)}
-              className="cursor-pointer bg-white border border-stone-200 rounded-xl overflow-hidden hover:border-[#006a4f] transition-colors flex flex-col"
-            >
-              {company.coverUrl && (
-                <div className="relative">
-                  <img
-                    src={company.coverUrl}
-                    alt={company.name}
-                    loading="lazy"
-                    referrerPolicy="no-referrer"
-                    className="w-full h-40 object-cover bg-stone-100"
-                  />
-                  {company.featured && (
-                    <span className="absolute top-3 left-3 px-2.5 py-0.5 bg-[#ff5200] text-white text-[10px] font-bold uppercase tracking-wider rounded">
-                      Destaque
-                    </span>
-                  )}
-                </div>
-              )}
-              <div className="p-5 flex-1 flex flex-col justify-between gap-3">
-                <div className="flex items-start gap-3">
-                  <div className="w-16 h-16 rounded-xl bg-white border border-stone-200 p-1.5 flex items-center justify-center shrink-0">
-                    {company.logoUrl ? (
-                      <img
-                        src={company.logoUrl}
-                        alt={`Logo ${company.name}`}
-                        referrerPolicy="no-referrer"
-                        className="w-full h-full object-contain"
-                      />
-                    ) : (
-                      <span className="font-editorial text-lg font-bold text-[#006a4f]">
-                        {company.name.slice(0, 2).toUpperCase()}
-                      </span>
-                    )}
-                  </div>
-                  <div className="min-w-0">
-                    <span className="text-xs font-bold text-[#006a4f]">
-                      {company.category}
-                    </span>
-                    <h2 className="font-editorial text-lg font-bold text-[#111111] truncate">
-                      {company.name}
-                    </h2>
-                    {company.address && (
-                      <p className="text-xs font-medium text-zinc-700 mt-0.5 truncate">{company.address}</p>
-                    )}
-                  </div>
-                </div>
-                <p className="text-sm text-[#1A1A1A] line-clamp-2">{company.description}</p>
-                <div className="pt-3 border-t border-stone-100 flex items-center justify-between text-xs">
-                  <span className="text-zinc-700 font-medium">{company.hours || 'Horário comercial'}</span>
-                  <span className="font-bold text-[#006a4f]">Ver página</span>
-                </div>
-              </div>
-            </div>
+            <CompanyCard
+              key={company.id || company.slug}
+              company={company}
+              onSelect={(selected, initialPhotoIndex = 0) =>
+                setSelectedCompany({ company: selected, initialPhotoIndex })
+              }
+              onTrackAction={(selected) =>
+                trackEvent('banner_click', '/guia-comercial', selected.id)
+              }
+            />
           ))}
         </div>
       )}
 
-      {/* Company Detail Modal with LocalBusiness Schema */}
+      {/* Company Detail Modal with Multi-Photo Gallery, Digital Menu & Google Maps */}
       {selectedCompany && (
-        <div className="fixed inset-0 z-50 bg-black/50 flex items-center justify-center p-4">
-          <div className="bg-white rounded-2xl max-w-2xl w-full max-h-[90vh] overflow-y-auto p-6 space-y-5">
-            <script
-              type="application/ld+json"
-              dangerouslySetInnerHTML={{
-                __html: JSON.stringify({
-                  '@context': 'https://schema.org',
-                  '@type': 'LocalBusiness',
-                  name: selectedCompany.name,
-                  description: selectedCompany.description,
-                  telephone: selectedCompany.phone || selectedCompany.whatsapp,
-                  address: selectedCompany.address,
-                }),
-              }}
-            />
-
-            <div className="flex items-start justify-between gap-4 border-b border-stone-200 pb-4">
-              <div className="flex items-center gap-3.5">
-                <div className="w-16 h-16 rounded-xl bg-white border border-stone-200 p-2 flex items-center justify-center shrink-0">
-                  {selectedCompany.logoUrl ? (
-                    <img
-                      src={selectedCompany.logoUrl}
-                      alt={`Logo ${selectedCompany.name}`}
-                      referrerPolicy="no-referrer"
-                      className="w-full h-full object-contain"
-                    />
-                  ) : (
-                    <span className="font-editorial text-xl font-bold text-[#006a4f]">
-                      {selectedCompany.name.slice(0, 2).toUpperCase()}
-                    </span>
-                  )}
-                </div>
-                <div>
-                  <span className="text-xs font-bold text-[#006a4f]">
-                    {selectedCompany.category}
-                  </span>
-                  <h2 className="font-editorial text-2xl font-bold text-[#111111]">
-                    {selectedCompany.name}
-                  </h2>
-                </div>
-              </div>
-              <button
-                type="button"
-                onClick={() => setSelectedCompany(null)}
-                className="p-2 rounded-lg hover:bg-stone-100"
-              >
-                <X className="w-5 h-5" />
-              </button>
-            </div>
-
-            {selectedCompany.coverUrl && (
-              <img
-                src={selectedCompany.coverUrl}
-                alt={selectedCompany.name}
-                referrerPolicy="no-referrer"
-                className="w-full h-56 object-cover rounded-xl"
-              />
-            )}
-
-            <p className="text-sm text-stone-700 leading-relaxed">
-              {selectedCompany.description}
-            </p>
-
-            {/* Google Maps & Turn-by-Turn Route Interactive View */}
-            <CompanyLocationMap company={selectedCompany} />
-
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 text-xs text-stone-700 bg-stone-50 p-4 rounded-xl">
-              {selectedCompany.hours && (
-                <div className="flex items-start gap-2">
-                  <Clock className="w-4 h-4 text-[#205d39] shrink-0" />
-                  <span>{selectedCompany.hours}</span>
-                </div>
-              )}
-              {(selectedCompany.phone || selectedCompany.whatsapp) && (
-                <div className="flex items-start gap-2">
-                  <Phone className="w-4 h-4 text-[#205d39] shrink-0" />
-                  <span>{selectedCompany.phone || selectedCompany.whatsapp}</span>
-                </div>
-              )}
-            </div>
-
-            {selectedCompany.services && (
-              <div>
-                <h3 className="text-xs font-bold uppercase tracking-wider text-[#006a4f] mb-1">
-                  Serviços
-                </h3>
-                <p className="text-sm text-[#1A1A1A]">{selectedCompany.services}</p>
-              </div>
-            )}
-
-            {selectedCompany.promotions && (
-              <div className="bg-orange-50 border border-orange-200 rounded-xl p-4">
-                <h3 className="text-xs font-semibold uppercase tracking-wider text-[#ff5200] mb-1">
-                  Promoções Ativas
-                </h3>
-                <p className="text-sm text-stone-800">{selectedCompany.promotions}</p>
-              </div>
-            )}
-
-            <div className="flex flex-wrap items-center gap-3 pt-2">
-              {selectedCompany.whatsapp && (
-                <a
-                  href={`https://wa.me/${selectedCompany.whatsapp.replace(/\D/g, '')}`}
-                  target="_blank"
-                  rel="noopener noreferrer"
-                  className="px-4 py-2.5 bg-[#006a4f] hover:bg-[#205d39] text-white text-xs font-semibold rounded-lg"
-                >
-                  Chamar no WhatsApp
-                </a>
-              )}
-              <a
-                href={
-                  selectedCompany.googleMapsUrl ||
-                  `https://www.google.com/maps/dir/?api=1&destination=${encodeURIComponent(
-                    selectedCompany.latitude && selectedCompany.longitude
-                      ? `${selectedCompany.latitude},${selectedCompany.longitude}`
-                      : `${selectedCompany.name} ${selectedCompany.address || ''} ${selectedCompany.city || 'Iracema CE'}`
-                  )}`
-                }
-                target="_blank"
-                rel="noopener noreferrer"
-                className="px-4 py-2.5 bg-[#ff5200] hover:bg-[#e04800] text-white text-xs font-semibold rounded-lg shadow-sm"
-              >
-                Traçar Rota no Google Maps ↗
-              </a>
-            </div>
-          </div>
-        </div>
+        <CompanyDetailModal
+          company={
+            state.companies.find(
+              (c) =>
+                (selectedCompany.company.id && c.id === selectedCompany.company.id) ||
+                c.slug === selectedCompany.company.slug
+            ) || selectedCompany.company
+          }
+          initialPhotoIndex={selectedCompany.initialPhotoIndex}
+          onClose={() => setSelectedCompany(null)}
+          onTrackAction={(selected) =>
+            trackEvent('banner_click', '/guia-comercial', selected.id)
+          }
+        />
       )}
     </div>
   );

@@ -16,6 +16,7 @@ import {
 } from 'lucide-react';
 import { usePortal } from '../../context/PortalContext';
 import { useRadio } from '../../context/RadioContext';
+import { getNewsSortTimestamp, sortNewsNewestFirst } from '../../utils/newsOrder';
 import type { CommentItem, NewsArticle } from '../../types/portal';
 
 const CATEGORY_MAP: Record<string, string> = {
@@ -46,7 +47,10 @@ export const NewsSectionPage: React.FC<{
   const [search, setSearch] = useState('');
   const categoryLabel = CATEGORY_MAP[path] || 'Todas';
 
-  const published = state.news.filter((n) => n.status === 'published');
+  const published = useMemo(
+    () => sortNewsNewestFirst(state.news.filter((n) => n.status === 'published')),
+    [state.news]
+  );
   const filtered = published.filter((article) => {
     const matchesCategory =
       categoryLabel === 'Todas' ||
@@ -386,7 +390,7 @@ export const ArticleDetailPage: React.FC<{
     (c) => c.newsId === article.id && c.status === 'approved'
   );
 
-  // Prioritize same-category and featured/recent stories so the reader always has engaging next reads
+  // Prioritize same-category and strictly most-recent stories first
   const curatedRelated = useMemo(() => {
     const currentCat = article.category.trim().toLowerCase();
     return state.news
@@ -395,12 +399,7 @@ export const ArticleDetailPage: React.FC<{
         const aSameCat = a.category.trim().toLowerCase() === currentCat ? 1 : 0;
         const bSameCat = b.category.trim().toLowerCase() === currentCat ? 1 : 0;
         if (aSameCat !== bSameCat) return bSameCat - aSameCat;
-        const aFeat = a.featured ? 1 : 0;
-        const bFeat = b.featured ? 1 : 0;
-        if (aFeat !== bFeat) return bFeat - aFeat;
-        const aTime = new Date(a.publishedAt || a.createdAt || 0).getTime();
-        const bTime = new Date(b.publishedAt || b.createdAt || 0).getTime();
-        return bTime - aTime;
+        return getNewsSortTimestamp(b) - getNewsSortTimestamp(a);
       });
   }, [state.news, article.id, article.slug, article.category]);
 

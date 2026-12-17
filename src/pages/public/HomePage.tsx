@@ -1,19 +1,18 @@
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { motion } from 'motion/react';
 import {
   ArrowRight,
   Building2,
+  ChevronLeft,
+  ChevronRight,
   Clock,
   CloudSun,
   ExternalLink,
-  MapPin,
-  MessageCircle,
+  Newspaper,
   Pause,
-  Phone,
   Play,
   Radio,
   Search,
-  Star,
   Sun,
   Tv,
   X,
@@ -25,7 +24,9 @@ import { PWAInstallButton } from '../../components/PWAInstallControls';
 import { FounderHomeSection } from '../../components/FounderSpotlight';
 import { ZODIAC_SIGNS, type ZodiacSign } from '../../data/horoscopeData';
 import { DEFAULT_VIDEOS } from '../../data/seedCatalog';
-import { CompanyLocationMap } from '../../components/CompanyLocationMap';
+import { CompanyCard } from '../../components/CompanyCard';
+import { CompanyDetailModal } from '../../components/CompanyDetailModal';
+import { sortNewsNewestFirst } from '../../utils/newsOrder';
 import type { Company, NewsArticle, VideoItem } from '../../types/portal';
 
 interface HomePageProps {
@@ -72,9 +73,15 @@ export const HomePage: React.FC<HomePageProps> = ({ onNavigate, onOpenArticle })
   const [activeVideo, setActiveVideo] = useState<VideoItem | null>(null);
   const [playingInline, setPlayingInline] = useState(false);
   const [guideCategoryFilter, setGuideCategoryFilter] = useState<string>('Todos');
-  const [selectedHomeCompany, setSelectedHomeCompany] = useState<Company | null>(null);
+  const [selectedHomeCompany, setSelectedHomeCompany] = useState<{
+    company: Company;
+    initialPhotoIndex: number;
+  } | null>(null);
   const [selectedHomeSign, setSelectedHomeSign] = useState<ZodiacSign | null>(null);
   const [iracemaTime, setIracemaTime] = useState<string>('');
+  const carouselTrackRef = useRef<HTMLDivElement | null>(null);
+  const carouselPausedRef = useRef(false);
+  const carouselPauseUntilRef = useRef(0);
 
   useEffect(() => {
     const updateTime = () => {
@@ -129,21 +136,72 @@ export const HomePage: React.FC<HomePageProps> = ({ onNavigate, onOpenArticle })
   }, []);
 
   const publishedNews = useMemo(
-    () => state.news.filter((n) => n.status === 'published'),
+    () => sortNewsNewestFirst(state.news.filter((n) => n.status === 'published')),
     [state.news]
   );
 
-  const leadStory = publishedNews.find((n) => n.featured) || publishedNews[0];
-  const breakingStory = publishedNews.find((n) => n.breaking) || leadStory;
+  const leadStory = publishedNews[0];
+
+  const latestCarouselNews = useMemo(() => publishedNews.slice(0, 10), [publishedNews]);
+
+  useEffect(() => {
+    const el = carouselTrackRef.current;
+    if (!el || latestCarouselNews.length < 2) return;
+    if (
+      typeof window !== 'undefined' &&
+      window.matchMedia('(prefers-reduced-motion: reduce)').matches
+    ) {
+      return;
+    }
+
+    let rafId = 0;
+    let lastTs = performance.now();
+    let carry = 0;
+    const pxPerSecond = 34;
+
+    const tick = (now: number) => {
+      const dt = Math.min(0.05, Math.max(0, (now - lastTs) / 1000));
+      lastTs = now;
+
+      if (
+        !carouselPausedRef.current &&
+        now >= carouselPauseUntilRef.current &&
+        el.scrollWidth > el.clientWidth + 8
+      ) {
+        carry += pxPerSecond * dt;
+        const step = Math.floor(carry);
+        if (step >= 1) {
+          carry -= step;
+          el.scrollLeft += step;
+          const half = el.scrollWidth / 2;
+          if (half > 0 && el.scrollLeft >= half) {
+            el.scrollLeft -= half;
+          }
+        }
+      }
+      rafId = window.requestAnimationFrame(tick);
+    };
+
+    rafId = window.requestAnimationFrame(tick);
+    return () => window.cancelAnimationFrame(rafId);
+  }, [latestCarouselNews.length]);
+
+  const stepLatestCarousel = (direction: -1 | 1) => {
+    const el = carouselTrackRef.current;
+    if (!el) return;
+    carouselPauseUntilRef.current = performance.now() + 2600;
+    const half = el.scrollWidth / 2;
+    if (direction === -1 && el.scrollLeft <= 12 && half > 0) {
+      el.scrollLeft += half;
+    }
+    el.scrollBy({ left: direction * 300, behavior: 'smooth' });
+  };
 
   const remainingNews = publishedNews.filter((n) => n.id !== leadStory?.id);
   const leftColumnStories = remainingNews.slice(0, 2);
   const leadRelatedLinks = remainingNews.slice(2, 4);
 
-  const rankedMostRead = useMemo(() => {
-    const sorted = [...publishedNews].sort((a, b) => (b.views || 0) - (a.views || 0));
-    return sorted.slice(0, 5);
-  }, [publishedNews]);
+  const rankedMostRead = useMemo(() => publishedNews.slice(0, 5), [publishedNews]);
 
   const combinedVideos = useMemo(() => {
     const published = state.videos.filter((v) => v.status === 'published');
@@ -293,29 +351,126 @@ export const HomePage: React.FC<HomePageProps> = ({ onNavigate, onOpenArticle })
           </div>
         </div>
 
-        {/* Plantão Urgente / Breaking News Strip */}
-        {breakingStory && (
-          <div className="bg-white border border-stone-200 px-3.5 py-2.5 flex items-center justify-between gap-4">
-            <button
-              type="button"
-              onClick={() => onOpenArticle(breakingStory)}
-              className="flex items-center gap-3 min-w-0 text-left group"
+        {/* Compact Latest News Side-Gliding Carousel */}
+        {latestCarouselNews.length > 0 && (
+          <div
+            aria-label="Carrossel de últimas notícias"
+            className="bg-white border border-stone-200 px-3 py-2.5 space-y-2"
+            onMouseEnter={() => {
+              carouselPausedRef.current = true;
+            }}
+            onMouseLeave={() => {
+              carouselPausedRef.current = false;
+            }}
+            onFocusCapture={() => {
+              carouselPausedRef.current = true;
+            }}
+            onBlurCapture={() => {
+              carouselPausedRef.current = false;
+            }}
+            onTouchStart={() => {
+              carouselPauseUntilRef.current = performance.now() + 3000;
+            }}
+          >
+            <div className="flex items-center justify-between gap-2 px-0.5">
+              <div className="flex items-center gap-2 min-w-0">
+                <span className="text-[11px] font-extrabold uppercase tracking-widest text-[#c83e00] whitespace-nowrap">
+                  Últimas Notícias
+                </span>
+                <span aria-hidden="true" className="text-stone-300 hidden sm:inline">
+                  ·
+                </span>
+                <span className="text-[11px] font-medium text-zinc-600 truncate hidden sm:inline">
+                  Passe o cursor ou deslize para explorar
+                </span>
+              </div>
+
+              <div className="flex items-center gap-1.5 shrink-0">
+                <button
+                  type="button"
+                  onClick={() => stepLatestCarousel(-1)}
+                  aria-label="Notícias anteriores"
+                  className="w-7 h-7 inline-flex items-center justify-center border border-stone-200 bg-white hover:border-[#006a4f] hover:text-[#006a4f] text-zinc-700 transition-colors"
+                >
+                  <ChevronLeft className="w-4 h-4" />
+                </button>
+                <button
+                  type="button"
+                  onClick={() => stepLatestCarousel(1)}
+                  aria-label="Próximas notícias"
+                  className="w-7 h-7 inline-flex items-center justify-center border border-stone-200 bg-white hover:border-[#006a4f] hover:text-[#006a4f] text-zinc-700 transition-colors"
+                >
+                  <ChevronRight className="w-4 h-4" />
+                </button>
+                <button
+                  type="button"
+                  onClick={() => onNavigate('/noticias')}
+                  className="ml-1 text-[11px] font-bold text-[#006a4f] hover:underline whitespace-nowrap shrink-0 hidden sm:inline-flex items-center gap-1"
+                >
+                  Ver todas
+                  <ArrowRight className="w-3 h-3" />
+                </button>
+              </div>
+            </div>
+
+            <div
+              ref={carouselTrackRef}
+              className="flex items-stretch gap-3 overflow-x-auto no-scrollbar pb-0.5 select-none"
             >
-              <span className="bg-[#ff5200] text-white text-[10px] font-bold uppercase tracking-wider px-2 py-0.5 shrink-0">
-                Urgente
-              </span>
-              <span className="text-xs sm:text-sm font-semibold text-[#222222] group-hover:text-[#205d39] truncate transition-colors">
-                {breakingStory.title}
-              </span>
-            </button>
-            <button
-              type="button"
-              onClick={() => onOpenArticle(breakingStory)}
-              className="text-xs font-semibold text-[#006a4f] hover:underline whitespace-nowrap shrink-0 hidden sm:inline-flex items-center gap-1"
-            >
-              Ler agora
-              <ArrowRight className="w-3.5 h-3.5" />
-            </button>
+              {(latestCarouselNews.length > 1
+                ? [
+                    ...latestCarouselNews.map((item) => ({ item, pass: 'a' })),
+                    ...latestCarouselNews.map((item) => ({ item, pass: 'b' })),
+                  ]
+                : latestCarouselNews.map((item) => ({ item, pass: 'a' }))
+              ).map(({ item, pass }) => (
+                <button
+                  key={`${pass}-${item.id}`}
+                  type="button"
+                  aria-hidden={pass === 'b' ? true : undefined}
+                  tabIndex={pass === 'b' ? -1 : 0}
+                  onClick={() => onOpenArticle(item)}
+                  className="editorial-story-link group w-[268px] sm:w-[296px] shrink-0 text-left bg-[#F9F9F8] hover:bg-white border border-stone-200 hover:border-[#006a4f] p-2 flex items-center gap-2.5 transition-colors"
+                >
+                  <div className="editorial-photo-wrap w-16 h-16 shrink-0 bg-stone-100 border border-stone-200 overflow-hidden flex items-center justify-center">
+                    {item.coverImageUrl ? (
+                      <img
+                        src={item.coverImageUrl}
+                        alt={pass === 'b' ? '' : item.title}
+                        loading="lazy"
+                        referrerPolicy="no-referrer"
+                        className="w-full h-full object-cover"
+                      />
+                    ) : (
+                      <Newspaper className="w-5 h-5 text-stone-400" aria-hidden="true" />
+                    )}
+                  </div>
+
+                  <div className="min-w-0 flex-1 space-y-1">
+                    <div className="flex items-center gap-1.5 text-[10px] font-semibold text-zinc-600 truncate">
+                      <span
+                        className={`font-bold uppercase tracking-wider truncate ${
+                          item.breaking ? 'text-[#c83e00]' : 'text-[#006a4f]'
+                        }`}
+                      >
+                        {item.breaking ? `Urgente · ${item.category}` : item.category}
+                      </span>
+                      <span aria-hidden="true">·</span>
+                      <span className="font-mono-tabular shrink-0">
+                        {new Date(item.publishedAt || item.createdAt).toLocaleDateString('pt-BR', {
+                          day: '2-digit',
+                          month: '2-digit',
+                        })}
+                      </span>
+                    </div>
+
+                    <p className="editorial-headline font-editorial text-[13px] font-bold text-[#111111] leading-snug line-clamp-2">
+                      {item.title}
+                    </p>
+                  </div>
+                </button>
+              ))}
+            </div>
           </div>
         )}
 
@@ -491,7 +646,7 @@ export const HomePage: React.FC<HomePageProps> = ({ onNavigate, onOpenArticle })
             <div className="space-y-3">
               <div className="flex items-center justify-between border-b-2 border-[#222222] pb-2">
                 <h2 className="font-editorial text-lg font-bold text-[#222222]">
-                  Mais Lidas & Últimas
+                  Últimas Publicadas
                 </h2>
                 <button
                   type="button"
@@ -1069,107 +1224,16 @@ export const HomePage: React.FC<HomePageProps> = ({ onNavigate, onOpenArticle })
             </button>
           </div>
         ) : (
-          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-5">
+          <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6">
             {visibleAdvertisers.map((company) => (
-              <article
+              <CompanyCard
                 key={company.id || company.slug}
-                onClick={() => setSelectedHomeCompany(company)}
-                className="cursor-pointer bg-white border border-stone-200 hover:border-[#006a4f] transition-colors flex flex-col justify-between group"
-              >
-                <div>
-                  {company.coverUrl ? (
-                    <div className="relative h-32 bg-stone-100 overflow-hidden border-b border-stone-200">
-                      <img
-                        src={company.coverUrl}
-                        alt={company.name}
-                        loading="lazy"
-                        decoding="async"
-                        referrerPolicy="no-referrer"
-                        className="w-full h-full object-cover group-hover:scale-[1.03] transition-transform duration-500"
-                      />
-                      {company.featured && (
-                        <span className="absolute top-2.5 left-2.5 inline-flex items-center gap-1 px-2 py-0.5 bg-[#ff5200] text-white text-[10px] font-bold uppercase tracking-wider shadow-sm">
-                          <Star className="w-3 h-3 fill-white" />
-                          Destaque
-                        </span>
-                      )}
-                    </div>
-                  ) : null}
-
-                  <div className="p-4 space-y-3">
-                    <div className="flex items-center gap-3.5">
-                      <div className="w-16 h-16 rounded-xl bg-white border border-stone-200 p-2 flex items-center justify-center shrink-0 shadow-xs">
-                        {company.logoUrl ? (
-                          <img
-                            src={company.logoUrl}
-                            alt={`Logo ${company.name}`}
-                            loading="lazy"
-                            referrerPolicy="no-referrer"
-                            className="w-full h-full object-contain"
-                          />
-                        ) : (
-                          <span className="font-editorial text-xl font-bold text-[#006a4f]">
-                            {company.name.slice(0, 2).toUpperCase()}
-                          </span>
-                        )}
-                      </div>
-
-                      <div className="min-w-0 flex-1">
-                        <span className="block text-[11px] font-bold uppercase tracking-wider text-[#006a4f] truncate">
-                          {company.category}
-                        </span>
-                        <h3 className="font-editorial text-base font-bold text-[#111111] group-hover:text-[#006a4f] leading-snug line-clamp-2 transition-colors">
-                          {company.name}
-                        </h3>
-                      </div>
-                    </div>
-
-                    {company.description && (
-                      <p className="text-[13px] text-[#1A1A1A] leading-relaxed line-clamp-2">
-                        {company.description}
-                      </p>
-                    )}
-
-                    <div className="space-y-1 text-xs text-zinc-700 font-medium">
-                      {company.address && (
-                        <p className="flex items-start gap-1.5 line-clamp-1">
-                          <MapPin className="w-3.5 h-3.5 text-[#006a4f] shrink-0 mt-0.5" />
-                          <span className="truncate">{company.address}</span>
-                        </p>
-                      )}
-                      {company.hours && (
-                        <p className="flex items-start gap-1.5 line-clamp-1">
-                          <Clock className="w-3.5 h-3.5 text-[#ff5200] shrink-0 mt-0.5" />
-                          <span className="truncate">{company.hours}</span>
-                        </p>
-                      )}
-                    </div>
-                  </div>
-                </div>
-
-                <div className="px-4 py-3 border-t border-stone-200 bg-stone-50/70 flex items-center justify-between gap-2">
-                  <span className="text-xs font-bold text-[#006a4f] group-hover:underline">
-                    Ver detalhes →
-                  </span>
-                  {company.whatsapp && (
-                    <a
-                      href={`https://wa.me/${company.whatsapp.replace(/\D/g, '')}?text=${encodeURIComponent(
-                        `Olá ${company.name}, vi sua empresa em destaque no Guia Comercial da Folha Serrana TV!`
-                      )}`}
-                      target="_blank"
-                      rel="noopener noreferrer"
-                      onClick={(e) => {
-                        e.stopPropagation();
-                        trackEvent('banner_click', '/', company.id);
-                      }}
-                      className="inline-flex items-center gap-1 px-2.5 py-1.5 bg-[#006a4f] hover:bg-[#205d39] text-white text-[11px] font-semibold transition-colors"
-                    >
-                      <MessageCircle className="w-3 h-3" />
-                      WhatsApp
-                    </a>
-                  )}
-                </div>
-              </article>
+                company={company}
+                onSelect={(selected, initialPhotoIndex = 0) =>
+                  setSelectedHomeCompany({ company: selected, initialPhotoIndex })
+                }
+                onTrackAction={(selected) => trackEvent('banner_click', '/', selected.id)}
+              />
             ))}
           </div>
         )}
@@ -1463,147 +1527,24 @@ export const HomePage: React.FC<HomePageProps> = ({ onNavigate, onOpenArticle })
         </section>
       )}
 
-      {/* Quick-View Advertiser Detail Modal from Home Guia Comercial */}
+      {/* Quick-View Advertiser Detail Modal with Multi-Photo Gallery & Digital Menu */}
       {selectedHomeCompany && (
-        <div
-          className="fixed inset-0 z-50 bg-black/60 flex items-center justify-center p-4"
-          onClick={() => setSelectedHomeCompany(null)}
-        >
-          <div
-            className="bg-white rounded-2xl max-w-2xl w-full max-h-[90vh] overflow-y-auto p-6 space-y-5 shadow-2xl"
-            onClick={(e) => e.stopPropagation()}
-          >
-            <div className="flex items-start justify-between gap-4 border-b border-stone-200 pb-4">
-              <div className="flex items-center gap-4 min-w-0">
-                <div className="w-16 h-16 sm:w-20 sm:h-20 rounded-xl bg-white border border-stone-200 p-2 flex items-center justify-center shrink-0">
-                  {selectedHomeCompany.logoUrl ? (
-                    <img
-                      src={selectedHomeCompany.logoUrl}
-                      alt={selectedHomeCompany.name}
-                      referrerPolicy="no-referrer"
-                      className="w-full h-full object-contain"
-                    />
-                  ) : (
-                    <span className="font-editorial text-2xl font-bold text-[#006a4f]">
-                      {selectedHomeCompany.name.slice(0, 2).toUpperCase()}
-                    </span>
-                  )}
-                </div>
-                <div className="min-w-0">
-                  <span className="text-xs font-bold uppercase tracking-wider text-[#006a4f]">
-                    {selectedHomeCompany.category}
-                  </span>
-                  <h2 className="font-editorial text-2xl font-bold text-[#111111]">
-                    {selectedHomeCompany.name}
-                  </h2>
-                </div>
-              </div>
-              <button
-                type="button"
-                onClick={() => setSelectedHomeCompany(null)}
-                aria-label="Fechar detalhes da empresa"
-                className="p-2 rounded-lg text-zinc-700 hover:bg-stone-100 shrink-0"
-              >
-                <X className="w-5 h-5" />
-              </button>
-            </div>
-
-            {selectedHomeCompany.coverUrl && (
-              <img
-                src={selectedHomeCompany.coverUrl}
-                alt={selectedHomeCompany.name}
-                referrerPolicy="no-referrer"
-                className="w-full h-52 object-cover rounded-xl bg-stone-100"
-              />
-            )}
-
-            {selectedHomeCompany.description && (
-              <p className="text-sm text-[#1A1A1A] leading-relaxed">
-                {selectedHomeCompany.description}
-              </p>
-            )}
-
-            {/* Google Maps & Turn-by-Turn Route Interactive View */}
-            <CompanyLocationMap company={selectedHomeCompany} />
-
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 text-xs text-[#1A1A1A] bg-stone-50 border border-stone-200 p-4 rounded-xl">
-              {selectedHomeCompany.hours && (
-                <div className="flex items-start gap-2">
-                  <Clock className="w-4 h-4 text-[#006a4f] shrink-0" />
-                  <span>{selectedHomeCompany.hours}</span>
-                </div>
-              )}
-              {(selectedHomeCompany.phone || selectedHomeCompany.whatsapp) && (
-                <div className="flex items-start gap-2">
-                  <Phone className="w-4 h-4 text-[#006a4f] shrink-0" />
-                  <span>{selectedHomeCompany.phone || selectedHomeCompany.whatsapp}</span>
-                </div>
-              )}
-            </div>
-
-            {selectedHomeCompany.services && (
-              <div>
-                <h3 className="text-xs font-bold uppercase tracking-wider text-[#006a4f] mb-1">
-                  Serviços e Diferenciais
-                </h3>
-                <p className="text-sm text-[#1A1A1A]">{selectedHomeCompany.services}</p>
-              </div>
-            )}
-
-            {selectedHomeCompany.promotions && (
-              <div className="bg-orange-50 border border-orange-200 rounded-xl p-4">
-                <h3 className="text-xs font-bold uppercase tracking-wider text-[#ff5200] mb-1">
-                  Promoções Ativas
-                </h3>
-                <p className="text-sm text-[#111111] font-medium">
-                  {selectedHomeCompany.promotions}
-                </p>
-              </div>
-            )}
-
-            <div className="flex flex-wrap items-center gap-3 pt-2">
-              {selectedHomeCompany.whatsapp && (
-                <a
-                  href={`https://wa.me/${selectedHomeCompany.whatsapp.replace(/\D/g, '')}?text=${encodeURIComponent(
-                    `Olá ${selectedHomeCompany.name}, vi seu perfil no Guia Comercial da Folha Serrana TV!`
-                  )}`}
-                  target="_blank"
-                  rel="noopener noreferrer"
-                  onClick={() => trackEvent('banner_click', '/', selectedHomeCompany.id)}
-                  className="inline-flex items-center gap-2 px-4 py-2.5 bg-[#006a4f] text-white text-xs font-semibold rounded-lg hover:bg-[#205d39]"
-                >
-                  <MessageCircle className="w-4 h-4" />
-                  Chamar no WhatsApp
-                </a>
-              )}
-              <a
-                href={
-                  selectedHomeCompany.googleMapsUrl ||
-                  `https://www.google.com/maps/dir/?api=1&destination=${encodeURIComponent(
-                    selectedHomeCompany.latitude && selectedHomeCompany.longitude
-                      ? `${selectedHomeCompany.latitude},${selectedHomeCompany.longitude}`
-                      : `${selectedHomeCompany.name} ${selectedHomeCompany.address || ''} ${selectedHomeCompany.city || 'Iracema CE'}`
-                  )}`
-                }
-                target="_blank"
-                rel="noopener noreferrer"
-                className="px-4 py-2.5 bg-[#ff5200] hover:bg-[#e04800] text-white text-xs font-semibold rounded-lg shadow-sm"
-              >
-                Traçar Rota no Google Maps ↗
-              </a>
-              <button
-                type="button"
-                onClick={() => {
-                  setSelectedHomeCompany(null);
-                  onNavigate('/guia-comercial');
-                }}
-                className="px-4 py-2.5 text-xs font-bold text-[#006a4f] hover:underline ml-auto"
-              >
-                Abrir Guia Comercial →
-              </button>
-            </div>
-          </div>
-        </div>
+        <CompanyDetailModal
+          company={
+            state.companies.find(
+              (c) =>
+                (selectedHomeCompany.company.id && c.id === selectedHomeCompany.company.id) ||
+                c.slug === selectedHomeCompany.company.slug
+            ) || selectedHomeCompany.company
+          }
+          initialPhotoIndex={selectedHomeCompany.initialPhotoIndex}
+          onClose={() => setSelectedHomeCompany(null)}
+          onTrackAction={(selected) => trackEvent('banner_click', '/', selected.id)}
+          onOpenFullGuide={() => {
+            setSelectedHomeCompany(null);
+            onNavigate('/guia-comercial');
+          }}
+        />
       )}
 
       {/* Home Horoscope Modal Preview */}
