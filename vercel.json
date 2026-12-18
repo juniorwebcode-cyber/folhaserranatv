@@ -7,6 +7,8 @@
     { "source": "/api/(.*)", "destination": "/api/index" },
     { "source": "/sitemap.xml", "destination": "/api/index?route=sitemap" },
     { "source": "/robots.txt", "destination": "/api/index?route=robots" },
+    { "source": "/noticia/:slug", "destination": "/api/index?route=article&slug=:slug" },
+    { "source": "/noticia/:slug/", "destination": "/api/index?route=article&slug=:slug" },
     {
       "source": "/((?!api/|src/assets/|assets/|logos/|sw\\.js|registerSW\\.js|workbox-.*|manifest\\.webmanifest|manifest\\.json|pwa-.*\\.png|favicon-.*\\.png|apple-touch-icon\\.png|logo-oficial-folha-serrana\\.png|icon\\.svg|favicon\\.ico).*)",
       "destination": "/index.html"

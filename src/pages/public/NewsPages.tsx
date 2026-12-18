@@ -373,6 +373,65 @@ export const ArticleDetailPage: React.FC<{
     setReadProgress(0);
   }, [article.id]);
 
+  const resolvedShareImageUrl = useMemo(() => {
+    const origin =
+      typeof window !== 'undefined' ? window.location.origin : 'https://jornalfolhaserrana.com.br';
+    const cover = article.coverImageUrl?.trim();
+    if (!cover) return 'https://i.postimg.cc/VNvw9Fcn/IMG-20261217-WA0051.jpg';
+    if (/^https?:\/\//i.test(cover)) return cover;
+    if (cover.startsWith('/')) return `${origin}${cover}`;
+    if (/^data:image\//i.test(cover)) {
+      const ver = encodeURIComponent(article.updatedAt || article.publishedAt || article.id || '1');
+      return `${origin}/api/share/noticia-image/${encodeURIComponent(article.slug)}?v=${ver}`;
+    }
+    return 'https://i.postimg.cc/VNvw9Fcn/IMG-20261217-WA0051.jpg';
+  }, [article.coverImageUrl, article.id, article.publishedAt, article.slug, article.updatedAt]);
+
+  useEffect(() => {
+    if (typeof document === 'undefined') return;
+    const prevTitle = document.title;
+    const articleTitle = article.seoTitle || article.title;
+    const articleDesc = article.seoDescription || article.summary;
+    const articleUrl =
+      typeof window !== 'undefined'
+        ? `${window.location.origin}/noticia/${article.slug}`
+        : `https://jornalfolhaserrana.com.br/noticia/${article.slug}`;
+
+    document.title = `${articleTitle} | Folha Serrana TV`;
+
+    const setMetaTag = (attr: 'name' | 'property', key: string, content: string) => {
+      let el = document.querySelector<HTMLMetaElement>(`meta[${attr}="${key}"]`);
+      if (!el) {
+        el = document.createElement('meta');
+        el.setAttribute(attr, key);
+        document.head.appendChild(el);
+      }
+      el.setAttribute('content', content);
+    };
+
+    setMetaTag('name', 'description', articleDesc);
+    setMetaTag('property', 'og:type', 'article');
+    setMetaTag('property', 'og:title', articleTitle);
+    setMetaTag('property', 'og:description', articleDesc);
+    setMetaTag('property', 'og:url', articleUrl);
+    setMetaTag('property', 'og:image', resolvedShareImageUrl);
+    setMetaTag('property', 'og:image:secure_url', resolvedShareImageUrl);
+    setMetaTag('name', 'twitter:title', articleTitle);
+    setMetaTag('name', 'twitter:description', articleDesc);
+    setMetaTag('name', 'twitter:image', resolvedShareImageUrl);
+
+    return () => {
+      document.title = prevTitle;
+    };
+  }, [
+    article.seoDescription,
+    article.seoTitle,
+    article.slug,
+    article.summary,
+    article.title,
+    resolvedShareImageUrl,
+  ]);
+
   useEffect(() => {
     const onScroll = () => {
       const docHeight = document.documentElement.scrollHeight - window.innerHeight;
@@ -501,6 +560,7 @@ export const ArticleDetailPage: React.FC<{
               '@type': 'NewsArticle',
               headline: article.seoTitle || article.title,
               description: article.seoDescription || article.summary,
+              image: [resolvedShareImageUrl],
               datePublished: article.publishedAt || article.createdAt,
               dateModified: article.updatedAt,
               author: { '@type': 'Person', name: article.author },

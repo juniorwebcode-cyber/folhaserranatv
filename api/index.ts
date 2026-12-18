@@ -7,30 +7,41 @@ import fs from 'fs';
 import path from 'path';
 
 export const apiRouter = express.Router();
-apiRouter.use(express.json({ limit: '4mb' }));
+apiRouter.use(express.json({ limit: '16mb' }));
 
-function resolveFirebaseProjectId(): string {
-  if (process.env.FIREBASE_PROJECT_ID && process.env.FIREBASE_PROJECT_ID.trim()) {
-    return process.env.FIREBASE_PROJECT_ID.trim();
-  }
+function resolveFirebaseConfig(): { projectId: string; firestoreDatabaseId: string } {
+  let projectId = process.env.FIREBASE_PROJECT_ID?.trim() || '';
+  let firestoreDatabaseId = process.env.FIRESTORE_DATABASE_ID?.trim() || '';
   try {
     const cfgPath = path.resolve(process.cwd(), 'firebase-applet-config.json');
     if (fs.existsSync(cfgPath)) {
-      const parsed = JSON.parse(fs.readFileSync(cfgPath, 'utf8')) as { projectId?: string };
-      if (parsed.projectId) return parsed.projectId;
+      const parsed = JSON.parse(fs.readFileSync(cfgPath, 'utf8')) as {
+        projectId?: string;
+        firestoreDatabaseId?: string;
+      };
+      if (!projectId && parsed.projectId) projectId = parsed.projectId;
+      if (!firestoreDatabaseId && parsed.firestoreDatabaseId) {
+        firestoreDatabaseId = parsed.firestoreDatabaseId;
+      }
     }
   } catch {
     // ignore config read failure on serverless
   }
-  return 'augmented-cedar-fbpf3';
+  return {
+    projectId: projectId || 'augmented-cedar-fbpf3',
+    firestoreDatabaseId:
+      firestoreDatabaseId || 'ai-studio-remixremixremixf-acd47389-8c5a-4c50-8bea-b2c3a3246347',
+  };
 }
 
-const FIREBASE_PROJECT_ID = resolveFirebaseProjectId();
+const { projectId: FIREBASE_PROJECT_ID, firestoreDatabaseId: FIRESTORE_DATABASE_ID } =
+  resolveFirebaseConfig();
 const SECRET_FILE_PATH = '/tmp/fstv_session_secret.key';
 const CLAIMED_ADMIN_FILE_PATH = '/tmp/fstv_claimed_admin.json';
 const ADMIN_COOKIE_NAME = 'fstv_admin_token';
 const PORTAL_SYNC_BLOB_PATH = 'folha-serrana/portal-sync.json';
 const PORTAL_SYNC_FILE_PATH = '/tmp/fstv_portal_sync.json';
+const DEFAULT_PORTAL_OG_IMAGE = 'https://i.postimg.cc/VNvw9Fcn/IMG-20261217-WA0051.jpg';
 
 function getSessionSecret(): string {
   if (process.env.ADMIN_SESSION_SECRET && process.env.ADMIN_SESSION_SECRET.trim().length >= 16) {
@@ -670,25 +681,27 @@ apiRouter.post('/admin/auth/change-password', requireAdminAuth, (req: Authentica
 // SERVER PORTAL SYNC (WORKS WITH VERCEL BLOB WHEN CONFIGURED + MEMORY CACHE)
 // ============================================================================
 
-apiRouter.get('/portal-sync', async (_req: Request, res: Response) => {
-  res.setHeader('Cache-Control', 'no-store');
+async function getPortalSyncSnapshot(): Promise<{
+  updatedAt: string | null;
+  slices: Record<string, unknown>;
+} | null> {
   const cached = readPortalSyncFile();
-  if (cached) {
-    res.json({ configured: Boolean(process.env.BLOB_READ_WRITE_TOKEN), ...cached });
-    return;
-  }
+  if (cached) return cached;
   if (process.env.BLOB_READ_WRITE_TOKEN) {
     try {
       const listing = await list({ prefix: PORTAL_SYNC_BLOB_PATH, limit: 5 });
-      const exact = listing.blobs.find((b) => b.pathname === PORTAL_SYNC_BLOB_PATH) || listing.blobs[0];
+      const exact =
+        listing.blobs.find((b) => b.pathname === PORTAL_SYNC_BLOB_PATH) || listing.blobs[0];
       if (exact?.url) {
         const blobRes = await fetch(exact.url, { signal: AbortSignal.timeout(5000) });
         if (blobRes.ok) {
-          const parsed = (await blobRes.json()) as { updatedAt: string; slices: Record<string, unknown> };
+          const parsed = (await blobRes.json()) as {
+            updatedAt: string;
+            slices: Record<string, unknown>;
+          };
           if (parsed && typeof parsed.slices === 'object') {
             writePortalSyncFile(parsed);
-            res.json({ configured: true, ...parsed });
-            return;
+            return parsed;
           }
         }
       }
@@ -696,27 +709,16 @@ apiRouter.get('/portal-sync', async (_req: Request, res: Response) => {
       // ignore blob read errors
     }
   }
-  res.json({
-    configured: Boolean(process.env.BLOB_READ_WRITE_TOKEN),
-    updatedAt: null,
-    slices: {},
-  });
-});
+  return null;
+}
 
-apiRouter.post('/portal-sync', requireAdminAuth, async (req: AuthenticatedRequest, res: Response) => {
-  const { slices } = req.body || {};
-  if (!slices || typeof slices !== 'object' || Array.isArray(slices)) {
-    res.status(400).json({ error: 'Formato inválido para sincronização.' });
-    return;
-  }
-
-  const existing = readPortalSyncFile();
+async function savePortalSyncSnapshot(slices: Record<string, unknown>): Promise<{
+  persistedToBlob: boolean;
+  updatedAt: string;
+}> {
   const nextPayload = {
     updatedAt: new Date().toISOString(),
-    slices: {
-      ...(existing?.slices || {}),
-      ...(slices as Record<string, unknown>),
-    },
+    slices,
   };
   writePortalSyncFile(nextPayload);
 
@@ -734,9 +736,94 @@ apiRouter.post('/portal-sync', requireAdminAuth, async (req: AuthenticatedReques
       persistedToBlob = false;
     }
   }
+  return { persistedToBlob, updatedAt: nextPayload.updatedAt };
+}
 
-  res.json({ ok: true, persistedToBlob, updatedAt: nextPayload.updatedAt });
+apiRouter.get('/portal-sync', async (_req: Request, res: Response) => {
+  res.setHeader('Cache-Control', 'no-store');
+  const snapshot = await getPortalSyncSnapshot();
+  if (snapshot) {
+    res.json({ configured: Boolean(process.env.BLOB_READ_WRITE_TOKEN), ...snapshot });
+    return;
+  }
+  res.json({
+    configured: Boolean(process.env.BLOB_READ_WRITE_TOKEN),
+    updatedAt: null,
+    slices: {},
+  });
 });
+
+apiRouter.post('/portal-sync', requireAdminAuth, async (req: AuthenticatedRequest, res: Response) => {
+  const { slices } = req.body || {};
+  if (!slices || typeof slices !== 'object' || Array.isArray(slices)) {
+    res.status(400).json({ error: 'Formato inválido para sincronização.' });
+    return;
+  }
+
+  const existing = await getPortalSyncSnapshot();
+  const mergedSlices = {
+    ...(existing?.slices || {}),
+    ...(slices as Record<string, unknown>),
+  };
+  const { persistedToBlob, updatedAt } = await savePortalSyncSnapshot(mergedSlices);
+  res.json({ ok: true, persistedToBlob, updatedAt });
+});
+
+apiRouter.post(
+  '/portal-sync/item',
+  requireAdminAuth,
+  async (req: AuthenticatedRequest, res: Response) => {
+    const { action, stateKey, item, id, tombstones, seededSlices } = req.body || {};
+    if (typeof stateKey !== 'string' || !stateKey.trim()) {
+      res.status(400).json({ error: 'Chave de coleção inválida.' });
+      return;
+    }
+    if (action !== 'upsert' && action !== 'delete') {
+      res.status(400).json({ error: 'Ação de sincronização inválida.' });
+      return;
+    }
+
+    const existing = await getPortalSyncSnapshot();
+    const existingSlices = { ...(existing?.slices || {}) };
+    const currentList = Array.isArray(existingSlices[stateKey])
+      ? ([...(existingSlices[stateKey] as Array<Record<string, unknown>>)])
+      : [];
+
+    const targetId =
+      action === 'upsert'
+        ? String((item as Record<string, unknown> | undefined)?.id || '')
+        : String(id || '');
+    if (!targetId) {
+      res.status(400).json({ error: 'ID do registro ausente.' });
+      return;
+    }
+
+    let nextList: Array<Record<string, unknown>>;
+    if (action === 'upsert' && item && typeof item === 'object') {
+      const idx = currentList.findIndex((entry) => String(entry?.id || '') === targetId);
+      if (idx >= 0) {
+        nextList = currentList.map((entry, i) =>
+          i === idx ? (item as Record<string, unknown>) : entry
+        );
+      } else {
+        nextList = [item as Record<string, unknown>, ...currentList];
+      }
+    } else {
+      nextList = currentList.filter((entry) => String(entry?.id || '') !== targetId);
+    }
+
+    existingSlices[stateKey] = nextList;
+    if (tombstones && typeof tombstones === 'object') {
+      existingSlices.__tombstones = tombstones;
+    }
+    if (Array.isArray(seededSlices)) {
+      existingSlices.__seededSlices = seededSlices;
+    }
+
+    const { persistedToBlob, updatedAt } = await savePortalSyncSnapshot(existingSlices);
+    res.json({ ok: true, persistedToBlob, updatedAt });
+  }
+);
 
 // ============================================================================
 // PUBLIC ZERO-KEY AI & GEMINI EDITORIAL / RESUME ASSISTANT
@@ -1400,19 +1487,454 @@ apiRouter.get('/youtube/videos', async (_req: Request, res: Response) => {
 });
 
 // ============================================================================
-// SEO: SITEMAP.XML & ROBOTS.TXT
+// DYNAMIC SOCIAL SHARE META TAGS, ARTICLE COVER IMAGE PROXY & SEO SITEMAP
 // ============================================================================
 
+interface ShareableArticle {
+  id: string;
+  slug: string;
+  title: string;
+  summary: string;
+  category: string;
+  author: string;
+  coverImageUrl?: string;
+  coverCaption?: string;
+  seoTitle?: string;
+  seoDescription?: string;
+  publishedAt?: string;
+  createdAt?: string;
+  updatedAt?: string;
+  status: string;
+}
+
+let cachedHtmlTemplate: { html: string; expiresAt: number } | null = null;
+
 function resolvePublicBaseUrl(req: Request): string {
+  const host =
+    (req.headers['x-forwarded-host'] as string)?.split(',')[0]?.trim() || req.get('host') || '';
+  if (host) {
+    const forwardedProto = (req.headers['x-forwarded-proto'] as string)?.split(',')[0]?.trim();
+    const isLocal = host.startsWith('localhost') || host.startsWith('127.0.0.1');
+    const proto = forwardedProto || (isLocal ? req.protocol || 'http' : 'https');
+    return `${proto}://${host}`.replace(/\/$/, '');
+  }
   if (process.env.APP_URL && process.env.APP_URL.trim()) {
     return process.env.APP_URL.trim().replace(/\/$/, '');
   }
-  const host = (req.headers['x-forwarded-host'] as string) || req.get('host') || 'jornalfolhaserrana.com.br';
-  const proto = (req.headers['x-forwarded-proto'] as string)?.split(',')[0]?.trim() || (process.env.VERCEL ? 'https' : req.protocol || 'https');
-  return `${proto}://${host}`.replace(/\/$/, '');
+  return 'https://jornalfolhaserrana.com.br';
 }
 
-apiRouter.get('/sitemap', (req: Request, res: Response) => {
+function escapeHtmlAttr(raw: string): string {
+  return String(raw || '')
+    .replace(/&/g, '&amp;')
+    .replace(/"/g, '&quot;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;');
+}
+
+function decodeFirestoreFieldValue(val: Record<string, unknown> | undefined): unknown {
+  if (!val) return undefined;
+  if ('stringValue' in val) return val.stringValue;
+  if ('booleanValue' in val) return val.booleanValue;
+  if ('integerValue' in val) return Number(val.integerValue);
+  if ('doubleValue' in val) return Number(val.doubleValue);
+  if ('timestampValue' in val) return val.timestampValue;
+  return undefined;
+}
+
+function decodeFirestoreNewsDoc(docObj: {
+  name?: string;
+  fields?: Record<string, Record<string, unknown>>;
+}): ShareableArticle | null {
+  const f = docObj.fields;
+  if (!f) return null;
+  const id = docObj.name ? docObj.name.split('/').pop() || '' : '';
+  const str = (k: string) => {
+    const v = decodeFirestoreFieldValue(f[k]);
+    return typeof v === 'string' ? v : '';
+  };
+  const status = str('status') || 'published';
+  const slug = str('slug') || id;
+  const title = str('title');
+  if (!slug || !title) return null;
+  return {
+    id,
+    slug,
+    title,
+    summary: str('summary'),
+    category: str('category') || 'Iracema',
+    author: str('author') || 'Folha Serrana TV',
+    coverImageUrl: str('coverImageUrl') || undefined,
+    coverCaption: str('coverCaption') || undefined,
+    seoTitle: str('seoTitle') || undefined,
+    seoDescription: str('seoDescription') || undefined,
+    publishedAt: str('publishedAt') || undefined,
+    createdAt: str('createdAt') || undefined,
+    updatedAt: str('updatedAt') || undefined,
+    status,
+  };
+}
+
+function toMsSafe(iso?: string): number {
+  if (!iso) return 0;
+  const ms = new Date(iso).getTime();
+  return Number.isFinite(ms) ? ms : 0;
+}
+
+async function findPublishedArticleBySlug(slug: string): Promise<ShareableArticle | null> {
+  const cleanSlug = decodeURIComponent(slug || '').trim();
+  if (!cleanSlug) return null;
+
+  let firestoreArticle: ShareableArticle | null = null;
+  try {
+    const queryUrl = `https://firestore.googleapis.com/v1/projects/${FIREBASE_PROJECT_ID}/databases/${FIRESTORE_DATABASE_ID}/documents:runQuery`;
+    const resp = await fetch(queryUrl, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        structuredQuery: {
+          from: [{ collectionId: 'news' }],
+          where: {
+            compositeFilter: {
+              op: 'AND',
+              filters: [
+                {
+                  fieldFilter: {
+                    field: { fieldPath: 'status' },
+                    op: 'EQUAL',
+                    value: { stringValue: 'published' },
+                  },
+                },
+                {
+                  fieldFilter: {
+                    field: { fieldPath: 'slug' },
+                    op: 'EQUAL',
+                    value: { stringValue: cleanSlug },
+                  },
+                },
+              ],
+            },
+          },
+          limit: 3,
+        },
+      }),
+      signal: AbortSignal.timeout(4500),
+    });
+
+    if (resp.ok) {
+      const rows = (await resp.json()) as Array<{
+        document?: { name?: string; fields?: Record<string, Record<string, unknown>> };
+      }>;
+      if (Array.isArray(rows)) {
+        for (const row of rows) {
+          if (row.document) {
+            const decoded = decodeFirestoreNewsDoc(row.document);
+            if (decoded && decoded.status === 'published') {
+              firestoreArticle = decoded;
+              break;
+            }
+          }
+        }
+      }
+    }
+  } catch {
+    // ignore transient Firestore REST error and inspect sync snapshot
+  }
+
+  let syncArticle: ShareableArticle | null = null;
+  try {
+    const snapshot = await getPortalSyncSnapshot();
+    const rawTombstones =
+      (snapshot?.slices?.__tombstones as Record<string, string[]> | undefined)?.news || [];
+    const deletedSet = new Set(Array.isArray(rawTombstones) ? rawTombstones : []);
+    const newsList = Array.isArray(snapshot?.slices?.news)
+      ? (snapshot.slices.news as Array<Record<string, unknown>>)
+      : [];
+    const found = newsList.find(
+      (n) =>
+        String(n?.slug || '').trim() === cleanSlug &&
+        String(n?.status || 'published').trim().toLowerCase() === 'published' &&
+        !deletedSet.has(String(n?.id || ''))
+    );
+    if (found) {
+      syncArticle = {
+        id: String(found.id || cleanSlug),
+        slug: String(found.slug || cleanSlug),
+        title: String(found.title || ''),
+        summary: String(found.summary || ''),
+        category: String(found.category || 'Iracema'),
+        author: String(found.author || 'Folha Serrana TV'),
+        coverImageUrl: typeof found.coverImageUrl === 'string' ? found.coverImageUrl : undefined,
+        coverCaption: typeof found.coverCaption === 'string' ? found.coverCaption : undefined,
+        seoTitle: typeof found.seoTitle === 'string' ? found.seoTitle : undefined,
+        seoDescription:
+          typeof found.seoDescription === 'string' ? found.seoDescription : undefined,
+        publishedAt: typeof found.publishedAt === 'string' ? found.publishedAt : undefined,
+        createdAt: typeof found.createdAt === 'string' ? found.createdAt : undefined,
+        updatedAt: typeof found.updatedAt === 'string' ? found.updatedAt : undefined,
+        status: 'published',
+      };
+    }
+  } catch {
+    // ignore sync read error
+  }
+
+  if (firestoreArticle && syncArticle) {
+    const fsTime = toMsSafe(firestoreArticle.updatedAt) || toMsSafe(firestoreArticle.publishedAt);
+    const syncTime = toMsSafe(syncArticle.updatedAt) || toMsSafe(syncArticle.publishedAt);
+    return syncTime > fsTime ? syncArticle : firestoreArticle;
+  }
+  return firestoreArticle || syncArticle;
+}
+
+async function fetchPublishedArticleSlugs(): Promise<Array<{ slug: string; updatedAt?: string }>> {
+  const map = new Map<string, { slug: string; updatedAt?: string }>();
+  try {
+    const queryUrl = `https://firestore.googleapis.com/v1/projects/${FIREBASE_PROJECT_ID}/databases/${FIRESTORE_DATABASE_ID}/documents:runQuery`;
+    const resp = await fetch(queryUrl, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        structuredQuery: {
+          from: [{ collectionId: 'news' }],
+          where: {
+            fieldFilter: {
+              field: { fieldPath: 'status' },
+              op: 'EQUAL',
+              value: { stringValue: 'published' },
+            },
+          },
+          limit: 200,
+        },
+      }),
+      signal: AbortSignal.timeout(4500),
+    });
+    if (resp.ok) {
+      const rows = (await resp.json()) as Array<{
+        document?: { name?: string; fields?: Record<string, Record<string, unknown>> };
+      }>;
+      if (Array.isArray(rows)) {
+        rows.forEach((row) => {
+          if (!row.document) return;
+          const decoded = decodeFirestoreNewsDoc(row.document);
+          if (decoded?.slug) {
+            map.set(decoded.slug, {
+              slug: decoded.slug,
+              updatedAt: decoded.updatedAt || decoded.publishedAt || decoded.createdAt,
+            });
+          }
+        });
+      }
+    }
+  } catch {
+    // fallback safely to static routes
+  }
+  return Array.from(map.values());
+}
+
+function resolveArticleShareImageUrl(
+  article: ShareableArticle | null,
+  baseUrl: string
+): string {
+  const cover = article?.coverImageUrl?.trim();
+  if (!cover || !article) return DEFAULT_PORTAL_OG_IMAGE;
+  if (/^https?:\/\//i.test(cover)) return cover;
+  if (cover.startsWith('/')) return `${baseUrl}${cover}`;
+  if (/^data:image\//i.test(cover)) {
+    const ver = encodeURIComponent(
+      String(article.updatedAt || article.publishedAt || article.id || '1')
+    );
+    return `${baseUrl}/api/share/noticia-image/${encodeURIComponent(article.slug)}?v=${ver}`;
+  }
+  return DEFAULT_PORTAL_OG_IMAGE;
+}
+
+async function loadBaseIndexHtml(baseUrl: string): Promise<string | null> {
+  const candidates = [
+    path.resolve(process.cwd(), 'dist', 'index.html'),
+    path.resolve(process.cwd(), 'index.html'),
+  ];
+  for (const filePath of candidates) {
+    try {
+      if (fs.existsSync(filePath)) {
+        return fs.readFileSync(filePath, 'utf8');
+      }
+    } catch {
+      // try next path
+    }
+  }
+
+  if (cachedHtmlTemplate && Date.now() < cachedHtmlTemplate.expiresAt) {
+    return cachedHtmlTemplate.html;
+  }
+
+  try {
+    const res = await fetch(`${baseUrl}/index.html`, {
+      headers: { Accept: 'text/html' },
+      signal: AbortSignal.timeout(4000),
+    });
+    if (res.ok) {
+      const html = await res.text();
+      if (html.includes('<div id="root">')) {
+        cachedHtmlTemplate = { html, expiresAt: Date.now() + 60 * 1000 };
+        return html;
+      }
+    }
+  } catch {
+    // ignore fetch failure
+  }
+  return null;
+}
+
+function injectArticleMetaIntoHtml(
+  html: string,
+  article: ShareableArticle,
+  baseUrl: string
+): string {
+  const rawTitle = (article.seoTitle || article.title || 'Folha Serrana TV')
+    .replace(/\s+/g, ' ')
+    .trim();
+  const fullTitle = `${rawTitle} | Folha Serrana TV`;
+  const rawDesc = (article.seoDescription || article.summary || '')
+    .replace(/\s+/g, ' ')
+    .trim()
+    .slice(0, 300);
+  const articleUrl = `${baseUrl}/noticia/${encodeURIComponent(article.slug)}`;
+  const shareImageUrl = resolveArticleShareImageUrl(article, baseUrl);
+  const imageAlt = (article.coverCaption || rawTitle).replace(/\s+/g, ' ').trim().slice(0, 200);
+  const dataMimeMatch = article.coverImageUrl
+    ?.trim()
+    .match(/^data:(image\/[a-zA-Z0-9.+-]+);base64,/i);
+  const imageMime = dataMimeMatch ? dataMimeMatch[1].toLowerCase() : undefined;
+  const publishedIso = article.publishedAt || article.createdAt || new Date().toISOString();
+  const modifiedIso = article.updatedAt || publishedIso;
+
+  const tTitle = escapeHtmlAttr(rawTitle);
+  const tFullTitle = escapeHtmlAttr(fullTitle);
+  const tDesc = escapeHtmlAttr(rawDesc);
+  const tUrl = escapeHtmlAttr(articleUrl);
+  const tImg = escapeHtmlAttr(shareImageUrl);
+  const tAlt = escapeHtmlAttr(imageAlt);
+  const tCat = escapeHtmlAttr(article.category || 'Iracema');
+
+  let out = html.replace(/<title>[\s\S]*?<\/title>/i, `<title>${tFullTitle}</title>`);
+
+  // Strip default OG/Twitter/description tags so crawlers never see stale logo tags first
+  out = out
+    .replace(/<meta\s+name="description"[^>]*>/gi, '')
+    .replace(/<meta\s+property="og:[^"]+"[^>]*>/gi, '')
+    .replace(/<meta\s+name="twitter:[^"]+"[^>]*>/gi, '')
+    .replace(/<link\s+rel="canonical"[^>]*>/gi, '');
+
+  const articleLdJson = JSON.stringify({
+    '@context': 'https://schema.org',
+    '@type': 'NewsArticle',
+    headline: rawTitle,
+    description: rawDesc,
+    image: [shareImageUrl],
+    datePublished: publishedIso,
+    dateModified: modifiedIso,
+    mainEntityOfPage: articleUrl,
+    author: { '@type': 'Person', name: article.author || 'Folha Serrana TV' },
+    publisher: {
+      '@type': 'Organization',
+      name: 'Folha Serrana TV',
+      logo: { '@type': 'ImageObject', url: DEFAULT_PORTAL_OG_IMAGE },
+    },
+  }).replace(/</g, '\\u003c');
+
+  const metaBlock = `
+    <meta name="description" content="${tDesc}" />
+    <link rel="canonical" href="${tUrl}" />
+    <meta property="og:type" content="article" />
+    <meta property="og:site_name" content="Folha Serrana TV" />
+    <meta property="og:locale" content="pt_BR" />
+    <meta property="og:url" content="${tUrl}" />
+    <meta property="og:title" content="${tTitle}" />
+    <meta property="og:description" content="${tDesc}" />
+    <meta property="og:image" content="${tImg}" />
+    <meta property="og:image:secure_url" content="${tImg}" />${
+      imageMime ? `\n    <meta property="og:image:type" content="${escapeHtmlAttr(imageMime)}" />` : ''
+    }
+    <meta property="og:image:alt" content="${tAlt}" />
+    <meta property="article:published_time" content="${escapeHtmlAttr(publishedIso)}" />
+    <meta property="article:modified_time" content="${escapeHtmlAttr(modifiedIso)}" />
+    <meta property="article:section" content="${tCat}" />
+    <meta name="twitter:card" content="summary_large_image" />
+    <meta name="twitter:title" content="${tTitle}" />
+    <meta name="twitter:description" content="${tDesc}" />
+    <meta name="twitter:image" content="${tImg}" />
+    <meta name="twitter:image:alt" content="${tAlt}" />
+    <script type="application/ld+json">${articleLdJson}</script>
+  `;
+
+  return out.replace('</head>', `${metaBlock}\n  </head>`);
+}
+
+export async function renderArticleHtmlWithMeta(
+  req: Request,
+  slug: string,
+  baseHtmlOverride?: string
+): Promise<string | null> {
+  const baseUrl = resolvePublicBaseUrl(req);
+  const html = baseHtmlOverride || (await loadBaseIndexHtml(baseUrl));
+  if (!html) return null;
+
+  const article = await findPublishedArticleBySlug(slug);
+  if (!article) return html;
+  return injectArticleMetaIntoHtml(html, article, baseUrl);
+}
+
+apiRouter.get('/share/noticia-image/:slug', async (req: Request, res: Response) => {
+  const slug = String(req.params.slug || req.query.slug || '').trim();
+  const baseUrl = resolvePublicBaseUrl(req);
+  const article = slug ? await findPublishedArticleBySlug(slug) : null;
+  const cover = article?.coverImageUrl?.trim();
+
+  if (cover && /^data:(image\/[a-zA-Z0-9.+-]+);base64,(.+)$/i.test(cover)) {
+    const match = cover.match(/^data:(image\/[a-zA-Z0-9.+-]+);base64,(.+)$/i);
+    if (match) {
+      try {
+        const mime = match[1].toLowerCase();
+        const buf = Buffer.from(match[2], 'base64');
+        res.setHeader('Content-Type', mime);
+        res.setHeader('Content-Length', String(buf.length));
+        res.setHeader('Cache-Control', 'public, max-age=300, s-maxage=300');
+        res.setHeader('Access-Control-Allow-Origin', '*');
+        res.status(200).send(buf);
+        return;
+      } catch {
+        // fall through cleanly if base64 decode fails
+      }
+    }
+  }
+
+  if (cover && /^https?:\/\//i.test(cover)) {
+    res.redirect(302, cover);
+    return;
+  }
+
+  if (cover && cover.startsWith('/')) {
+    res.redirect(302, `${baseUrl}${cover}`);
+    return;
+  }
+
+  res.redirect(302, DEFAULT_PORTAL_OG_IMAGE);
+});
+
+apiRouter.get('/share/noticia/:slug', async (req: Request, res: Response) => {
+  const slug = String(req.params.slug || req.query.slug || '').trim();
+  const html = await renderArticleHtmlWithMeta(req, slug);
+  if (!html) {
+    res.status(404).send('Portal HTML unavailable.');
+    return;
+  }
+  res.setHeader('Content-Type', 'text/html; charset=utf-8');
+  res.setHeader('Cache-Control', 'no-cache, no-store, must-revalidate');
+  res.status(200).send(html);
+});
+
+apiRouter.get('/sitemap', async (req: Request, res: Response) => {
   const baseUrl = resolvePublicBaseUrl(req);
   const routes = [
     '/',
@@ -1442,17 +1964,28 @@ apiRouter.get('/sitemap', (req: Request, res: Response) => {
     '/contato',
   ];
 
-  const xml = `<?xml version="1.0" encoding="UTF-8"?>
-<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">
-${routes
-  .map(
+  const articles = await fetchPublishedArticleSlugs();
+
+  const staticEntries = routes.map(
     (route) => `  <url>
     <loc>${baseUrl}${route}</loc>
     <changefreq>${route === '/' || route === '/noticias' ? 'hourly' : 'daily'}</changefreq>
     <priority>${route === '/' ? '1.0' : '0.8'}</priority>
   </url>`
-  )
-  .join('\n')}
+  );
+
+  const articleEntries = articles.map(
+    (art) => `  <url>
+    <loc>${baseUrl}/noticia/${encodeURIComponent(art.slug)}</loc>
+    ${art.updatedAt ? `<lastmod>${escapeHtmlAttr(art.updatedAt)}</lastmod>` : ''}
+    <changefreq>daily</changefreq>
+    <priority>0.9</priority>
+  </url>`
+  );
+
+  const xml = `<?xml version="1.0" encoding="UTF-8"?>
+<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">
+${[...staticEntries, ...articleEntries].join('\n')}
 </urlset>`;
 
   res.setHeader('Content-Type', 'application/xml; charset=utf-8');
@@ -1479,10 +2012,15 @@ app.set('trust proxy', 1);
 
 app.use((req, _res, next) => {
   const route = req.query.route;
+  const slug = typeof req.query.slug === 'string' ? req.query.slug : '';
   if (route === 'sitemap') {
     req.url = '/api/sitemap';
   } else if (route === 'robots') {
     req.url = '/api/robots';
+  } else if (route === 'article' && slug) {
+    req.url = `/api/share/noticia/${encodeURIComponent(slug)}`;
+  } else if (route === 'article-image' && slug) {
+    req.url = `/api/share/noticia-image/${encodeURIComponent(slug)}`;
   }
   next();
 });

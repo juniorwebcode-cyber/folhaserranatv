@@ -131,9 +131,13 @@ const PortalRouter: React.FC = () => {
     ? currentPath.replace('/noticia/', '').trim()
     : null;
   const resolvedArticle =
-    (selectedArticle && selectedArticle.status === 'published' ? selectedArticle : null) ||
     (slugMatch
       ? state.news.find((n) => n.slug === slugMatch && n.status === 'published') || null
+      : null) ||
+    (selectedArticle &&
+    selectedArticle.status === 'published' &&
+    (!slugMatch || selectedArticle.slug === slugMatch)
+      ? selectedArticle
       : null);
 
   const renderPublicView = () => {

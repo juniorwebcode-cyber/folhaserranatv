@@ -132,12 +132,12 @@ service cloud.firestore {
         data.keys().hasOnly(['title', 'slug', 'summary', 'content', 'category', 'author', 'authorId', 'coverImageUrl', 'coverCaption', 'coverCredit', 'youtubeUrl', 'status', 'featured', 'breaking', 'seoTitle', 'seoDescription', 'views', 'publishedAt', 'scheduledFor', 'createdAt', 'updatedAt']) &&
         isValidStr(data.title, 5, 220) &&
         isValidStr(data.slug, 3, 220) && data.slug.matches('^[a-z0-9\\-]+$') &&
-        isValidStr(data.summary, 10, 600) &&
+        isValidStr(data.summary, 2, 600) &&
         isValidStr(data.content, 20, 50000) &&
         isValidStr(data.category, 2, 60) &&
         isValidStr(data.author, 2, 140) &&
         isValidId(data.authorId) &&
-        isOptionalStr(data, 'coverImageUrl', 800) &&
+        isOptionalStr(data, 'coverImageUrl', 600000) &&
         isOptionalStr(data, 'coverCaption', 300) &&
         isOptionalStr(data, 'coverCredit', 160) &&
         isOptionalStr(data, 'youtubeUrl', 400) &&
@@ -170,7 +170,7 @@ service cloud.firestore {
         data.keys().hasOnly(['originalName', 'storedName', 'url', 'mimeType', 'originalSize', 'finalSize', 'category', 'visibility', 'referenceId', 'uploadedBy', 'status', 'createdAt']) &&
         isValidStr(data.originalName, 1, 260) &&
         isValidStr(data.storedName, 1, 260) &&
-        isValidStr(data.url, 1, 1000) &&
+        isValidStr(data.url, 1, 600000) &&
         isValidStr(data.mimeType, 3, 120) &&
         data.originalSize is number && data.originalSize >= 0 &&
         data.finalSize is number && data.finalSize >= 0 &&

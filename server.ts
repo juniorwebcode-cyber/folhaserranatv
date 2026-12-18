@@ -4,7 +4,7 @@ import express from 'express';
 import fs from 'fs';
 import path from 'path';
 import { fileURLToPath } from 'url';
-import { apiRouter } from './api/index.ts';
+import { apiRouter, renderArticleHtmlWithMeta } from './api/index.ts';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -88,10 +88,36 @@ export function injectQuery(url) {
       });
     }
 
+    app.get('/noticia/:slug', async (req, res, next) => {
+      try {
+        const indexPath = path.resolve(__dirname, 'index.html');
+        const rawHtml = fs.readFileSync(indexPath, 'utf8');
+        const transformed = await vite.transformIndexHtml(req.originalUrl, rawHtml);
+        const withMeta = await renderArticleHtmlWithMeta(req, req.params.slug, transformed);
+        res.status(200).setHeader('Content-Type', 'text/html; charset=utf-8').send(withMeta || transformed);
+      } catch (err) {
+        next(err);
+      }
+    });
+
     app.use(vite.middlewares);
   } else {
     const distPath = path.resolve(__dirname, 'dist');
     app.use(express.static(distPath));
+    app.get('/noticia/:slug', async (req, res) => {
+      const indexFile = path.join(distPath, 'index.html');
+      const rawHtml = fs.existsSync(indexFile) ? fs.readFileSync(indexFile, 'utf8') : undefined;
+      const withMeta = await renderArticleHtmlWithMeta(req, req.params.slug, rawHtml);
+      if (withMeta) {
+        res
+          .status(200)
+          .setHeader('Content-Type', 'text/html; charset=utf-8')
+          .setHeader('Cache-Control', 'no-cache, no-store, must-revalidate')
+          .send(withMeta);
+      } else {
+        res.status(404).send('Build output not found.');
+      }
+    });
     app.get('*', (_req, res) => {
       const indexFile = path.join(distPath, 'index.html');
       if (fs.existsSync(indexFile)) {

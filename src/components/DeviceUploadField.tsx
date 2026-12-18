@@ -90,10 +90,47 @@ export const DeviceUploadField: React.FC<DeviceUploadFieldProps> = ({
           url = uploaded.url;
           storedName = uploaded.storedName;
         } catch (blobErr) {
-          if (item.processedFile.type.startsWith('image/') && item.processedFile.size <= 450 * 1024) {
+          if (item.processedFile.type.startsWith('image/')) {
             url = await new Promise<string>((resolve, reject) => {
+              const img = new Image();
               const reader = new FileReader();
-              reader.onload = () => resolve(String(reader.result || ''));
+              reader.onload = () => {
+                const rawDataUrl = String(reader.result || '');
+                if (item.processedFile.size <= 240 * 1024 && rawDataUrl.length <= 340000) {
+                  resolve(rawDataUrl);
+                  return;
+                }
+                img.onload = () => {
+                  const maxSide = 1200;
+                  const scale = Math.min(1, maxSide / Math.max(img.width, img.height));
+                  const canvas = document.createElement('canvas');
+                  canvas.width = Math.max(1, Math.round(img.width * scale));
+                  canvas.height = Math.max(1, Math.round(img.height * scale));
+                  const ctx = canvas.getContext('2d');
+                  if (!ctx) {
+                    resolve(rawDataUrl);
+                    return;
+                  }
+                  ctx.drawImage(img, 0, 0, canvas.width, canvas.height);
+                  let encoded = canvas.toDataURL('image/jpeg', 0.82);
+                  if (encoded.length > 340000) {
+                    encoded = canvas.toDataURL('image/jpeg', 0.68);
+                  }
+                  if (encoded.length > 340000) {
+                    const smallCanvas = document.createElement('canvas');
+                    smallCanvas.width = Math.max(1, Math.round(canvas.width * 0.72));
+                    smallCanvas.height = Math.max(1, Math.round(canvas.height * 0.72));
+                    const sCtx = smallCanvas.getContext('2d');
+                    if (sCtx) {
+                      sCtx.drawImage(canvas, 0, 0, smallCanvas.width, smallCanvas.height);
+                      encoded = smallCanvas.toDataURL('image/jpeg', 0.66);
+                    }
+                  }
+                  resolve(encoded);
+                };
+                img.onerror = () => reject(blobErr);
+                img.src = rawDataUrl;
+              };
               reader.onerror = () => reject(blobErr);
               reader.readAsDataURL(item.processedFile);
             });
