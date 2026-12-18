@@ -40,7 +40,6 @@ import { ZodiacEmblemSvg } from '../../components/ZodiacEmblemSvg';
 import {
   BUSINESS_CATEGORIES,
   companyMatchesCategory,
-  DEFAULT_VIDEOS,
 } from '../../data/seedCatalog';
 import { CompanyCard } from '../../components/CompanyCard';
 import { CompanyDetailModal } from '../../components/CompanyDetailModal';
@@ -298,11 +297,10 @@ export const HomePage: React.FC<HomePageProps> = ({ onNavigate, onOpenArticle })
   const combinedVideos = useMemo(() => {
     const published = state.videos.filter((v) => v.status === 'published');
     const customVideos = published.filter((v) => !v.id?.startsWith('vid-default-'));
-    const fallbackDefaults = published.length > 0 ? published : DEFAULT_VIDEOS;
     const merged =
       youtubeFeed.length > 0
         ? [...customVideos, ...youtubeFeed]
-        : fallbackDefaults;
+        : published;
     const seenIds = new Set<string>();
     const seenYtIds = new Set<string>();
     return merged.filter((v) => {

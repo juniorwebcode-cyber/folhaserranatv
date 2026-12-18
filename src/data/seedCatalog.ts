@@ -545,8 +545,9 @@ export const DEFAULT_PLANS: Plan[] = [
   },
 ];
 
-export function resolvePortalPlans(plans?: Plan[] | null): Plan[] {
-  if (!Array.isArray(plans) || plans.length === 0) return DEFAULT_PLANS;
+export function resolvePortalPlans(plans?: Plan[] | null, allowEmpty = false): Plan[] {
+  if (!Array.isArray(plans)) return DEFAULT_PLANS;
+  if (plans.length === 0) return allowEmpty ? [] : DEFAULT_PLANS;
   const legacySignature = plans.every(
     (p) =>
       (p.id === 'plan-basico' && p.price === 99) ||

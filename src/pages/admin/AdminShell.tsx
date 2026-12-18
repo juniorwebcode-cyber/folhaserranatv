@@ -76,15 +76,60 @@ const ADMIN_MENU_ITEMS = [
 ];
 
 export const AdminShell: React.FC<{ onExitToPortal: () => void }> = ({ onExitToPortal }) => {
-  const { adminSession, firebaseUser, logoutAll, signInWithGoogleAdmin, refreshAdminData } = usePortal();
+  const {
+    adminSession,
+    firebaseUser,
+    logoutAll,
+    signInWithGoogleAdmin,
+    refreshAdminData,
+    pendingSyncCount,
+    syncPendingToCloudNow,
+    lastFirestoreError,
+  } = usePortal();
   const [activeId, setActiveId] = useState('dashboard');
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
+  const [cloudBusy, setCloudBusy] = useState(false);
+  const [cloudFeedback, setCloudFeedback] = useState<string | null>(null);
 
   useEffect(() => {
     if (firebaseUser) {
       void refreshAdminData();
     }
   }, [firebaseUser, refreshAdminData]);
+
+  const handleConnectGoogleCloud = async () => {
+    setCloudBusy(true);
+    setCloudFeedback(null);
+    try {
+      await signInWithGoogleAdmin();
+      setCloudFeedback('Conta Google conectada! Todas as alterações serão gravadas permanentemente no banco.');
+    } catch (err) {
+      setCloudFeedback(
+        err instanceof Error ? err.message : 'Não foi possível conectar com o Google.'
+      );
+    } finally {
+      setCloudBusy(false);
+    }
+  };
+
+  const handleSyncPendingNow = async () => {
+    setCloudBusy(true);
+    setCloudFeedback(null);
+    try {
+      const res = await syncPendingToCloudNow();
+      if (res.failed > 0) {
+        setCloudFeedback(`${res.synced} sincronizada(s), ${res.failed} pendente(s).`);
+      } else {
+        setCloudFeedback('Todas as alterações pendentes foram gravadas no banco permanente!');
+      }
+    } catch (err) {
+      setCloudFeedback(
+        err instanceof Error ? err.message : 'Falha ao enviar alterações para o banco.'
+      );
+    } finally {
+      setCloudBusy(false);
+    }
+  };
 
   const currentItem = ADMIN_MENU_ITEMS.find((m) => m.id === activeId) || ADMIN_MENU_ITEMS[0];
   const actorEmail = firebaseUser?.email || adminSession?.email || 'admin@x.com';
@@ -222,12 +267,14 @@ export const AdminShell: React.FC<{ onExitToPortal: () => void }> = ({ onExitToP
             ) : (
               <button
                 type="button"
-                onClick={() => void signInWithGoogleAdmin().catch(() => {})}
-                className="hidden md:inline-flex items-center gap-1.5 px-2.5 py-1 rounded-md bg-amber-50 hover:bg-amber-100 text-amber-900 border border-amber-200 font-semibold transition-colors"
+                disabled={cloudBusy}
+                onClick={() => void handleConnectGoogleCloud()}
+                className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-md bg-amber-50 hover:bg-amber-100 text-amber-900 border border-amber-200 font-semibold transition-colors disabled:opacity-60"
                 title="Conecte sua conta Google proprietária para publicar alterações na nuvem para todos os dispositivos"
               >
                 <span className="w-2 h-2 rounded-full bg-amber-500" />
-                Sincronizar Nuvem (Google)
+                <span className="hidden sm:inline">Sincronizar Nuvem (Google)</span>
+                <span className="sm:hidden">Conectar Banco</span>
               </button>
             )}
             <span className="hidden sm:inline text-stone-600">{actorEmail}</span>
@@ -240,6 +287,62 @@ export const AdminShell: React.FC<{ onExitToPortal: () => void }> = ({ onExitToP
             </button>
           </div>
         </header>
+
+        {(!firebaseUser || pendingSyncCount > 0 || lastFirestoreError || cloudFeedback) && (
+          <div className="px-4 md:px-6 pt-3 max-w-[1400px] w-full mx-auto space-y-2 no-print">
+            {!firebaseUser && (
+              <div className="bg-amber-50 border border-amber-200 rounded-xl px-4 py-2.5 flex flex-wrap items-center justify-between gap-2 text-xs text-amber-950">
+                <span>
+                  <strong>Modo sessão local:</strong> conecte sua conta Google proprietária para gravar adições, edições e exclusões permanentemente no banco de dados (para aparecer em todos os celulares e computadores).
+                  {pendingSyncCount > 0 ? ` (${pendingSyncCount} alteração(ões) aguardando envio)` : ''}
+                </span>
+                <button
+                  type="button"
+                  disabled={cloudBusy}
+                  onClick={() => void handleConnectGoogleCloud()}
+                  className="px-3 py-1.5 bg-[#006a4f] hover:bg-[#205d39] text-white font-semibold rounded-lg disabled:opacity-60"
+                >
+                  {cloudBusy ? 'Conectando...' : 'Conectar Google & Salvar no Banco'}
+                </button>
+              </div>
+            )}
+
+            {firebaseUser && pendingSyncCount > 0 && (
+              <div className="bg-emerald-50 border border-emerald-200 rounded-xl px-4 py-2.5 flex flex-wrap items-center justify-between gap-2 text-xs text-emerald-950">
+                <span>
+                  Existem <strong>{pendingSyncCount}</strong> alteração(ões) pendente(s) para envio ao banco de dados.
+                </span>
+                <button
+                  type="button"
+                  disabled={cloudBusy}
+                  onClick={() => void handleSyncPendingNow()}
+                  className="px-3 py-1.5 bg-[#006a4f] hover:bg-[#205d39] text-white font-semibold rounded-lg disabled:opacity-60"
+                >
+                  {cloudBusy ? 'Sincronizando...' : `Sincronizar Agora (${pendingSyncCount})`}
+                </button>
+              </div>
+            )}
+
+            {lastFirestoreError && (
+              <div className="bg-red-50 border border-red-200 rounded-xl px-4 py-2 text-xs text-red-800">
+                <strong>Aviso do banco de dados:</strong> {lastFirestoreError}
+              </div>
+            )}
+
+            {cloudFeedback && (
+              <div className="bg-stone-100 border border-stone-200 rounded-xl px-4 py-2 flex items-center justify-between gap-2 text-xs text-stone-800">
+                <span>{cloudFeedback}</span>
+                <button
+                  type="button"
+                  onClick={() => setCloudFeedback(null)}
+                  className="font-semibold underline"
+                >
+                  Fechar
+                </button>
+              </div>
+            )}
+          </div>
+        )}
 
         <main className="flex-1 p-4 md:p-6 max-w-[1400px] w-full mx-auto">
           {renderContent()}

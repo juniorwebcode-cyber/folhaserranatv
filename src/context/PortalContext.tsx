@@ -1,4 +1,4 @@
-import React, { createContext, useCallback, useContext, useEffect, useState } from 'react';
+import React, { createContext, useCallback, useContext, useEffect, useRef, useState } from 'react';
 import { onAuthStateChanged, signInWithPopup, signOut, type User } from 'firebase/auth';
 import {
   collection,
@@ -6,7 +6,6 @@ import {
   doc,
   getDocs,
   limit,
-  onSnapshot,
   query,
   setDoc,
   where,
@@ -47,6 +46,7 @@ import type {
   CommentItem,
   CommercialLead,
   Company,
+  ContactMessage,
   JobVacancy,
   MediaAsset,
   MenuItem,
@@ -66,7 +66,6 @@ import type {
   TourismSpot,
   UserProfile,
   VideoItem,
-  ContactMessage,
 } from '../types/portal';
 import { useRadio } from './RadioContext';
 
@@ -110,13 +109,96 @@ export interface PortalState {
   analyticsEvents: AnalyticsEvent[];
 }
 
+interface PendingDeleteEntry {
+  collectionName: string;
+  stateKey: keyof PortalState;
+  id: string;
+}
+
+interface SyncMetaDoc {
+  id: string;
+  seededSlices?: string[];
+  deletedBySlice?: Record<string, string[]>;
+  updatedAt?: string;
+}
+
 const LOCAL_STATE_KEY = 'fstv_portal_local_overrides_v1';
 const LOCAL_PENDING_SYNC_KEY = 'fstv_pending_firestore_sync_v1';
+const LOCAL_PENDING_DELETES_KEY = 'fstv_pending_firestore_deletes_v1';
+const LOCAL_DELETED_TOMBSTONES_KEY = 'fstv_deleted_tombstones_v1';
+const LOCAL_SEEDED_SLICES_KEY = 'fstv_seeded_slices_v1';
 const FIRESTORE_CACHE_KEY = 'fstv_firestore_cache_v1';
 const SYNC_CHANNEL_NAME = 'fstv_portal_sync';
 const NEWS_CACHE_TTL_MS = 60 * 1000;
 const CATALOG_CACHE_TTL_MS = 10 * 60 * 1000;
 const ADMIN_CACHE_TTL_MS = 3 * 60 * 1000;
+
+const COLLECTION_FOR_SLICE: Partial<Record<keyof PortalState, string>> = {
+  news: 'news',
+  categories: 'categories',
+  media: 'media',
+  videos: 'videos',
+  radioPrograms: 'radio_programs',
+  socialLinks: 'social_links',
+  companies: 'companies',
+  advertisements: 'advertisements',
+  plans: 'plans',
+  subscriptions: 'subscriptions',
+  payments: 'payments',
+  jobs: 'job_vacancies',
+  resumes: 'resumes',
+  tourism: 'tourism',
+  restaurants: 'restaurants',
+  menus: 'menus',
+  classifieds: 'classifieds',
+  banners: 'banners',
+  contacts: 'contacts',
+  commercialLeads: 'commercial_leads',
+  comments: 'comments',
+  publicServices: 'public_services',
+  users: 'users',
+  roles: 'roles',
+  permissions: 'permissions',
+};
+
+const DEFAULT_ARRAY_SLICES: Partial<Record<keyof PortalState, unknown[]>> = {
+  news: DEFAULT_NEWS,
+  categories: DEFAULT_CATEGORIES,
+  videos: DEFAULT_VIDEOS,
+  radioPrograms: DEFAULT_RADIO_PROGRAMS,
+  socialLinks: DEFAULT_SOCIAL_LINKS,
+  companies: DEFAULT_COMPANIES,
+  plans: DEFAULT_PLANS,
+  jobs: DEFAULT_JOBS,
+  tourism: DEFAULT_TOURISM,
+  restaurants: DEFAULT_RESTAURANTS,
+  menus: DEFAULT_MENUS,
+  classifieds: DEFAULT_CLASSIFIEDS,
+  banners: DEFAULT_BANNERS,
+  publicServices: DEFAULT_PUBLIC_SERVICES,
+};
+
+// Collections that always reflect Firestore directly once the database has been initialized,
+// even when they currently have 0 active/published documents.
+const DIRECT_FIRESTORE_EMPTY_ALLOWED_SLICES = new Set<keyof PortalState>([
+  'news',
+  'categories',
+  'media',
+  'companies',
+  'advertisements',
+  'plans',
+  'subscriptions',
+  'payments',
+  'jobs',
+  'resumes',
+  'banners',
+  'contacts',
+  'commercialLeads',
+  'comments',
+  'users',
+  'roles',
+  'permissions',
+]);
 
 interface FirestoreCacheStore {
   newsFetchedAt?: number;
@@ -277,6 +359,21 @@ function writeLocalOverride<K extends keyof PortalState>(key: K, value: PortalSt
   }
 }
 
+function removeLocalOverrideKey(key: keyof PortalState): void {
+  try {
+    if (typeof window === 'undefined') return;
+    const raw = localStorage.getItem(LOCAL_STATE_KEY);
+    if (!raw) return;
+    const map = JSON.parse(raw) as Record<string, unknown>;
+    if (key in map) {
+      delete map[key as string];
+      localStorage.setItem(LOCAL_STATE_KEY, JSON.stringify(map));
+    }
+  } catch {
+    // ignore storage errors
+  }
+}
+
 function readPendingSyncKeys(): Set<string> {
   try {
     if (typeof window === 'undefined') return new Set();
@@ -299,13 +396,157 @@ function markPendingSyncKey(key: keyof PortalState): void {
   }
 }
 
-function clearPendingSyncKeys(): void {
+function removePendingSyncKey(key: keyof PortalState): void {
   try {
     if (typeof window === 'undefined') return;
-    localStorage.removeItem(LOCAL_PENDING_SYNC_KEY);
+    const current = readPendingSyncKeys();
+    if (current.delete(String(key))) {
+      localStorage.setItem(LOCAL_PENDING_SYNC_KEY, JSON.stringify(Array.from(current)));
+    }
   } catch {
     // ignore storage errors
   }
+}
+
+function readPendingDeletes(): PendingDeleteEntry[] {
+  try {
+    if (typeof window === 'undefined') return [];
+    const raw = localStorage.getItem(LOCAL_PENDING_DELETES_KEY);
+    const parsed = raw ? (JSON.parse(raw) as PendingDeleteEntry[]) : [];
+    return Array.isArray(parsed) ? parsed.filter((x) => x && x.collectionName && x.id) : [];
+  } catch {
+    return [];
+  }
+}
+
+function addPendingDelete(entry: PendingDeleteEntry): void {
+  try {
+    if (typeof window === 'undefined') return;
+    const current = readPendingDeletes().filter(
+      (x) => !(x.collectionName === entry.collectionName && x.id === entry.id)
+    );
+    current.push(entry);
+    localStorage.setItem(LOCAL_PENDING_DELETES_KEY, JSON.stringify(current));
+  } catch {
+    // ignore storage errors
+  }
+}
+
+function removePendingDelete(collectionName: string, id: string): void {
+  try {
+    if (typeof window === 'undefined') return;
+    const current = readPendingDeletes().filter(
+      (x) => !(x.collectionName === collectionName && x.id === id)
+    );
+    localStorage.setItem(LOCAL_PENDING_DELETES_KEY, JSON.stringify(current));
+  } catch {
+    // ignore storage errors
+  }
+}
+
+function clearPendingSyncState(): void {
+  try {
+    if (typeof window === 'undefined') return;
+    localStorage.removeItem(LOCAL_PENDING_SYNC_KEY);
+    localStorage.removeItem(LOCAL_PENDING_DELETES_KEY);
+  } catch {
+    // ignore storage errors
+  }
+}
+
+function readDeletedTombstones(): Record<string, string[]> {
+  try {
+    if (typeof window === 'undefined') return {};
+    const raw = localStorage.getItem(LOCAL_DELETED_TOMBSTONES_KEY);
+    if (!raw) return {};
+    const parsed = JSON.parse(raw) as Record<string, string[]>;
+    return parsed && typeof parsed === 'object' ? parsed : {};
+  } catch {
+    return {};
+  }
+}
+
+function addDeletedTombstone(stateKey: keyof PortalState, id: string): Record<string, string[]> {
+  const current = readDeletedTombstones();
+  const list = Array.isArray(current[stateKey]) ? current[stateKey] : [];
+  if (!list.includes(id)) {
+    current[stateKey] = [...list, id].slice(-250);
+  }
+  try {
+    if (typeof window !== 'undefined') {
+      localStorage.setItem(LOCAL_DELETED_TOMBSTONES_KEY, JSON.stringify(current));
+    }
+  } catch {
+    // ignore storage errors
+  }
+  return current;
+}
+
+function removeDeletedTombstone(stateKey: keyof PortalState, id: string): Record<string, string[]> {
+  const current = readDeletedTombstones();
+  const list = Array.isArray(current[stateKey]) ? current[stateKey] : [];
+  if (list.includes(id)) {
+    current[stateKey] = list.filter((item) => item !== id);
+    try {
+      if (typeof window !== 'undefined') {
+        localStorage.setItem(LOCAL_DELETED_TOMBSTONES_KEY, JSON.stringify(current));
+      }
+    } catch {
+      // ignore storage errors
+    }
+  }
+  return current;
+}
+
+function writeDeletedTombstonesMap(next: Record<string, string[]>): void {
+  try {
+    if (typeof window !== 'undefined') {
+      localStorage.setItem(LOCAL_DELETED_TOMBSTONES_KEY, JSON.stringify(next));
+    }
+  } catch {
+    // ignore storage errors
+  }
+}
+
+function readSeededSlices(): Set<string> {
+  try {
+    if (typeof window === 'undefined') return new Set();
+    const raw = localStorage.getItem(LOCAL_SEEDED_SLICES_KEY);
+    const parsed = raw ? (JSON.parse(raw) as string[]) : [];
+    return new Set(Array.isArray(parsed) ? parsed : []);
+  } catch {
+    return new Set();
+  }
+}
+
+function addSeededSlices(keys: Array<keyof PortalState | string>): Set<string> {
+  const current = readSeededSlices();
+  keys.forEach((k) => current.add(String(k)));
+  try {
+    if (typeof window !== 'undefined') {
+      localStorage.setItem(LOCAL_SEEDED_SLICES_KEY, JSON.stringify(Array.from(current)));
+    }
+  } catch {
+    // ignore storage errors
+  }
+  return current;
+}
+
+function filterOutTombstones<T extends { id?: string }>(
+  list: T[],
+  stateKey: keyof PortalState,
+  tombstonesMap?: Record<string, string[]>
+): T[] {
+  const map = tombstonesMap || readDeletedTombstones();
+  const deleted = new Set(map[stateKey] || []);
+  if (deleted.size === 0) return list;
+  return list.filter((item) => !item?.id || !deleted.has(item.id));
+}
+
+function countPendingItems(): number {
+  const keys = readPendingSyncKeys();
+  const deletes = readPendingDeletes();
+  return keys.size + deletes.length;
 }
 
 function broadcastSliceUpdate(key: keyof PortalState, value: unknown): void {
@@ -355,99 +596,119 @@ function hydrateCompanyDefaults(list: Company[]): Company[] {
   });
 }
 
+function normalizeSettingsDoc(raw?: Partial<PortalSettings> | null): PortalSettings {
+  const merged = { ...DEFAULT_SETTINGS, ...(raw || {}) };
+  return {
+    ...merged,
+    logoUrl: resolveBrandLogoUrl(merged.logoUrl),
+    email: resolveOfficialEmail(merged.email),
+    pixKey: resolvePixKey(merged.pixKey),
+    pixHolder: resolvePixHolder(merged.pixHolder),
+  };
+}
+
+function getInitialArraySlice<T extends { id?: string }>(
+  key: keyof PortalState,
+  fallback: T[],
+  legacyStorageKey?: string
+): T[] {
+  const tombstones = readDeletedTombstones();
+  const seeded = readSeededSlices();
+  const overridden = readLocalOverride(key);
+  if (Array.isArray(overridden)) {
+    return filterOutTombstones(overridden as unknown as T[], key, tombstones);
+  }
+  const cached = readFirestoreCacheSlice(key);
+  if (Array.isArray(cached)) {
+    if (cached.length > 0 || seeded.has(String(key))) {
+      return filterOutTombstones(cached as unknown as T[], key, tombstones);
+    }
+  }
+  if (legacyStorageKey && typeof window !== 'undefined') {
+    try {
+      const legacy = localStorage.getItem(legacyStorageKey);
+      if (legacy) {
+        const parsed = JSON.parse(legacy);
+        if (Array.isArray(parsed)) {
+          return filterOutTombstones(parsed as T[], key, tombstones);
+        }
+      }
+    } catch {
+      // ignore legacy parse errors
+    }
+  }
+  return seeded.has(String(key)) ? [] : filterOutTombstones(fallback, key, tombstones);
+}
+
 const INITIAL_PORTAL_STATE: PortalState = {
   news: (() => {
+    const tombstones = readDeletedTombstones();
+    const seeded = readSeededSlices();
     const localNews = readLocalOverride('news');
     const cachedNews = readFirestoreCacheSlice('news');
-    if (Array.isArray(localNews) && localNews.length > 0 && Array.isArray(cachedNews) && cachedNews.length > 0) {
-      return mergeNewsLists(
+    if (Array.isArray(localNews)) {
+      const cleanedLocal = filterOutTombstones(
         localNews.map((n) => normalizeNewsArticle(n as unknown as Record<string, unknown>)),
-        cachedNews.map((n) => normalizeNewsArticle(n as unknown as Record<string, unknown>))
+        'news',
+        tombstones
       );
-    }
-    const source =
-      Array.isArray(localNews) && localNews.length > 0
-        ? localNews
-        : Array.isArray(cachedNews) && cachedNews.length > 0
-        ? cachedNews
-        : DEFAULT_NEWS;
-    return sortNewsNewestFirst(
-      source.map((n) => normalizeNewsArticle(n as unknown as Record<string, unknown>))
-    );
-  })(),
-  categories: readLocalOverride('categories') ?? readFirestoreCacheSlice('categories') ?? DEFAULT_CATEGORIES,
-  media: readLocalOverride('media') ?? readFirestoreCacheSlice('media') ?? [],
-  videos: readLocalOverride('videos') ?? readFirestoreCacheSlice('videos') ?? DEFAULT_VIDEOS,
-  radioSettings: readLocalOverride('radioSettings') ?? readFirestoreCacheSlice('radioSettings') ?? DEFAULT_RADIO_SETTINGS,
-  radioPrograms: readLocalOverride('radioPrograms') ?? readFirestoreCacheSlice('radioPrograms') ?? DEFAULT_RADIO_PROGRAMS,
-  socialLinks: readLocalOverride('socialLinks') ?? readFirestoreCacheSlice('socialLinks') ?? DEFAULT_SOCIAL_LINKS,
-  companies: (() => {
-    const overridden = readLocalOverride('companies');
-    if (Array.isArray(overridden)) return hydrateCompanyDefaults(overridden);
-    try {
-      const saved =
-        typeof window !== 'undefined' ? localStorage.getItem('fstv_companies_local') : null;
-      if (saved !== null) {
-        const parsed = JSON.parse(saved);
-        if (Array.isArray(parsed)) return hydrateCompanyDefaults(parsed);
+      if (cleanedLocal.length > 0 || seeded.has('news')) {
+        return sortNewsNewestFirst(cleanedLocal);
       }
-    } catch {
-      // ignore local storage read errors
     }
-    return DEFAULT_COMPANIES;
+    if (Array.isArray(cachedNews)) {
+      const cleanedCached = filterOutTombstones(
+        cachedNews.map((n) => normalizeNewsArticle(n as unknown as Record<string, unknown>)),
+        'news',
+        tombstones
+      );
+      if (cleanedCached.length > 0 || seeded.has('news')) {
+        return sortNewsNewestFirst(cleanedCached);
+      }
+    }
+    return seeded.has('news')
+      ? []
+      : sortNewsNewestFirst(
+          filterOutTombstones(DEFAULT_NEWS, 'news', tombstones).map((n) =>
+            normalizeNewsArticle(n as unknown as Record<string, unknown>)
+          )
+        );
   })(),
-  advertisements: readLocalOverride('advertisements') ?? [],
+  categories: getInitialArraySlice('categories', DEFAULT_CATEGORIES),
+  media: getInitialArraySlice('media', []),
+  videos: getInitialArraySlice('videos', DEFAULT_VIDEOS),
+  radioSettings:
+    readLocalOverride('radioSettings') ??
+    readFirestoreCacheSlice('radioSettings') ??
+    DEFAULT_RADIO_SETTINGS,
+  radioPrograms: getInitialArraySlice('radioPrograms', DEFAULT_RADIO_PROGRAMS),
+  socialLinks: getInitialArraySlice('socialLinks', DEFAULT_SOCIAL_LINKS),
+  companies: hydrateCompanyDefaults(
+    getInitialArraySlice('companies', DEFAULT_COMPANIES, 'fstv_companies_local')
+  ),
+  advertisements: getInitialArraySlice('advertisements', []),
   plans: (() => {
-    const overridden = readLocalOverride('plans');
-    if (Array.isArray(overridden) && overridden.length > 0) return resolvePortalPlans(overridden);
-    try {
-      const saved = typeof window !== 'undefined' ? localStorage.getItem('fstv_plans_local') : null;
-      if (saved) {
-        const parsed = JSON.parse(saved);
-        if (Array.isArray(parsed) && parsed.length > 0) return resolvePortalPlans(parsed);
-      }
-    } catch {
-      // ignore local storage read errors
-    }
-    return DEFAULT_PLANS;
+    const seeded = readSeededSlices();
+    const raw = getInitialArraySlice('plans', DEFAULT_PLANS, 'fstv_plans_local');
+    return resolvePortalPlans(raw, seeded.has('plans'));
   })(),
-  subscriptions: [],
-  payments: [],
-  jobs: (() => {
-    const overridden = readLocalOverride('jobs');
-    return Array.isArray(overridden) && overridden.length > 0 ? overridden : DEFAULT_JOBS;
-  })(),
-  resumes: [],
-  tourism: readLocalOverride('tourism') ?? DEFAULT_TOURISM,
-  restaurants: readLocalOverride('restaurants') ?? DEFAULT_RESTAURANTS,
-  menus: readLocalOverride('menus') ?? DEFAULT_MENUS,
-  classifieds: (() => {
-    const overridden = readLocalOverride('classifieds');
-    return Array.isArray(overridden) && overridden.length > 0 ? overridden : DEFAULT_CLASSIFIEDS;
-  })(),
-  banners: readLocalOverride('banners') ?? DEFAULT_BANNERS,
-  contacts: readLocalOverride('contacts') ?? [],
-  commercialLeads: readLocalOverride('commercialLeads') ?? [],
-  comments: readLocalOverride('comments') ?? [],
-  publicServices: (() => {
-    const overridden = readLocalOverride('publicServices');
-    return Array.isArray(overridden) && overridden.length >= DEFAULT_PUBLIC_SERVICES.length
-      ? overridden
-      : DEFAULT_PUBLIC_SERVICES;
-  })(),
-  settings: (() => {
-    const raw = readLocalOverride('settings') ?? DEFAULT_SETTINGS;
-    return {
-      ...raw,
-      logoUrl: resolveBrandLogoUrl(raw.logoUrl),
-      email: resolveOfficialEmail(raw.email),
-      pixKey: resolvePixKey(raw.pixKey),
-      pixHolder: resolvePixHolder(raw.pixHolder),
-    };
-  })(),
-  users: [],
-  roles: [],
-  permissions: [],
+  subscriptions: getInitialArraySlice('subscriptions', []),
+  payments: getInitialArraySlice('payments', []),
+  jobs: getInitialArraySlice('jobs', DEFAULT_JOBS),
+  resumes: getInitialArraySlice('resumes', []),
+  tourism: getInitialArraySlice('tourism', DEFAULT_TOURISM),
+  restaurants: getInitialArraySlice('restaurants', DEFAULT_RESTAURANTS),
+  menus: getInitialArraySlice('menus', DEFAULT_MENUS),
+  classifieds: getInitialArraySlice('classifieds', DEFAULT_CLASSIFIEDS),
+  banners: getInitialArraySlice('banners', DEFAULT_BANNERS),
+  contacts: getInitialArraySlice('contacts', []),
+  commercialLeads: getInitialArraySlice('commercialLeads', []),
+  comments: getInitialArraySlice('comments', []),
+  publicServices: getInitialArraySlice('publicServices', DEFAULT_PUBLIC_SERVICES),
+  settings: normalizeSettingsDoc(readLocalOverride('settings') ?? readFirestoreCacheSlice('settings')),
+  users: getInitialArraySlice('users', []),
+  roles: getInitialArraySlice('roles', []),
+  permissions: getInitialArraySlice('permissions', []),
   auditLogs: [],
   analyticsEvents: [],
 };
@@ -462,11 +723,13 @@ interface PortalContextValue {
   firestoreSeeded: boolean;
   firestoreQuotaExceeded: boolean;
   lastFirestoreError: string | null;
+  pendingSyncCount: number;
   setAdminSession: (session: AdminSessionUser | null) => void;
   signInWithGoogleAdmin: () => Promise<User | null>;
   logoutAll: () => Promise<void>;
   refreshPublicData: (force?: boolean) => Promise<void>;
   refreshAdminData: (force?: boolean) => Promise<void>;
+  syncPendingToCloudNow: () => Promise<{ synced: number; failed: number }>;
   saveItem: <T extends { id?: string }>(
     collectionName: string,
     stateKey: keyof PortalState,
@@ -515,7 +778,23 @@ export const PortalProvider: React.FC<{ children: React.ReactNode }> = ({ childr
   const [firestoreSeeded, setFirestoreSeeded] = useState(false);
   const [firestoreQuotaExceeded, setFirestoreQuotaExceeded] = useState(false);
   const [lastFirestoreError, setLastFirestoreError] = useState<string | null>(null);
+  const [pendingSyncCount, setPendingSyncCount] = useState<number>(() => countPendingItems());
   const { setSettings: setRadioContextSettings, registerTracker } = useRadio();
+
+  const stateRef = useRef<PortalState>(state);
+  useEffect(() => {
+    stateRef.current = state;
+  }, [state]);
+
+  const firestoreLiveLoadedRef = useRef<Set<keyof PortalState>>(new Set());
+  const adminTokenRef = useRef<string>('');
+  useEffect(() => {
+    adminTokenRef.current = adminSession?.token || '';
+  }, [adminSession?.token]);
+
+  const refreshPendingCounter = useCallback(() => {
+    setPendingSyncCount(countPendingItems());
+  }, []);
 
   const setAdminSession = useCallback((session: AdminSessionUser | null) => {
     setAdminSessionState(session);
@@ -551,89 +830,182 @@ export const PortalProvider: React.FC<{ children: React.ReactNode }> = ({ childr
     []
   );
 
+  const pushServerSyncSlices = useCallback(async (slices: Record<string, unknown>) => {
+    try {
+      const headers: Record<string, string> = { 'Content-Type': 'application/json' };
+      const token = adminTokenRef.current;
+      if (token) {
+        headers.Authorization = `Bearer ${token}`;
+      }
+      await fetch('/api/portal-sync', {
+        method: 'POST',
+        credentials: 'include',
+        headers,
+        body: JSON.stringify({ slices }),
+      });
+    } catch {
+      // ignore network errors during background sync
+    }
+  }, []);
+
   const pushServerSyncSlice = useCallback(
     async (key: keyof PortalState, value: unknown) => {
-      try {
-        const headers: Record<string, string> = { 'Content-Type': 'application/json' };
-        if (adminSession?.token) {
-          headers.Authorization = `Bearer ${adminSession.token}`;
-        }
-        await fetch('/api/portal-sync', {
-          method: 'POST',
-          credentials: 'include',
-          headers,
-          body: JSON.stringify({ slices: { [key]: value } }),
-        });
-      } catch {
-        // ignore network errors during background sync
-      }
+      await pushServerSyncSlices({
+        [key]: value,
+        __tombstones: readDeletedTombstones(),
+        __seededSlices: Array.from(readSeededSlices()),
+      });
     },
-    [adminSession?.token]
+    [pushServerSyncSlices]
   );
 
-  const flushPendingOverridesToFirestore = useCallback(async () => {
-    if (!auth.currentUser) return;
-    const pending = readPendingSyncKeys();
-    if (pending.size === 0) return;
+  const persistSyncMetaToFirestore = useCallback(
+    async (seededKeys: Set<string>, tombstones: Record<string, string[]>) => {
+      if (!auth.currentUser) return;
+      try {
+        await setDoc(
+          doc(db, 'settings', 'sync_meta'),
+          {
+            seededSlices: Array.from(seededKeys),
+            deletedBySlice: tombstones,
+            updatedAt: new Date().toISOString(),
+          },
+          { merge: true }
+        );
+      } catch {
+        // non-blocking metadata sync
+      }
+    },
+    []
+  );
+
+  // When an admin creates/edits/deletes in a collection that was still displaying unseeded DEFAULT_* items,
+  // materialize the remaining visible items into Firestore so edits/deletes stick across all devices.
+  const ensureSliceMaterializedInFirestore = useCallback(
+    async (stateKey: keyof PortalState, listSnapshot: Array<{ id?: string }>) => {
+      if (!auth.currentUser) return;
+      const colName = COLLECTION_FOR_SLICE[stateKey];
+      if (!colName) return;
+      const seeded = readSeededSlices();
+      if (seeded.has(String(stateKey))) return;
+
+      const defaults = DEFAULT_ARRAY_SLICES[stateKey];
+      if (Array.isArray(defaults) && defaults.length > 0 && listSnapshot.length > 0) {
+        const itemsToSeed = listSnapshot.filter((x) => x && x.id);
+        for (let i = 0; i < itemsToSeed.length; i += 400) {
+          const chunk = itemsToSeed.slice(i, i + 400);
+          const batch = writeBatch(db);
+          chunk.forEach((entry) => {
+            const clean = sanitizeFirestorePayload(entry as unknown as Record<string, unknown>);
+            batch.set(doc(db, colName, entry.id!), clean, { merge: true });
+          });
+          await batch.commit();
+        }
+      }
+      const nextSeeded = addSeededSlices([stateKey]);
+      await persistSyncMetaToFirestore(nextSeeded, readDeletedTombstones());
+    },
+    [persistSyncMetaToFirestore]
+  );
+
+  const flushPendingOverridesToFirestore = useCallback(async (): Promise<{
+    synced: number;
+    failed: number;
+  }> => {
+    if (!auth.currentUser) {
+      return { synced: 0, failed: countPendingItems() };
+    }
+
+    const pendingKeys = readPendingSyncKeys();
+    const pendingDeletes = readPendingDeletes();
+    if (pendingKeys.size === 0 && pendingDeletes.length === 0) {
+      return { synced: 0, failed: 0 };
+    }
 
     const overrides = readLocalOverridesMap();
-    const mapping: Partial<Record<keyof PortalState, string>> = {
-      news: 'news',
-      categories: 'categories',
-      media: 'media',
-      videos: 'videos',
-      radioPrograms: 'radio_programs',
-      socialLinks: 'social_links',
-      companies: 'companies',
-      advertisements: 'advertisements',
-      plans: 'plans',
-      jobs: 'job_vacancies',
-      tourism: 'tourism',
-      restaurants: 'restaurants',
-      menus: 'menus',
-      classifieds: 'classifieds',
-      banners: 'banners',
-      publicServices: 'public_services',
-      comments: 'comments',
-    };
+    let synced = 0;
+    let failed = 0;
 
     try {
-      const batch = writeBatch(db);
-      let ops = 0;
+      const ops: Array<
+        | { type: 'set'; col: string; id: string; data: Record<string, unknown> }
+        | { type: 'delete'; col: string; id: string }
+      > = [];
 
-      for (const keyStr of pending) {
+      for (const delEntry of pendingDeletes) {
+        ops.push({ type: 'delete', col: delEntry.collectionName, id: delEntry.id });
+      }
+
+      for (const keyStr of pendingKeys) {
         const key = keyStr as keyof PortalState;
         if (key === 'settings' && overrides.settings) {
-          const clean = sanitizeFirestorePayload(overrides.settings as unknown as Record<string, unknown>);
-          batch.set(doc(db, 'settings', 'default'), clean, { merge: true });
-          ops++;
+          ops.push({
+            type: 'set',
+            col: 'settings',
+            id: 'default',
+            data: sanitizeFirestorePayload(overrides.settings as unknown as Record<string, unknown>),
+          });
         } else if (key === 'radioSettings' && overrides.radioSettings) {
-          const clean = sanitizeFirestorePayload(overrides.radioSettings as unknown as Record<string, unknown>);
-          batch.set(doc(db, 'radio_settings', 'default'), clean, { merge: true });
-          ops++;
+          ops.push({
+            type: 'set',
+            col: 'radio_settings',
+            id: 'default',
+            data: sanitizeFirestorePayload(
+              overrides.radioSettings as unknown as Record<string, unknown>
+            ),
+          });
         } else {
-          const colName = mapping[key];
+          const colName = COLLECTION_FOR_SLICE[key];
           const list = overrides[key];
           if (colName && Array.isArray(list)) {
-            for (const entry of list.slice(0, 60)) {
+            for (const entry of list) {
               const item = entry as { id?: string };
               if (!item?.id) continue;
-              const clean = sanitizeFirestorePayload(item as unknown as Record<string, unknown>);
-              batch.set(doc(db, colName, item.id), clean, { merge: true });
-              ops++;
+              ops.push({
+                type: 'set',
+                col: colName,
+                id: item.id,
+                data: sanitizeFirestorePayload(item as unknown as Record<string, unknown>),
+              });
             }
           }
         }
       }
 
-      if (ops > 0) {
+      for (let i = 0; i < ops.length; i += 400) {
+        const chunk = ops.slice(i, i + 400);
+        const batch = writeBatch(db);
+        for (const op of chunk) {
+          if (op.type === 'set') {
+            batch.set(doc(db, op.col, op.id), op.data, { merge: true });
+          } else {
+            batch.delete(doc(db, op.col, op.id));
+          }
+        }
         await batch.commit();
+        synced += chunk.length;
       }
-      clearPendingSyncKeys();
+
+      const nextSeeded = addSeededSlices(Array.from(pendingKeys));
+      await persistSyncMetaToFirestore(nextSeeded, readDeletedTombstones());
+
+      clearPendingSyncState();
+      setFirestoreQuotaExceeded(false);
+      setLastFirestoreError(null);
+      refreshPendingCounter();
+      return { synced, failed: 0 };
     } catch (err) {
-      console.warn('Sincronização pendente Firestore:', err instanceof Error ? err.message : err);
+      failed = countPendingItems();
+      const msg = err instanceof Error ? err.message : String(err);
+      if (isQuotaExceededError(err)) {
+        setFirestoreQuotaExceeded(true);
+      }
+      setLastFirestoreError(msg);
+      console.warn('Sincronização pendente Firestore:', msg);
+      refreshPendingCounter();
+      return { synced, failed };
     }
-  }, []);
+  }, [persistSyncMetaToFirestore, refreshPendingCounter]);
 
   const refreshPublicData = useCallback(
     async (force = false) => {
@@ -641,24 +1013,81 @@ export const PortalProvider: React.FC<{ children: React.ReactNode }> = ({ childr
       try {
         const cache = readFirestoreCacheStore();
         const now = Date.now();
+        const pendingKeys = readPendingSyncKeys();
+        const localTombstones = readDeletedTombstones();
+        const localSeeded = readSeededSlices();
+
         const newsFresh =
           !force &&
           typeof cache.newsFetchedAt === 'number' &&
           now - cache.newsFetchedAt < NEWS_CACHE_TTL_MS &&
-          Array.isArray(cache.slices.news) &&
-          cache.slices.news.length > 0;
+          Array.isArray(cache.slices.news);
         const catalogFresh =
           !force &&
           typeof cache.catalogFetchedAt === 'number' &&
-          now - cache.catalogFetchedAt < CATALOG_CACHE_TTL_MS;
+          now - cache.catalogFetchedAt < CATALOG_CACHE_TTL_MS &&
+          Boolean(cache.slices.categories || cache.slices.settings);
 
         if (newsFresh && catalogFresh) {
+          const cachedRadio =
+            !pendingKeys.has('radioSettings') && cache.slices.radioSettings
+              ? cache.slices.radioSettings
+              : readLocalOverride('radioSettings') || DEFAULT_RADIO_SETTINGS;
+          setRadioContextSettings(cachedRadio);
+
+          setState((prev) => {
+            const pickSlice = <T extends { id?: string }>(
+              key: keyof PortalState,
+              current: T[],
+              post?: (arr: T[]) => T[]
+            ): T[] => {
+              const override = pendingKeys.has(String(key)) ? readLocalOverride(key) : null;
+              const raw = Array.isArray(override)
+                ? (override as unknown as T[])
+                : Array.isArray(cache.slices[key])
+                ? (cache.slices[key] as unknown as T[])
+                : current;
+              const clean = filterOutTombstones(raw, key, localTombstones);
+              return post ? post(clean) : clean;
+            };
+
+            return {
+              ...prev,
+              news: pickSlice('news', prev.news, (list) =>
+                sortNewsNewestFirst(
+                  list.map((n) => normalizeNewsArticle(n as unknown as Record<string, unknown>))
+                )
+              ),
+              categories: pickSlice('categories', prev.categories),
+              videos: pickSlice('videos', prev.videos),
+              radioSettings: cachedRadio,
+              radioPrograms: pickSlice('radioPrograms', prev.radioPrograms),
+              socialLinks: pickSlice('socialLinks', prev.socialLinks),
+              companies: pickSlice('companies', prev.companies, hydrateCompanyDefaults),
+              advertisements: pickSlice('advertisements', prev.advertisements),
+              plans: pickSlice('plans', prev.plans, (arr) =>
+                resolvePortalPlans(arr, localSeeded.has('plans'))
+              ),
+              jobs: pickSlice('jobs', prev.jobs),
+              tourism: pickSlice('tourism', prev.tourism),
+              restaurants: pickSlice('restaurants', prev.restaurants),
+              menus: pickSlice('menus', prev.menus),
+              classifieds: pickSlice('classifieds', prev.classifieds),
+              banners: pickSlice('banners', prev.banners),
+              publicServices: pickSlice('publicServices', prev.publicServices),
+              settings:
+                !pendingKeys.has('settings') && cache.slices.settings
+                  ? normalizeSettingsDoc(cache.slices.settings)
+                  : normalizeSettingsDoc(readLocalOverride('settings') || prev.settings),
+              comments: pickSlice('comments', prev.comments),
+            };
+          });
           setLoadingData(false);
           return;
         }
 
         const newsRes = newsFresh
-          ? { docs: cache.slices.news || [], ok: true }
+          ? { docs: (cache.slices.news || []) as unknown as Record<string, unknown>[], ok: true }
           : await fetchCollectionSafe<Record<string, unknown>>('news', [
               where('status', '==', 'published'),
               limit(100),
@@ -667,6 +1096,7 @@ export const PortalProvider: React.FC<{ children: React.ReactNode }> = ({ childr
         if (newsRes.ok) {
           setFirestoreQuotaExceeded(false);
           setLastFirestoreError(null);
+          firestoreLiveLoadedRef.current.add('news');
         }
 
         const normalizedNewsDocs = newsRes.docs.map((docItem) =>
@@ -689,7 +1119,10 @@ export const PortalProvider: React.FC<{ children: React.ReactNode }> = ({ childr
         let bannerDocs = cache.slices.banners || [];
         let srvDocs = cache.slices.publicServices || [];
         let settingsDocs = cache.slices.settings ? [cache.slices.settings] : [];
+        let syncMetaDoc: SyncMetaDoc | null = null;
         let commentDocs = cache.slices.comments || [];
+
+        const sliceReadOk: Partial<Record<keyof PortalState, boolean>> = {};
         let catalogReadOk = false;
 
         if (!catalogFresh) {
@@ -727,64 +1160,106 @@ export const PortalProvider: React.FC<{ children: React.ReactNode }> = ({ childr
             fetchCollectionSafe<ClassifiedAd>('classifieds', [where('status', '==', 'active'), limit(50)]),
             fetchCollectionSafe<Banner>('banners', [where('active', '==', true), limit(20)]),
             fetchCollectionSafe<PublicService>('public_services', [where('active', '==', true), limit(40)]),
-            fetchCollectionSafe<PortalSettings>('settings', [limit(3)]),
+            fetchCollectionSafe<Record<string, unknown>>('settings', [limit(5)]),
             fetchCollectionSafe<CommentItem>('comments', [where('status', '==', 'approved'), limit(60)]),
           ]);
 
           catalogReadOk = cRes.ok || stRes.ok || coRes.ok;
+          const markOk = (k: keyof PortalState, ok: boolean) => {
+            sliceReadOk[k] = ok;
+            if (ok) firestoreLiveLoadedRef.current.add(k);
+          };
+
+          markOk('categories', cRes.ok);
           if (cRes.ok) catDocs = cRes.docs;
+
+          markOk('videos', vRes.ok);
           if (vRes.ok) vidDocs = vRes.docs;
+
+          markOk('radioSettings', rsRes.ok);
           if (rsRes.ok) radioSetDocs = rsRes.docs;
+
+          markOk('radioPrograms', rpRes.ok);
           if (rpRes.ok) radioProgDocs = rpRes.docs;
+
+          markOk('socialLinks', soRes.ok);
           if (soRes.ok) socialDocs = soRes.docs;
+
+          markOk('companies', coRes.ok);
           if (coRes.ok) compDocs = coRes.docs;
+
+          markOk('advertisements', adRes.ok);
           if (adRes.ok) adDocs = adRes.docs;
+
+          markOk('plans', plRes.ok);
           if (plRes.ok) planDocs = plRes.docs;
+
+          markOk('jobs', jbRes.ok);
           if (jbRes.ok) jobDocs = jbRes.docs;
+
+          markOk('tourism', trRes.ok);
           if (trRes.ok) tourDocs = trRes.docs;
+
+          markOk('restaurants', rtRes.ok);
           if (rtRes.ok) restDocs = rtRes.docs;
+
+          markOk('menus', mnRes.ok);
           if (mnRes.ok) menuDocs = mnRes.docs;
+
+          markOk('classifieds', clRes.ok);
           if (clRes.ok) classDocs = clRes.docs;
+
+          markOk('banners', bnRes.ok);
           if (bnRes.ok) bannerDocs = bnRes.docs;
+
+          markOk('publicServices', svRes.ok);
           if (svRes.ok) srvDocs = svRes.docs;
-          if (stRes.ok) settingsDocs = stRes.docs;
+
+          markOk('settings', stRes.ok);
+          if (stRes.ok) {
+            const rawSyncMeta = stRes.docs.find((d) => d.id === 'sync_meta');
+            if (rawSyncMeta) syncMetaDoc = rawSyncMeta as unknown as SyncMetaDoc;
+            const mainSettings =
+              stRes.docs.find((d) => d.id === 'default') ||
+              stRes.docs.find((d) => d.id !== 'sync_meta');
+            settingsDocs = mainSettings ? [mainSettings as unknown as PortalSettings] : [];
+          }
+
+          markOk('comments', cmRes.ok);
           if (cmRes.ok) commentDocs = cmRes.docs;
         }
 
-        const cacheUpdate: Partial<PortalState> = {};
-        if (newsRes.ok && normalizedNewsDocs.length > 0) {
-          cacheUpdate.news = sortNewsNewestFirst(normalizedNewsDocs);
-        }
-        if (catalogReadOk) {
-          if (catDocs.length > 0) cacheUpdate.categories = catDocs;
-          if (vidDocs.length > 0) cacheUpdate.videos = vidDocs;
-          if (radioSetDocs[0]) cacheUpdate.radioSettings = radioSetDocs[0];
-          if (radioProgDocs.length > 0) cacheUpdate.radioPrograms = radioProgDocs;
-          if (socialDocs.length > 0) cacheUpdate.socialLinks = socialDocs;
-          if (compDocs.length > 0) cacheUpdate.companies = hydrateCompanyDefaults(compDocs);
-          if (adDocs.length > 0) cacheUpdate.advertisements = adDocs;
-          if (planDocs.length > 0) cacheUpdate.plans = resolvePortalPlans(planDocs);
-          if (jobDocs.length > 0) cacheUpdate.jobs = jobDocs;
-          if (tourDocs.length > 0) cacheUpdate.tourism = tourDocs;
-          if (restDocs.length > 0) cacheUpdate.restaurants = restDocs;
-          if (menuDocs.length > 0) cacheUpdate.menus = menuDocs;
-          if (classDocs.length > 0) cacheUpdate.classifieds = classDocs;
-          if (bannerDocs.length > 0) cacheUpdate.banners = bannerDocs;
-          if (srvDocs.length > 0) cacheUpdate.publicServices = srvDocs;
-          if (settingsDocs[0]) cacheUpdate.settings = settingsDocs[0];
-          if (commentDocs.length > 0) cacheUpdate.comments = commentDocs;
-        }
-        if (Object.keys(cacheUpdate).length > 0 || newsRes.ok || catalogReadOk) {
-          writeFirestoreCacheSlices(cacheUpdate, {
-            ...(newsRes.ok ? { newsFetchedAt: now } : {}),
-            ...(catalogReadOk ? { catalogFetchedAt: now } : {}),
-          });
+        // Merge tombstones and seeded slice markers from Firestore sync_meta + localStorage
+        const mergedTombstones: Record<string, string[]> = { ...localTombstones };
+        if (syncMetaDoc?.deletedBySlice) {
+          for (const [sliceKey, ids] of Object.entries(syncMetaDoc.deletedBySlice)) {
+            if (!Array.isArray(ids)) continue;
+            mergedTombstones[sliceKey] = Array.from(
+              new Set([...(mergedTombstones[sliceKey] || []), ...ids])
+            );
+          }
+          writeDeletedTombstonesMap(mergedTombstones);
         }
 
-        const pendingKeys = readPendingSyncKeys();
+        const mergedSeeded = new Set<string>(localSeeded);
+        if (Array.isArray(syncMetaDoc?.seededSlices)) {
+          syncMetaDoc.seededSlices.forEach((s) => mergedSeeded.add(s));
+        }
+
         const hasFirestoreContent =
-          normalizedNewsDocs.length > 0 || catDocs.length > 0 || settingsDocs.length > 0;
+          normalizedNewsDocs.length > 0 ||
+          catDocs.length > 0 ||
+          settingsDocs.length > 0 ||
+          Boolean(syncMetaDoc);
         setFirestoreSeeded(hasFirestoreContent);
+
+        if (mergedSeeded.size > 0) {
+          addSeededSlices(Array.from(mergedSeeded));
+        }
+
+        const isManagedSlice = (k: keyof PortalState): boolean =>
+          mergedSeeded.has(String(k)) ||
+          (hasFirestoreContent && DIRECT_FIRESTORE_EMPTY_ALLOWED_SLICES.has(k));
 
         const resolvedRadio =
           !pendingKeys.has('radioSettings') && radioSetDocs[0]
@@ -794,58 +1269,99 @@ export const PortalProvider: React.FC<{ children: React.ReactNode }> = ({ childr
 
         const localNewsOverride = readLocalOverride('news');
 
+        const cacheUpdate: Partial<PortalState> = {};
+        if (newsRes.ok) {
+          const cleanNews = filterOutTombstones(normalizedNewsDocs, 'news', mergedTombstones);
+          if (cleanNews.length > 0 || isManagedSlice('news')) {
+            cacheUpdate.news = sortNewsNewestFirst(cleanNews);
+          }
+        }
+
+        const resolveLiveSlice = <T extends { id?: string }>(
+          key: keyof PortalState,
+          docs: T[],
+          current: T[],
+          post?: (arr: T[]) => T[]
+        ): T[] => {
+          if (pendingKeys.has(String(key))) {
+            const localOv = readLocalOverride(key);
+            if (Array.isArray(localOv)) {
+              const filteredOv = filterOutTombstones(localOv as unknown as T[], key, mergedTombstones);
+              return post ? post(filteredOv) : filteredOv;
+            }
+            return current;
+          }
+          const wasReadOk = catalogFresh || Boolean(sliceReadOk[key]);
+          if (!wasReadOk) return current;
+
+          const filtered = filterOutTombstones(docs, key, mergedTombstones);
+          if (filtered.length > 0 || isManagedSlice(key)) {
+            const finalArr = post ? post(filtered) : filtered;
+            cacheUpdate[key] = finalArr as never;
+            return finalArr;
+          }
+          return current;
+        };
+
         setState((prev) => {
           let nextNews = prev.news;
-          if (newsRes.ok && normalizedNewsDocs.length > 0) {
-            if (pendingKeys.has('news') && Array.isArray(localNewsOverride) && localNewsOverride.length > 0) {
-              nextNews = mergeNewsLists(
+          if (pendingKeys.has('news') && Array.isArray(localNewsOverride)) {
+            nextNews = sortNewsNewestFirst(
+              filterOutTombstones(
                 localNewsOverride.map((n) => normalizeNewsArticle(n as unknown as Record<string, unknown>)),
-                normalizedNewsDocs
-              );
-            } else {
-              nextNews = sortNewsNewestFirst(normalizedNewsDocs);
+                'news',
+                mergedTombstones
+              )
+            );
+          } else if (newsRes.ok) {
+            const cleanedRemote = filterOutTombstones(normalizedNewsDocs, 'news', mergedTombstones);
+            if (cleanedRemote.length > 0 || isManagedSlice('news')) {
+              nextNews = sortNewsNewestFirst(cleanedRemote);
             }
           }
 
-          return {
+          const nextState: PortalState = {
             ...prev,
             news: nextNews,
-            categories: !pendingKeys.has('categories') && catDocs.length > 0 ? catDocs : prev.categories,
-            videos: !pendingKeys.has('videos') && vidDocs.length > 0 ? vidDocs : prev.videos,
+            categories: resolveLiveSlice('categories', catDocs, prev.categories),
+            videos: resolveLiveSlice('videos', vidDocs, prev.videos),
             radioSettings: resolvedRadio,
-            radioPrograms: !pendingKeys.has('radioPrograms') && radioProgDocs.length > 0 ? radioProgDocs : prev.radioPrograms,
-            socialLinks: !pendingKeys.has('socialLinks') && socialDocs.length > 0 ? socialDocs : prev.socialLinks,
-            companies:
-              !pendingKeys.has('companies') && compDocs.length > 0
-                ? hydrateCompanyDefaults(compDocs)
-                : prev.companies,
-            advertisements: !pendingKeys.has('advertisements') && adDocs.length > 0 ? adDocs : prev.advertisements,
-            plans:
-              !pendingKeys.has('plans') && planDocs.length > 0
-                ? resolvePortalPlans(planDocs)
-                : prev.plans,
-            jobs: !pendingKeys.has('jobs') && jobDocs.length > 0 ? jobDocs : prev.jobs,
-            tourism: !pendingKeys.has('tourism') && tourDocs.length > 0 ? tourDocs : prev.tourism,
-            restaurants: !pendingKeys.has('restaurants') && restDocs.length > 0 ? restDocs : prev.restaurants,
-            menus: !pendingKeys.has('menus') && menuDocs.length > 0 ? menuDocs : prev.menus,
-            classifieds: !pendingKeys.has('classifieds') && classDocs.length > 0 ? classDocs : prev.classifieds,
-            banners: !pendingKeys.has('banners') && bannerDocs.length > 0 ? bannerDocs : prev.banners,
-            publicServices:
-              !pendingKeys.has('publicServices') && srvDocs.length >= DEFAULT_PUBLIC_SERVICES.length - 1
-                ? srvDocs
-                : prev.publicServices,
+            radioPrograms: resolveLiveSlice('radioPrograms', radioProgDocs, prev.radioPrograms),
+            socialLinks: resolveLiveSlice('socialLinks', socialDocs, prev.socialLinks),
+            companies: resolveLiveSlice('companies', compDocs, prev.companies, hydrateCompanyDefaults),
+            advertisements: resolveLiveSlice('advertisements', adDocs, prev.advertisements),
+            plans: resolveLiveSlice('plans', planDocs, prev.plans, (arr) =>
+              resolvePortalPlans(arr, isManagedSlice('plans'))
+            ),
+            jobs: resolveLiveSlice('jobs', jobDocs, prev.jobs),
+            tourism: resolveLiveSlice('tourism', tourDocs, prev.tourism),
+            restaurants: resolveLiveSlice('restaurants', restDocs, prev.restaurants),
+            menus: resolveLiveSlice('menus', menuDocs, prev.menus),
+            classifieds: resolveLiveSlice('classifieds', classDocs, prev.classifieds),
+            banners: resolveLiveSlice('banners', bannerDocs, prev.banners),
+            publicServices: resolveLiveSlice('publicServices', srvDocs, prev.publicServices),
             settings:
               !pendingKeys.has('settings') && settingsDocs[0]
-                ? {
-                    ...settingsDocs[0],
-                    logoUrl: resolveBrandLogoUrl(settingsDocs[0].logoUrl),
-                    email: resolveOfficialEmail(settingsDocs[0].email),
-                    pixKey: resolvePixKey(settingsDocs[0].pixKey),
-                    pixHolder: resolvePixHolder(settingsDocs[0].pixHolder),
-                  }
+                ? normalizeSettingsDoc(settingsDocs[0])
                 : prev.settings,
-            comments: !pendingKeys.has('comments') && commentDocs.length > 0 ? commentDocs : prev.comments,
+            comments: resolveLiveSlice('comments', commentDocs, prev.comments),
           };
+
+          if (radioSetDocs[0] && !pendingKeys.has('radioSettings')) {
+            cacheUpdate.radioSettings = radioSetDocs[0];
+          }
+          if (settingsDocs[0] && !pendingKeys.has('settings')) {
+            cacheUpdate.settings = nextState.settings;
+          }
+
+          if (Object.keys(cacheUpdate).length > 0 || newsRes.ok || catalogReadOk) {
+            writeFirestoreCacheSlices(cacheUpdate, {
+              ...(newsRes.ok ? { newsFetchedAt: now } : {}),
+              ...(catalogReadOk ? { catalogFetchedAt: now } : {}),
+            });
+          }
+
+          return nextState;
         });
       } finally {
         setLoadingData(false);
@@ -859,7 +1375,11 @@ export const PortalProvider: React.FC<{ children: React.ReactNode }> = ({ childr
       if (!auth.currentUser) return;
       const cache = readFirestoreCacheStore();
       const now = Date.now();
-      if (!force && typeof cache.adminFetchedAt === 'number' && now - cache.adminFetchedAt < ADMIN_CACHE_TTL_MS) {
+      if (
+        !force &&
+        typeof cache.adminFetchedAt === 'number' &&
+        now - cache.adminFetchedAt < ADMIN_CACHE_TTL_MS
+      ) {
         return;
       }
 
@@ -882,6 +1402,14 @@ export const PortalProvider: React.FC<{ children: React.ReactNode }> = ({ childr
           allJobsRes,
           allClassifiedsRes,
           allPlansRes,
+          allCatsRes,
+          allVideosRes,
+          allRadioProgRes,
+          allSocialRes,
+          allTourismRes,
+          allRestRes,
+          allMenusRes,
+          allPublicServRes,
         ] = await Promise.all([
           fetchCollectionSafe<Record<string, unknown>>('news', [limit(150)]),
           fetchCollectionSafe<MediaAsset>('media', [limit(120)]),
@@ -900,65 +1428,95 @@ export const PortalProvider: React.FC<{ children: React.ReactNode }> = ({ childr
           fetchCollectionSafe<JobVacancy>('job_vacancies', [limit(60)]),
           fetchCollectionSafe<ClassifiedAd>('classifieds', [limit(80)]),
           fetchCollectionSafe<Plan>('plans', [limit(30)]),
+          fetchCollectionSafe<Category>('categories', [limit(50)]),
+          fetchCollectionSafe<VideoItem>('videos', [limit(40)]),
+          fetchCollectionSafe<RadioProgram>('radio_programs', [limit(30)]),
+          fetchCollectionSafe<SocialLink>('social_links', [limit(20)]),
+          fetchCollectionSafe<TourismSpot>('tourism', [limit(40)]),
+          fetchCollectionSafe<Restaurant>('restaurants', [limit(40)]),
+          fetchCollectionSafe<MenuItem>('menus', [limit(120)]),
+          fetchCollectionSafe<PublicService>('public_services', [limit(50)]),
         ]);
 
-        const normalizedAdminNews = allNewsRes.docs.map((n) =>
-          normalizeNewsArticle(n as unknown as Record<string, unknown>)
+        const pendingKeys = readPendingSyncKeys();
+        const tombstones = readDeletedTombstones();
+        const seeded = readSeededSlices();
+
+        const normalizedAdminNews = filterOutTombstones(
+          allNewsRes.docs.map((n) => normalizeNewsArticle(n as unknown as Record<string, unknown>)),
+          'news',
+          tombstones
         );
 
         if (allNewsRes.ok) {
+          firestoreLiveLoadedRef.current.add('news');
           writeFirestoreCacheSlices(
-            normalizedAdminNews.length > 0 ? { news: sortNewsNewestFirst(normalizedAdminNews) } : {},
+            { news: sortNewsNewestFirst(normalizedAdminNews) },
             { adminFetchedAt: now }
           );
+        } else {
+          writeFirestoreCacheSlices({}, { adminFetchedAt: now });
         }
 
-        const pendingKeys = readPendingSyncKeys();
-        const localNewsOverride = readLocalOverride('news');
-
-        setState((prev) => {
-          let nextAdminNews = prev.news;
-          if (allNewsRes.ok && normalizedAdminNews.length > 0) {
-            if (pendingKeys.has('news') && Array.isArray(localNewsOverride) && localNewsOverride.length > 0) {
-              nextAdminNews = mergeNewsLists(
-                localNewsOverride.map((n) => normalizeNewsArticle(n as unknown as Record<string, unknown>)),
-                normalizedAdminNews
-              );
-            } else {
-              nextAdminNews = sortNewsNewestFirst(normalizedAdminNews);
+        const pickAdminSlice = <T extends { id?: string }>(
+          key: keyof PortalState,
+          res: { docs: T[]; ok: boolean },
+          prevVal: T[],
+          post?: (arr: T[]) => T[]
+        ): T[] => {
+          if (pendingKeys.has(String(key))) {
+            const ov = readLocalOverride(key);
+            if (Array.isArray(ov)) {
+              const cleaned = filterOutTombstones(ov as unknown as T[], key, tombstones);
+              return post ? post(cleaned) : cleaned;
             }
+            return prevVal;
           }
+          if (!res.ok) return prevVal;
+          firestoreLiveLoadedRef.current.add(key);
+          const cleaned = filterOutTombstones(res.docs, key, tombstones);
+          if (cleaned.length > 0 || seeded.has(String(key)) || DIRECT_FIRESTORE_EMPTY_ALLOWED_SLICES.has(key)) {
+            return post ? post(cleaned) : cleaned;
+          }
+          return prevVal;
+        };
 
-          return {
-            ...prev,
-            news: nextAdminNews,
-          media: allMediaRes.ok ? allMediaRes.docs : prev.media,
-          subscriptions: allSubsRes.ok ? allSubsRes.docs : prev.subscriptions,
-          payments: allPayRes.ok ? allPayRes.docs : prev.payments,
-          commercialLeads: allLeadsRes.ok ? allLeadsRes.docs : prev.commercialLeads,
-          contacts: allContactsRes.ok ? allContactsRes.docs : prev.contacts,
-          resumes: allResumesRes.ok ? allResumesRes.docs : prev.resumes,
-          users: allUsersRes.ok ? allUsersRes.docs : prev.users,
+        setState((prev) => ({
+          ...prev,
+          news: pendingKeys.has('news')
+            ? prev.news
+            : allNewsRes.ok
+            ? normalizedAdminNews.length > 0 || seeded.has('news') || DIRECT_FIRESTORE_EMPTY_ALLOWED_SLICES.has('news')
+              ? sortNewsNewestFirst(normalizedAdminNews)
+              : prev.news
+            : prev.news,
+          media: pickAdminSlice('media', allMediaRes, prev.media),
+          subscriptions: pickAdminSlice('subscriptions', allSubsRes, prev.subscriptions),
+          payments: pickAdminSlice('payments', allPayRes, prev.payments),
+          commercialLeads: pickAdminSlice('commercialLeads', allLeadsRes, prev.commercialLeads),
+          contacts: pickAdminSlice('contacts', allContactsRes, prev.contacts),
+          resumes: pickAdminSlice('resumes', allResumesRes, prev.resumes),
+          users: pickAdminSlice('users', allUsersRes, prev.users),
           auditLogs: allLogsRes.ok ? allLogsRes.docs : prev.auditLogs,
           analyticsEvents: allEventsRes.ok ? allEventsRes.docs : prev.analyticsEvents,
-          comments: allCommentsRes.ok ? allCommentsRes.docs : prev.comments,
-          companies:
-            allCompaniesRes.ok && allCompaniesRes.docs.length > 0
-              ? hydrateCompanyDefaults(allCompaniesRes.docs)
-              : prev.companies,
-          banners: allBannersRes.ok ? allBannersRes.docs : prev.banners,
-          advertisements: allAdsRes.ok ? allAdsRes.docs : prev.advertisements,
-          jobs: allJobsRes.ok && allJobsRes.docs.length > 0 ? allJobsRes.docs : prev.jobs,
-          classifieds:
-            allClassifiedsRes.ok && allClassifiedsRes.docs.length > 0
-              ? allClassifiedsRes.docs
-              : prev.classifieds,
-          plans:
-            allPlansRes.ok && allPlansRes.docs.length > 0
-              ? resolvePortalPlans(allPlansRes.docs)
-              : prev.plans,
-          };
-        });
+          comments: pickAdminSlice('comments', allCommentsRes, prev.comments),
+          companies: pickAdminSlice('companies', allCompaniesRes, prev.companies, hydrateCompanyDefaults),
+          banners: pickAdminSlice('banners', allBannersRes, prev.banners),
+          advertisements: pickAdminSlice('advertisements', allAdsRes, prev.advertisements),
+          jobs: pickAdminSlice('jobs', allJobsRes, prev.jobs),
+          classifieds: pickAdminSlice('classifieds', allClassifiedsRes, prev.classifieds),
+          plans: pickAdminSlice('plans', allPlansRes, prev.plans, (arr) =>
+            resolvePortalPlans(arr, seeded.has('plans') || DIRECT_FIRESTORE_EMPTY_ALLOWED_SLICES.has('plans'))
+          ),
+          categories: pickAdminSlice('categories', allCatsRes, prev.categories),
+          videos: pickAdminSlice('videos', allVideosRes, prev.videos),
+          radioPrograms: pickAdminSlice('radioPrograms', allRadioProgRes, prev.radioPrograms),
+          socialLinks: pickAdminSlice('socialLinks', allSocialRes, prev.socialLinks),
+          tourism: pickAdminSlice('tourism', allTourismRes, prev.tourism),
+          restaurants: pickAdminSlice('restaurants', allRestRes, prev.restaurants),
+          menus: pickAdminSlice('menus', allMenusRes, prev.menus),
+          publicServices: pickAdminSlice('publicServices', allPublicServRes, prev.publicServices),
+        }));
       } catch (err) {
         handleFirestoreError(err, OperationType.LIST, 'admin_collections');
       }
@@ -984,37 +1542,66 @@ export const PortalProvider: React.FC<{ children: React.ReactNode }> = ({ childr
       })
       .catch(() => {});
 
-    // Also pull shared server/Vercel-Blob sync snapshot without overwriting fresher real Firestore news
+    // Pull server/Vercel-Blob sync snapshot ONLY as fallback for slices NOT already loaded live from Firestore
     fetch('/api/portal-sync')
       .then((r) => (r.ok ? r.json() : null))
       .then((data) => {
         if (!active || !data?.slices || typeof data.slices !== 'object') return;
-        const slices = data.slices as Partial<PortalState>;
-        if (Object.keys(slices).length === 0) return;
+        const rawSlices = data.slices as Record<string, unknown>;
+        const serverTombstones =
+          rawSlices.__tombstones && typeof rawSlices.__tombstones === 'object'
+            ? (rawSlices.__tombstones as Record<string, string[]>)
+            : {};
+        const localTombstones = readDeletedTombstones();
+        const combinedTombstones: Record<string, string[]> = { ...localTombstones };
+        for (const [k, ids] of Object.entries(serverTombstones)) {
+          if (Array.isArray(ids)) {
+            combinedTombstones[k] = Array.from(new Set([...(combinedTombstones[k] || []), ...ids]));
+          }
+        }
+        const pendingKeys = readPendingSyncKeys();
 
         setState((prev) => {
-          const incomingNews = Array.isArray(slices.news)
-            ? slices.news.map((n) => normalizeNewsArticle(n as unknown as Record<string, unknown>))
-            : null;
-          const mergedNews = incomingNews
-            ? mergeNewsLists(
-                incomingNews,
-                hasCustomRealNews(prev.news) ? prev.news : []
-              )
-            : prev.news;
-
-          const normalizedSlices: Partial<PortalState> = {
-            ...slices,
-            ...(incomingNews ? { news: mergedNews } : {}),
-            ...(Array.isArray(slices.companies)
-              ? { companies: hydrateCompanyDefaults(slices.companies) }
-              : {}),
-          };
-          return { ...prev, ...normalizedSlices };
+          const nextUpdates: Partial<PortalState> = {};
+          for (const [rawKey, val] of Object.entries(rawSlices)) {
+            if (rawKey.startsWith('__')) continue;
+            const key = rawKey as keyof PortalState;
+            // Never overwrite a slice already fetched live from Firestore (unless pending offline edits exist or quota exceeded)
+            if (firestoreLiveLoadedRef.current.has(key) && !pendingKeys.has(rawKey)) {
+              continue;
+            }
+            if (Array.isArray(val)) {
+              let cleaned = filterOutTombstones(val as Array<{ id?: string }>, key, combinedTombstones);
+              if (key === 'news') {
+                const normalized = cleaned.map((n) =>
+                  normalizeNewsArticle(n as unknown as Record<string, unknown>)
+                );
+                nextUpdates.news =
+                  firestoreLiveLoadedRef.current.has('news') && hasCustomRealNews(prev.news)
+                    ? mergeNewsLists(normalized, prev.news)
+                    : sortNewsNewestFirst(normalized);
+              } else if (key === 'companies') {
+                nextUpdates.companies = hydrateCompanyDefaults(cleaned as Company[]);
+              } else {
+                nextUpdates[key] = cleaned as never;
+              }
+            } else if (val && typeof val === 'object') {
+              if (key === 'settings') {
+                nextUpdates.settings = normalizeSettingsDoc(val as Partial<PortalSettings>);
+              } else if (key === 'radioSettings') {
+                nextUpdates.radioSettings = val as RadioSettings;
+              }
+            }
+          }
+          if (Object.keys(nextUpdates).length === 0) return prev;
+          return { ...prev, ...nextUpdates };
         });
 
-        if (slices.radioSettings) {
-          setRadioContextSettings(slices.radioSettings);
+        if (
+          rawSlices.radioSettings &&
+          (!firestoreLiveLoadedRef.current.has('radioSettings') || pendingKeys.has('radioSettings'))
+        ) {
+          setRadioContextSettings(rawSlices.radioSettings as RadioSettings);
         }
       })
       .catch(() => {});
@@ -1043,6 +1630,8 @@ export const PortalProvider: React.FC<{ children: React.ReactNode }> = ({ childr
                 )
               : msg.key === 'companies' && Array.isArray(msg.value)
               ? hydrateCompanyDefaults(msg.value as Company[])
+              : msg.key === 'settings' && msg.value
+              ? normalizeSettingsDoc(msg.value as Partial<PortalSettings>)
               : msg.value;
           setState((prev) => ({ ...prev, [msg.key!]: nextValue }));
           if (msg.key === 'radioSettings' && msg.value) {
@@ -1053,6 +1642,10 @@ export const PortalProvider: React.FC<{ children: React.ReactNode }> = ({ childr
     }
 
     const onStorage = (evt: StorageEvent) => {
+      if (evt.key === LOCAL_PENDING_SYNC_KEY || evt.key === LOCAL_PENDING_DELETES_KEY) {
+        refreshPendingCounter();
+        return;
+      }
       if (evt.key !== LOCAL_STATE_KEY || !evt.newValue) return;
       try {
         const parsed = JSON.parse(evt.newValue) as Partial<PortalState>;
@@ -1070,6 +1663,7 @@ export const PortalProvider: React.FC<{ children: React.ReactNode }> = ({ childr
           ...(Array.isArray(parsed.companies)
             ? { companies: hydrateCompanyDefaults(parsed.companies) }
             : {}),
+          ...(parsed.settings ? { settings: normalizeSettingsDoc(parsed.settings) } : {}),
         };
         setState((prev) => ({ ...prev, ...normalized }));
         if (parsed.radioSettings) {
@@ -1085,7 +1679,7 @@ export const PortalProvider: React.FC<{ children: React.ReactNode }> = ({ childr
       channel?.close();
       window.removeEventListener('storage', onStorage);
     };
-  }, [setRadioContextSettings]);
+  }, [refreshPendingCounter, setRadioContextSettings]);
 
   useEffect(() => {
     const unsub = onAuthStateChanged(auth, async (user) => {
@@ -1118,12 +1712,15 @@ export const PortalProvider: React.FC<{ children: React.ReactNode }> = ({ childr
               { merge: true }
             ).catch(() => {});
           }
-          await flushPendingOverridesToFirestore();
+          const flushed = await flushPendingOverridesToFirestore();
+          if (flushed.synced > 0) {
+            await refreshPublicData(true);
+          }
         } catch {
           // ignore token fetch error
         }
         if (typeof window !== 'undefined' && window.location.pathname.startsWith('/admin')) {
-          void refreshAdminData();
+          void refreshAdminData(true);
         }
       }
     });
@@ -1146,7 +1743,10 @@ export const PortalProvider: React.FC<{ children: React.ReactNode }> = ({ childr
         path: path.slice(0, 300),
         ...(targetId ? { targetId } : {}),
         device,
-        source: typeof document !== 'undefined' && document.referrer ? document.referrer.slice(0, 120) : 'direto',
+        source:
+          typeof document !== 'undefined' && document.referrer
+            ? document.referrer.slice(0, 120)
+            : 'direto',
         sessionId: getSessionId(),
         createdAt: new Date().toISOString(),
       };
@@ -1211,6 +1811,39 @@ export const PortalProvider: React.FC<{ children: React.ReactNode }> = ({ childr
     [adminSession?.email, firebaseUser?.email, firebaseUser?.uid]
   );
 
+  const applySliceToLocalAndCache = useCallback(
+    <T,>(stateKey: keyof PortalState, nextList: T[], persistLocalOverride: boolean) => {
+      const now = Date.now();
+      if (persistLocalOverride) {
+        writeLocalOverride(stateKey, nextList as unknown as PortalState[typeof stateKey]);
+      } else {
+        removeLocalOverrideKey(stateKey);
+      }
+      writeFirestoreCacheSlices(
+        { [stateKey]: nextList } as Partial<PortalState>,
+        stateKey === 'news'
+          ? { newsFetchedAt: now, adminFetchedAt: now }
+          : { catalogFetchedAt: now, adminFetchedAt: now }
+      );
+      broadcastSliceUpdate(stateKey, nextList);
+      if (stateKey === 'plans') {
+        try {
+          localStorage.setItem('fstv_plans_local', JSON.stringify(nextList));
+        } catch {
+          // ignore
+        }
+      }
+      if (stateKey === 'companies') {
+        try {
+          localStorage.setItem('fstv_companies_local', JSON.stringify(nextList));
+        } catch {
+          // ignore
+        }
+      }
+    },
+    []
+  );
+
   const saveItem = useCallback(
     async <T extends { id?: string }>(
       collectionName: string,
@@ -1218,75 +1851,74 @@ export const PortalProvider: React.FC<{ children: React.ReactNode }> = ({ childr
       item: T,
       auditAction?: string
     ): Promise<T> => {
-      const id = item.id || `${collectionName}-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`;
+      const id =
+        item.id || `${collectionName}-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`;
       const withId = { ...item, id };
-      let nextListForSync: unknown = null;
 
-      setState((prev) => {
-        const list = prev[stateKey];
-        if (Array.isArray(list)) {
-          const exists = list.some((x: any) => x.id === id);
-          const rawUpdated = exists
-            ? list.map((x: any) => (x.id === id ? withId : x))
-            : [withId, ...list];
-          const updated =
-            stateKey === 'news'
-              ? sortNewsNewestFirst(
-                  rawUpdated.map((n) =>
-                    normalizeNewsArticle(n as unknown as Record<string, unknown>)
-                  )
-                )
-              : rawUpdated;
-          nextListForSync = updated;
-          writeLocalOverride(stateKey, updated as PortalState[typeof stateKey]);
-          writeFirestoreCacheSlices(
-            { [stateKey]: updated } as Partial<PortalState>,
-            stateKey === 'news' ? { newsFetchedAt: Date.now() } : undefined
-          );
-          broadcastSliceUpdate(stateKey, updated);
-          if (stateKey === 'plans') {
-            try {
-              localStorage.setItem('fstv_plans_local', JSON.stringify(updated));
-            } catch {
-              // ignore storage quota errors
-            }
-          }
-          if (stateKey === 'companies') {
-            try {
-              localStorage.setItem('fstv_companies_local', JSON.stringify(updated));
-            } catch {
-              // ignore storage quota errors
-            }
-          }
-          return { ...prev, [stateKey]: updated };
-        }
-        return prev;
-      });
+      const prevState = stateRef.current;
+      const prevSlice = prevState[stateKey];
+      const list = Array.isArray(prevSlice) ? prevSlice : [];
+      const exists = list.some((x: any) => x.id === id);
+      const rawUpdated = exists
+        ? list.map((x: any) => (x.id === id ? withId : x))
+        : [withId, ...list];
+      const updated = (
+        stateKey === 'news'
+          ? sortNewsNewestFirst(
+              rawUpdated.map((n) => normalizeNewsArticle(n as unknown as Record<string, unknown>))
+            )
+          : rawUpdated
+      ) as PortalState[typeof stateKey];
 
-      if (nextListForSync !== null && adminSession?.token) {
-        void pushServerSyncSlice(stateKey, nextListForSync);
-      }
+      // If this ID was previously deleted/pending-delete, clear the tombstone
+      const nextTombstones = removeDeletedTombstone(stateKey, id);
+      removePendingDelete(collectionName, id);
+      const nextSeeded = addSeededSlices([stateKey]);
+
+      setState((prev) => ({ ...prev, [stateKey]: updated }));
+      applySliceToLocalAndCache(stateKey, updated as unknown[], !auth.currentUser);
 
       if (auth.currentUser) {
         try {
+          await ensureSliceMaterializedInFirestore(stateKey, updated as unknown as Array<{ id?: string }>);
           const payload = sanitizeFirestorePayload(withId as unknown as Record<string, unknown>);
           await setDoc(doc(db, collectionName, id), payload, { merge: true });
+          await persistSyncMetaToFirestore(nextSeeded, nextTombstones);
+          removePendingSyncKey(stateKey);
+          firestoreLiveLoadedRef.current.add(stateKey);
+          setFirestoreSeeded(true);
+          setFirestoreQuotaExceeded(false);
+          setLastFirestoreError(null);
+          refreshPendingCounter();
         } catch (err) {
           if (isQuotaExceededError(err)) {
+            writeLocalOverride(stateKey, updated);
             markPendingSyncKey(stateKey);
             setFirestoreQuotaExceeded(true);
             setLastFirestoreError(
-              'Cota diária gratuita do Firestore atingida; alteração salva localmente e no servidor para sincronização.'
+              'Cota diária gratuita do Firestore atingida; alteração salva localmente para sincronização automática.'
             );
+            refreshPendingCounter();
           } else {
+            // Rollback optimistic UI state when Firestore rejects a write (e.g. validation or permissions)
+            setState((prev) => ({ ...prev, [stateKey]: prevSlice }));
+            applySliceToLocalAndCache<unknown>(
+              stateKey,
+              Array.isArray(prevSlice) ? (prevSlice as unknown[]) : [],
+              false
+            );
+            setLastFirestoreError(err instanceof Error ? err.message : String(err));
+            refreshPendingCounter();
             handleFirestoreError(err, OperationType.WRITE, `${collectionName}/${id}`);
           }
         }
       } else {
         markPendingSyncKey(stateKey);
-        if (nextListForSync !== null && !adminSession?.token) {
-          void pushServerSyncSlice(stateKey, nextListForSync);
-        }
+        refreshPendingCounter();
+      }
+
+      if (adminTokenRef.current || auth.currentUser) {
+        void pushServerSyncSlice(stateKey, updated);
       }
 
       if (auditAction) {
@@ -1294,7 +1926,14 @@ export const PortalProvider: React.FC<{ children: React.ReactNode }> = ({ childr
       }
       return withId;
     },
-    [adminSession?.token, logAudit, pushServerSyncSlice]
+    [
+      applySliceToLocalAndCache,
+      ensureSliceMaterializedInFirestore,
+      logAudit,
+      persistSyncMetaToFirestore,
+      pushServerSyncSlice,
+      refreshPendingCounter,
+    ]
   );
 
   const deleteItem = useCallback(
@@ -1304,64 +1943,69 @@ export const PortalProvider: React.FC<{ children: React.ReactNode }> = ({ childr
       id: string,
       auditAction?: string
     ) => {
-      let nextListForSync: unknown = null;
-      setState((prev) => {
-        const list = prev[stateKey];
-        if (Array.isArray(list)) {
-          const updated = list.filter((x: any) => x.id !== id);
-          nextListForSync = updated;
-          writeLocalOverride(stateKey, updated as PortalState[typeof stateKey]);
-          writeFirestoreCacheSlices(
-            { [stateKey]: updated } as Partial<PortalState>,
-            stateKey === 'news' ? { newsFetchedAt: Date.now() } : undefined
-          );
-          broadcastSliceUpdate(stateKey, updated);
-          if (stateKey === 'plans') {
-            try {
-              localStorage.setItem('fstv_plans_local', JSON.stringify(updated));
-            } catch {
-              // ignore storage errors
-            }
-          }
-          if (stateKey === 'companies') {
-            try {
-              localStorage.setItem('fstv_companies_local', JSON.stringify(updated));
-            } catch {
-              // ignore storage errors
-            }
-          }
-          return { ...prev, [stateKey]: updated };
-        }
-        return prev;
-      });
+      const prevState = stateRef.current;
+      const prevSlice = prevState[stateKey];
+      const list = Array.isArray(prevSlice) ? prevSlice : [];
+      const updated = list.filter((x: any) => x.id !== id) as PortalState[typeof stateKey];
 
-      if (nextListForSync !== null && adminSession?.token) {
-        void pushServerSyncSlice(stateKey, nextListForSync);
-      }
+      const nextTombstones = addDeletedTombstone(stateKey, id);
+      const nextSeeded = addSeededSlices([stateKey]);
+
+      setState((prev) => ({ ...prev, [stateKey]: updated }));
+      applySliceToLocalAndCache(stateKey, updated as unknown[], !auth.currentUser);
 
       if (auth.currentUser) {
         try {
+          await ensureSliceMaterializedInFirestore(stateKey, updated as unknown as Array<{ id?: string }>);
           await deleteDoc(doc(db, collectionName, id));
+          await persistSyncMetaToFirestore(nextSeeded, nextTombstones);
+          removePendingDelete(collectionName, id);
+          firestoreLiveLoadedRef.current.add(stateKey);
+          setFirestoreSeeded(true);
+          setFirestoreQuotaExceeded(false);
+          setLastFirestoreError(null);
+          refreshPendingCounter();
         } catch (err) {
           if (isQuotaExceededError(err)) {
-            markPendingSyncKey(stateKey);
+            writeLocalOverride(stateKey, updated);
+            addPendingDelete({ collectionName, stateKey, id });
             setFirestoreQuotaExceeded(true);
+            refreshPendingCounter();
           } else {
+            setState((prev) => ({ ...prev, [stateKey]: prevSlice }));
+            removeDeletedTombstone(stateKey, id);
+            applySliceToLocalAndCache<unknown>(
+              stateKey,
+              Array.isArray(prevSlice) ? (prevSlice as unknown[]) : [],
+              false
+            );
+            setLastFirestoreError(err instanceof Error ? err.message : String(err));
+            refreshPendingCounter();
             handleFirestoreError(err, OperationType.DELETE, `${collectionName}/${id}`);
           }
         }
       } else {
-        markPendingSyncKey(stateKey);
-        if (nextListForSync !== null && !adminSession?.token) {
-          void pushServerSyncSlice(stateKey, nextListForSync);
-        }
+        writeLocalOverride(stateKey, updated);
+        addPendingDelete({ collectionName, stateKey, id });
+        refreshPendingCounter();
+      }
+
+      if (adminTokenRef.current || auth.currentUser) {
+        void pushServerSyncSlice(stateKey, updated);
       }
 
       if (auditAction) {
         void logAudit(auditAction, collectionName, `Registro ${id} removido.`, 'warning');
       }
     },
-    [adminSession?.token, logAudit, pushServerSyncSlice]
+    [
+      applySliceToLocalAndCache,
+      ensureSliceMaterializedInFirestore,
+      logAudit,
+      persistSyncMetaToFirestore,
+      pushServerSyncSlice,
+      refreshPendingCounter,
+    ]
   );
 
   const importNewsBatch = useCallback(
@@ -1378,37 +2022,53 @@ export const PortalProvider: React.FC<{ children: React.ReactNode }> = ({ childr
 
       if (normalized.length === 0) return { imported: 0 };
 
-      let mergedForSync: NewsArticle[] = [];
-      setState((prev) => {
-        mergedForSync = mergeNewsLists(normalized, prev.news);
-        writeLocalOverride('news', mergedForSync);
-        writeFirestoreCacheSlices({ news: mergedForSync }, { newsFetchedAt: Date.now() });
-        broadcastSliceUpdate('news', mergedForSync);
-        return { ...prev, news: mergedForSync };
+      normalized.forEach((n) => {
+        if (n.id) {
+          removeDeletedTombstone('news', n.id);
+          removePendingDelete('news', n.id);
+        }
       });
+      const nextSeeded = addSeededSlices(['news']);
 
-      if (adminSession?.token) {
-        void pushServerSyncSlice('news', mergedForSync);
-      }
+      const prevNews = stateRef.current.news;
+      const mergedForSync = mergeNewsLists(normalized, prevNews);
+
+      setState((prev) => ({ ...prev, news: mergedForSync }));
+      applySliceToLocalAndCache('news', mergedForSync, !auth.currentUser);
 
       if (auth.currentUser) {
         try {
-          const batch = writeBatch(db);
-          for (const item of normalized.slice(0, 60)) {
-            const clean = sanitizeFirestorePayload(item as unknown as Record<string, unknown>);
-            batch.set(doc(db, 'news', item.id!), clean, { merge: true });
+          for (let i = 0; i < normalized.length; i += 400) {
+            const chunk = normalized.slice(i, i + 400);
+            const batch = writeBatch(db);
+            for (const item of chunk) {
+              const clean = sanitizeFirestorePayload(item as unknown as Record<string, unknown>);
+              batch.set(doc(db, 'news', item.id!), clean, { merge: true });
+            }
+            await batch.commit();
           }
-          await batch.commit();
+          await persistSyncMetaToFirestore(nextSeeded, readDeletedTombstones());
+          removePendingSyncKey('news');
+          firestoreLiveLoadedRef.current.add('news');
+          setFirestoreSeeded(true);
+          refreshPendingCounter();
         } catch (err) {
           if (isQuotaExceededError(err)) {
+            writeLocalOverride('news', mergedForSync);
             markPendingSyncKey('news');
             setFirestoreQuotaExceeded(true);
+            refreshPendingCounter();
           } else {
             console.warn('Importação em lote Firestore:', err);
           }
         }
       } else {
         markPendingSyncKey('news');
+        refreshPendingCounter();
+      }
+
+      if (adminTokenRef.current || auth.currentUser) {
+        void pushServerSyncSlice('news', mergedForSync);
       }
 
       void logAudit(
@@ -1418,57 +2078,122 @@ export const PortalProvider: React.FC<{ children: React.ReactNode }> = ({ childr
       );
       return { imported: normalized.length };
     },
-    [adminSession?.token, logAudit, pushServerSyncSlice]
+    [
+      applySliceToLocalAndCache,
+      logAudit,
+      persistSyncMetaToFirestore,
+      pushServerSyncSlice,
+      refreshPendingCounter,
+    ]
   );
 
   const saveSettings = useCallback(
     async (next: PortalSettings) => {
-      const updated = { ...next, id: 'default', updatedAt: new Date().toISOString() };
-      writeLocalOverride('settings', updated);
-      writeFirestoreCacheSlices({ settings: updated }, { catalogFetchedAt: Date.now() });
-      broadcastSliceUpdate('settings', updated);
+      const updated = normalizeSettingsDoc({
+        ...next,
+        id: 'default',
+        updatedAt: new Date().toISOString(),
+      });
+      const now = Date.now();
+      const prevSettings = stateRef.current.settings;
+
       setState((prev) => ({ ...prev, settings: updated }));
+      writeFirestoreCacheSlices({ settings: updated }, { catalogFetchedAt: now, adminFetchedAt: now });
+      broadcastSliceUpdate('settings', updated);
 
       if (auth.currentUser) {
         try {
           const payload = sanitizeFirestorePayload(updated as unknown as Record<string, unknown>);
           await setDoc(doc(db, 'settings', 'default'), payload, { merge: true });
+          removeLocalOverrideKey('settings');
+          removePendingSyncKey('settings');
+          firestoreLiveLoadedRef.current.add('settings');
+          setFirestoreSeeded(true);
+          setFirestoreQuotaExceeded(false);
+          setLastFirestoreError(null);
+          refreshPendingCounter();
         } catch (err) {
-          handleFirestoreError(err, OperationType.WRITE, 'settings/default');
+          if (isQuotaExceededError(err)) {
+            writeLocalOverride('settings', updated);
+            markPendingSyncKey('settings');
+            setFirestoreQuotaExceeded(true);
+            refreshPendingCounter();
+          } else {
+            setState((prev) => ({ ...prev, settings: prevSettings }));
+            setLastFirestoreError(err instanceof Error ? err.message : String(err));
+            handleFirestoreError(err, OperationType.WRITE, 'settings/default');
+          }
         }
       } else {
+        writeLocalOverride('settings', updated);
         markPendingSyncKey('settings');
-        void pushServerSyncSlice('settings', updated);
+        refreshPendingCounter();
       }
+
+      void pushServerSyncSlice('settings', updated);
       void logAudit('Atualizar configurações gerais', 'settings', 'Configurações do portal atualizadas.');
     },
-    [logAudit, pushServerSyncSlice]
+    [logAudit, pushServerSyncSlice, refreshPendingCounter]
   );
 
   const saveRadioSettings = useCallback(
     async (next: RadioSettings) => {
       const updated = { ...next, id: 'default', updatedAt: new Date().toISOString() };
-      writeLocalOverride('radioSettings', updated);
-      writeFirestoreCacheSlices({ radioSettings: updated }, { catalogFetchedAt: Date.now() });
-      broadcastSliceUpdate('radioSettings', updated);
+      const now = Date.now();
+      const prevRadio = stateRef.current.radioSettings;
+
       setState((prev) => ({ ...prev, radioSettings: updated }));
       setRadioContextSettings(updated);
+      writeFirestoreCacheSlices(
+        { radioSettings: updated },
+        { catalogFetchedAt: now, adminFetchedAt: now }
+      );
+      broadcastSliceUpdate('radioSettings', updated);
 
       if (auth.currentUser) {
         try {
           const payload = sanitizeFirestorePayload(updated as unknown as Record<string, unknown>);
           await setDoc(doc(db, 'radio_settings', 'default'), payload, { merge: true });
+          removeLocalOverrideKey('radioSettings');
+          removePendingSyncKey('radioSettings');
+          firestoreLiveLoadedRef.current.add('radioSettings');
+          setFirestoreSeeded(true);
+          setFirestoreQuotaExceeded(false);
+          setLastFirestoreError(null);
+          refreshPendingCounter();
         } catch (err) {
-          handleFirestoreError(err, OperationType.WRITE, 'radio_settings/default');
+          if (isQuotaExceededError(err)) {
+            writeLocalOverride('radioSettings', updated);
+            markPendingSyncKey('radioSettings');
+            setFirestoreQuotaExceeded(true);
+            refreshPendingCounter();
+          } else {
+            setState((prev) => ({ ...prev, radioSettings: prevRadio }));
+            setRadioContextSettings(prevRadio);
+            setLastFirestoreError(err instanceof Error ? err.message : String(err));
+            handleFirestoreError(err, OperationType.WRITE, 'radio_settings/default');
+          }
         }
       } else {
+        writeLocalOverride('radioSettings', updated);
         markPendingSyncKey('radioSettings');
-        void pushServerSyncSlice('radioSettings', updated);
+        refreshPendingCounter();
       }
+
+      void pushServerSyncSlice('radioSettings', updated);
       void logAudit('Atualizar Rádio Web', 'radio_settings', `Streaming: ${updated.streamUrl}`);
     },
-    [logAudit, pushServerSyncSlice, setRadioContextSettings]
+    [logAudit, pushServerSyncSlice, refreshPendingCounter, setRadioContextSettings]
   );
+
+  const syncPendingToCloudNow = useCallback(async () => {
+    const res = await flushPendingOverridesToFirestore();
+    if (res.synced > 0) {
+      await refreshPublicData(true);
+      await refreshAdminData(true);
+    }
+    return res;
+  }, [flushPendingOverridesToFirestore, refreshAdminData, refreshPublicData]);
 
   const seedInitialFirestore = useCallback(async (): Promise<{ ok: boolean; message: string }> => {
     if (!auth.currentUser) {
@@ -1504,26 +2229,52 @@ export const PortalProvider: React.FC<{ children: React.ReactNode }> = ({ childr
       DEFAULT_PUBLIC_SERVICES.forEach((sv) => addDocToBatch('public_services', sv.id!, sv as unknown as Record<string, unknown>));
 
       await batch.commit();
+      const allSeeded = addSeededSlices(Object.keys(COLLECTION_FOR_SLICE));
+      await persistSyncMetaToFirestore(allSeeded, readDeletedTombstones());
       setFirestoreSeeded(true);
       await refreshPublicData(true);
       return { ok: true, message: 'Estrutura inicial sincronizada com sucesso no Firebase Firestore!' };
     } catch (err) {
       handleFirestoreError(err, OperationType.WRITE, 'batch_seed');
     }
-  }, [refreshPublicData]);
+  }, [persistSyncMetaToFirestore, refreshPublicData]);
 
   const signInWithGoogleAdmin = useCallback(async () => {
     const result = await signInWithPopup(auth, googleProvider);
     const u = result.user;
+    const token = await u.getIdToken();
     setAdminSession({
       email: u.email || 'admin@folhaserranatv',
       role: 'SUPERADMINISTRADOR',
-      token: await u.getIdToken(),
+      token,
       mode: 'firebase',
     });
+    if (
+      u.email === 'admin@x.com' ||
+      u.email === 'jonasthugsantos@gmail.com' ||
+      u.email === 'jonasjessicalove@gmail.com' ||
+      u.uid === 'HOtYNAoDj7M0ZfZh3B3ogzVA7FL2'
+    ) {
+      await setDoc(
+        doc(db, 'admins', u.uid),
+        {
+          uid: u.uid,
+          email: u.email || 'admin@x.com',
+          role: 'SUPERADMINISTRADOR',
+          active: true,
+          createdAt: new Date().toISOString(),
+        },
+        { merge: true }
+      ).catch(() => {});
+    }
+    const flushed = await flushPendingOverridesToFirestore();
+    if (flushed.synced > 0) {
+      await refreshPublicData(true);
+    }
+    void refreshAdminData(true);
     void logAudit('Login Google Firebase', 'security', `Acesso administrativo por ${u.email}`, 'security');
     return u;
-  }, [logAudit, setAdminSession]);
+  }, [flushPendingOverridesToFirestore, logAudit, refreshAdminData, refreshPublicData, setAdminSession]);
 
   const logoutAll = useCallback(async () => {
     setAdminSession(null);
@@ -1549,11 +2300,13 @@ export const PortalProvider: React.FC<{ children: React.ReactNode }> = ({ childr
         firestoreSeeded,
         firestoreQuotaExceeded,
         lastFirestoreError,
+        pendingSyncCount,
         setAdminSession,
         signInWithGoogleAdmin,
         logoutAll,
         refreshPublicData,
         refreshAdminData,
+        syncPendingToCloudNow,
         saveItem,
         deleteItem,
         saveSettings,

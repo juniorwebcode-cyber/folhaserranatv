@@ -74,8 +74,10 @@ export const AdminNewsEditor: React.FC = () => {
   const [aiError, setAiError] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
   const [saveMsg, setSaveMsg] = useState<string | null>(null);
+  const [saveIsError, setSaveIsError] = useState(false);
   const [syncingNews, setSyncingNews] = useState(false);
   const [listNotice, setListNotice] = useState<string | null>(null);
+  const [listIsError, setListIsError] = useState(false);
   const importInputRef = useRef<HTMLInputElement | null>(null);
 
   const newsCategories = state.categories.filter((c) => c.type === 'news');
@@ -211,11 +213,13 @@ export const AdminNewsEditor: React.FC = () => {
   const handleSave = async (targetStatus?: NewsArticle['status']) => {
     if (!editing) return;
     if (editing.title.trim().length < 5 || editing.content.trim().length < 20) {
+      setSaveIsError(true);
       setSaveMsg('Título (mín. 5 caracteres) e conteúdo (mín. 20 caracteres) são obrigatórios.');
       return;
     }
     setSaving(true);
     setSaveMsg(null);
+    setSaveIsError(false);
     const nextStatus = targetStatus || editing.status;
     const cleanSlug = toFriendlySlug(editing.slug || editing.title) || `noticia-${Date.now()}`;
     const payload: NewsArticle = {
@@ -244,12 +248,16 @@ export const AdminNewsEditor: React.FC = () => {
         `Notícia ${nextStatus === 'published' ? 'publicada' : 'salva'}: ${payload.title}`
       );
       setEditing(saved);
+      setSaveIsError(false);
       setSaveMsg(
         nextStatus === 'published'
-          ? 'Matéria publicada no portal!'
+          ? firebaseUser
+            ? 'Matéria publicada permanentemente no site e no banco de dados!'
+            : 'Matéria publicada localmente! Conecte sua conta Google no topo para gravar no banco.'
           : `Matéria salva como ${nextStatus}.`
       );
     } catch (err) {
+      setSaveIsError(true);
       setSaveMsg(err instanceof Error ? err.message : 'Erro ao salvar matéria.');
     } finally {
       setSaving(false);
@@ -306,7 +314,13 @@ export const AdminNewsEditor: React.FC = () => {
         </div>
 
         {saveMsg && (
-          <div className="bg-emerald-50 border border-emerald-200 text-emerald-900 text-xs font-medium px-4 py-2.5 rounded-xl">
+          <div
+            className={`text-xs font-medium px-4 py-2.5 rounded-xl border ${
+              saveIsError
+                ? 'bg-red-50 border-red-200 text-red-900'
+                : 'bg-emerald-50 border-emerald-200 text-emerald-900'
+            }`}
+          >
             {saveMsg}
           </div>
         )}
@@ -592,12 +606,23 @@ export const AdminNewsEditor: React.FC = () => {
       )}
 
       {listNotice && (
-        <div className="bg-emerald-50 border border-emerald-200 text-emerald-950 text-xs font-medium px-4 py-2.5 rounded-xl flex items-center justify-between gap-3">
+        <div
+          className={`text-xs font-medium px-4 py-2.5 rounded-xl flex items-center justify-between gap-3 border ${
+            listIsError
+              ? 'bg-red-50 border-red-200 text-red-950'
+              : 'bg-emerald-50 border-emerald-200 text-emerald-950'
+          }`}
+        >
           <span>{listNotice}</span>
           <button
             type="button"
-            onClick={() => setListNotice(null)}
-            className="text-emerald-800 hover:underline font-semibold"
+            onClick={() => {
+              setListNotice(null);
+              setListIsError(false);
+            }}
+            className={`hover:underline font-semibold ${
+              listIsError ? 'text-red-800' : 'text-emerald-800'
+            }`}
           >
             Fechar
           </button>
@@ -718,9 +743,23 @@ export const AdminNewsEditor: React.FC = () => {
                     </button>
                     <button
                       type="button"
-                      onClick={() =>
-                        void saveItem('news', 'news', { ...item, status: 'archived' }, 'Notícia arquivada')
-                      }
+                      onClick={async () => {
+                        try {
+                          await saveItem(
+                            'news',
+                            'news',
+                            { ...item, status: 'archived', updatedAt: new Date().toISOString() },
+                            'Notícia arquivada'
+                          );
+                          setListIsError(false);
+                          setListNotice(`Matéria "${item.title}" arquivada permanentemente.`);
+                        } catch (err) {
+                          setListIsError(true);
+                          setListNotice(
+                            err instanceof Error ? err.message : 'Erro ao arquivar notícia.'
+                          );
+                        }
+                      }}
                       className="inline-flex items-center gap-1 px-2.5 py-1 border border-stone-200 hover:bg-stone-50 rounded text-stone-600"
                       title="Arquivar"
                     >
@@ -728,8 +767,18 @@ export const AdminNewsEditor: React.FC = () => {
                     </button>
                     <button
                       type="button"
-                      onClick={() => {
-                        if (item.id) void deleteItem('news', 'news', item.id, 'Notícia excluída');
+                      onClick={async () => {
+                        if (!item.id) return;
+                        try {
+                          await deleteItem('news', 'news', item.id, 'Notícia excluída');
+                          setListIsError(false);
+                          setListNotice(`Matéria "${item.title}" excluída permanentemente.`);
+                        } catch (err) {
+                          setListIsError(true);
+                          setListNotice(
+                            err instanceof Error ? err.message : 'Erro ao excluir notícia.'
+                          );
+                        }
                       }}
                       className="inline-flex items-center gap-1 px-2.5 py-1 border border-red-200 hover:bg-red-50 rounded text-red-700"
                       title="Excluir"

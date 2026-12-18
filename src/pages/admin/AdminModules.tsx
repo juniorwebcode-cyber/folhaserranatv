@@ -67,12 +67,23 @@ export const AdminModules: React.FC<{ sectionId: string }> = ({ sectionId }) => 
   } = usePortal();
 
   const [notice, setNotice] = useState<string | null>(null);
+  const [noticeIsError, setNoticeIsError] = useState(false);
 
   // Local forms per module
   const [catName, setCatName] = useState('');
   const [catType, setCatType] = useState<Category['type']>('news');
 
   const [radioForm, setRadioForm] = useState(state.radioSettings);
+  useEffect(() => {
+    setRadioForm(state.radioSettings);
+  }, [state.radioSettings]);
+
+  const [socialDrafts, setSocialDrafts] = useState<Record<string, { label: string; url: string }>>({});
+  const [newSocialForm, setNewSocialForm] = useState<{ label: string; url: string; platform: SocialLink['platform'] }>({
+    label: '',
+    url: '',
+    platform: 'instagram',
+  });
   const [progForm, setProgForm] = useState<Partial<RadioProgram>>({
     title: '',
     host: '',
@@ -243,6 +254,11 @@ export const AdminModules: React.FC<{ sectionId: string }> = ({ sectionId }) => 
     isCombo: false,
     imageUrl: '',
   });
+  useEffect(() => {
+    if (!menuForm.restaurantId && state.restaurants[0]?.id) {
+      setMenuForm((prev) => ({ ...prev, restaurantId: state.restaurants[0]?.id || '' }));
+    }
+  }, [menuForm.restaurantId, state.restaurants]);
 
   const [editingJobId, setEditingJobId] = useState<string | null>(null);
   const [jobForm, setJobForm] = useState<Partial<JobVacancy>>({
@@ -349,10 +365,29 @@ export const AdminModules: React.FC<{ sectionId: string }> = ({ sectionId }) => 
   // Security password change state
   const [pwForm, setPwForm] = useState({ currentPassword: '', newPassword: '' });
 
-  const flash = (msg: string) => {
+  const flash = (msg: string, isError = false) => {
+    setNoticeIsError(isError);
     setNotice(msg);
-    setTimeout(() => setNotice(null), 4000);
+    setTimeout(() => setNotice(null), 5000);
   };
+
+  const runPersist = async (action: () => Promise<unknown>, successMsg?: string): Promise<boolean> => {
+    try {
+      await action();
+      if (successMsg) flash(successMsg, false);
+      return true;
+    } catch (err) {
+      flash(
+        err instanceof Error ? err.message : 'Não foi possível gravar a alteração no banco de dados.',
+        true
+      );
+      return false;
+    }
+  };
+
+  const noticeClassName = noticeIsError
+    ? 'text-xs text-red-700 font-semibold'
+    : 'text-xs text-[#205d39] font-semibold';
 
   // =========================================================================
   // 4. CATEGORIAS
@@ -384,28 +419,31 @@ export const AdminModules: React.FC<{ sectionId: string }> = ({ sectionId }) => 
               type="button"
               onClick={async () => {
                 if (!catName.trim()) return;
-                await saveItem<Category>(
-                  'categories',
-                  'categories',
-                  {
-                    name: catName.trim(),
-                    slug: slugify(catName) || `cat-${Date.now()}`,
-                    type: catType,
-                    active: true,
-                    order: state.categories.length + 1,
-                    createdAt: new Date().toISOString(),
-                  },
-                  `Categoria criada: ${catName}`
+                const ok = await runPersist(
+                  () =>
+                    saveItem<Category>(
+                      'categories',
+                      'categories',
+                      {
+                        name: catName.trim(),
+                        slug: slugify(catName) || `cat-${Date.now()}`,
+                        type: catType,
+                        active: true,
+                        order: state.categories.length + 1,
+                        createdAt: new Date().toISOString(),
+                      },
+                      `Categoria criada: ${catName}`
+                    ),
+                  'Categoria salva permanentemente!'
                 );
-                setCatName('');
-                flash('Categoria salva!');
+                if (ok) setCatName('');
               }}
               className="px-4 py-2 bg-[#006a4f] text-white text-xs font-semibold rounded-lg"
             >
               Adicionar Categoria
             </button>
           </div>
-          {notice && <p className="text-xs text-[#205d39] font-semibold">{notice}</p>}
+          {notice && <p className={noticeClassName}>{notice}</p>}
         </div>
 
         <div className="bg-white border border-stone-200 rounded-xl divide-y divide-stone-100">
@@ -419,7 +457,13 @@ export const AdminModules: React.FC<{ sectionId: string }> = ({ sectionId }) => 
               </div>
               <button
                 type="button"
-                onClick={() => cat.id && void deleteItem('categories', 'categories', cat.id)}
+                onClick={() =>
+                  cat.id &&
+                  void runPersist(
+                    () => deleteItem('categories', 'categories', cat.id!, `Categoria removida: ${cat.name}`),
+                    `Categoria "${cat.name}" removida.`
+                  )
+                }
                 className="p-1.5 text-red-600 hover:bg-red-50 rounded"
               >
                 <Trash2 className="w-4 h-4" />
@@ -477,12 +521,14 @@ export const AdminModules: React.FC<{ sectionId: string }> = ({ sectionId }) => 
               />
             </div>
           </div>
-          {notice && <p className="text-xs text-[#205d39] font-semibold">{notice}</p>}
+          {notice && <p className={noticeClassName}>{notice}</p>}
           <button
             type="button"
             onClick={async () => {
-              await saveRadioSettings(radioForm);
-              flash('Configurações da Rádio Web atualizadas no player!');
+              await runPersist(
+                () => saveRadioSettings(radioForm),
+                'Configurações da Rádio Web atualizadas no player!'
+              );
             }}
             className="inline-flex items-center gap-2 px-5 py-2.5 bg-[#006a4f] text-white text-xs font-semibold rounded-lg"
           >
@@ -533,22 +579,27 @@ export const AdminModules: React.FC<{ sectionId: string }> = ({ sectionId }) => 
               type="button"
               onClick={async () => {
                 if (!progForm.title || !progForm.host) return;
-                await saveItem<RadioProgram>(
-                  'radio_programs',
-                  'radioPrograms',
-                  {
-                    title: progForm.title,
-                    host: progForm.host,
-                    days: progForm.days || 'Segunda a Sexta',
-                    startTime: progForm.startTime || '08:00',
-                    endTime: progForm.endTime || '10:00',
-                    active: true,
-                    createdAt: new Date().toISOString(),
-                  },
-                  `Programa adicionado: ${progForm.title}`
+                const ok = await runPersist(
+                  () =>
+                    saveItem<RadioProgram>(
+                      'radio_programs',
+                      'radioPrograms',
+                      {
+                        title: progForm.title!,
+                        host: progForm.host!,
+                        days: progForm.days || 'Segunda a Sexta',
+                        startTime: progForm.startTime || '08:00',
+                        endTime: progForm.endTime || '10:00',
+                        active: true,
+                        createdAt: new Date().toISOString(),
+                      },
+                      `Programa adicionado: ${progForm.title}`
+                    ),
+                  'Programa adicionado!'
                 );
-                setProgForm({ title: '', host: '', days: 'Segunda a Sexta', startTime: '08:00', endTime: '10:00' });
-                flash('Programa adicionado!');
+                if (ok) {
+                  setProgForm({ title: '', host: '', days: 'Segunda a Sexta', startTime: '08:00', endTime: '10:00' });
+                }
               }}
               className="px-4 py-2 bg-[#205d39] text-white text-xs font-semibold rounded-lg"
             >
@@ -563,7 +614,13 @@ export const AdminModules: React.FC<{ sectionId: string }> = ({ sectionId }) => 
                 </span>
                 <button
                   type="button"
-                  onClick={() => p.id && void deleteItem('radio_programs', 'radioPrograms', p.id)}
+                  onClick={() =>
+                    p.id &&
+                    void runPersist(
+                      () => deleteItem('radio_programs', 'radioPrograms', p.id!),
+                      `Programa "${p.title}" removido.`
+                    )
+                  }
                   className="text-red-600"
                 >
                   Remover
@@ -626,30 +683,35 @@ export const AdminModules: React.FC<{ sectionId: string }> = ({ sectionId }) => 
             currentUrl={videoForm.videoUrl}
             onUploaded={(url) => setVideoForm({ ...videoForm, videoUrl: url })}
           />
-          {notice && <p className="text-xs text-[#205d39] font-semibold">{notice}</p>}
+          {notice && <p className={noticeClassName}>{notice}</p>}
           <button
             type="button"
             onClick={async () => {
               if (!videoForm.title) return;
-              await saveItem<VideoItem>(
-                'videos',
-                'videos',
-                {
-                  title: videoForm.title,
-                  description: videoForm.description || '',
-                  youtubeUrl: videoForm.youtubeUrl || '',
-                  videoUrl: videoForm.videoUrl || '',
-                  category: videoForm.category || 'recentes',
-                  featured: false,
-                  isLive: videoForm.category === 'ao_vivo',
-                  views: 0,
-                  status: 'published',
-                  createdAt: new Date().toISOString(),
-                },
-                `Vídeo publicado: ${videoForm.title}`
+              const ok = await runPersist(
+                () =>
+                  saveItem<VideoItem>(
+                    'videos',
+                    'videos',
+                    {
+                      title: videoForm.title!,
+                      description: videoForm.description || '',
+                      youtubeUrl: videoForm.youtubeUrl || '',
+                      videoUrl: videoForm.videoUrl || '',
+                      category: videoForm.category || 'recentes',
+                      featured: false,
+                      isLive: videoForm.category === 'ao_vivo',
+                      views: 0,
+                      status: 'published',
+                      createdAt: new Date().toISOString(),
+                    },
+                    `Vídeo publicado: ${videoForm.title}`
+                  ),
+                'Vídeo publicado na Web TV!'
               );
-              setVideoForm({ title: '', youtubeUrl: '', category: 'reportagens', description: '' });
-              flash('Vídeo publicado na Web TV!');
+              if (ok) {
+                setVideoForm({ title: '', youtubeUrl: '', category: 'reportagens', description: '' });
+              }
             }}
             className="px-5 py-2.5 bg-[#006a4f] text-white text-xs font-semibold rounded-lg"
           >
@@ -666,7 +728,13 @@ export const AdminModules: React.FC<{ sectionId: string }> = ({ sectionId }) => 
               </div>
               <button
                 type="button"
-                onClick={() => v.id && void deleteItem('videos', 'videos', v.id)}
+                onClick={() =>
+                  v.id &&
+                  void runPersist(
+                    () => deleteItem('videos', 'videos', v.id!),
+                    `Vídeo "${v.title}" excluído.`
+                  )
+                }
                 className="text-red-600"
               >
                 Excluir
@@ -683,37 +751,139 @@ export const AdminModules: React.FC<{ sectionId: string }> = ({ sectionId }) => 
   // =========================================================================
   if (sectionId === 'redes') {
     return (
-      <div className="bg-white border border-stone-200 rounded-xl p-6 space-y-5">
-        <h1 className="font-editorial text-2xl font-bold">Canais Oficiais & Redes Sociais</h1>
-        <div className="space-y-4">
-          {state.socialLinks.map((s) => (
-            <div key={s.id} className="grid grid-cols-1 md:grid-cols-3 gap-3 p-4 border border-stone-200 rounded-xl">
+      <div className="space-y-6">
+        <div className="bg-white border border-stone-200 rounded-xl p-6 space-y-5">
+          <h1 className="font-editorial text-2xl font-bold">Canais Oficiais & Redes Sociais</h1>
+          {notice && <p className={noticeClassName}>{notice}</p>}
+          <div className="space-y-4">
+            {state.socialLinks.map((s) => {
+              const draft = socialDrafts[s.id || ''] || { label: s.label, url: s.url };
+              return (
+                <div key={s.id} className="grid grid-cols-1 md:grid-cols-12 gap-3 p-4 border border-stone-200 rounded-xl items-center">
+                  <input
+                    type="text"
+                    value={draft.label}
+                    onChange={(e) =>
+                      setSocialDrafts((prev) => ({
+                        ...prev,
+                        [s.id || '']: { ...draft, label: e.target.value },
+                      }))
+                    }
+                    className="md:col-span-3 px-3 py-2 text-xs font-semibold border border-stone-200 rounded-lg"
+                  />
+                  <input
+                    type="url"
+                    value={draft.url}
+                    onChange={(e) =>
+                      setSocialDrafts((prev) => ({
+                        ...prev,
+                        [s.id || '']: { ...draft, url: e.target.value },
+                      }))
+                    }
+                    className="md:col-span-6 px-3 py-2 text-xs border border-stone-200 rounded-lg font-mono"
+                  />
+                  <div className="md:col-span-3 flex items-center justify-end gap-2">
+                    <button
+                      type="button"
+                      onClick={() =>
+                        void runPersist(
+                          () =>
+                            saveItem<SocialLink>(
+                              'social_links',
+                              'socialLinks',
+                              {
+                                ...s,
+                                label: draft.label.trim() || s.label,
+                                url: draft.url.trim() || s.url,
+                                updatedAt: new Date().toISOString(),
+                              },
+                              `Rede social atualizada: ${draft.label}`
+                            ),
+                          `Canal "${draft.label || s.label}" salvo!`
+                        )
+                      }
+                      className="px-3 py-2 bg-[#006a4f] text-white text-xs font-semibold rounded-lg"
+                    >
+                      Salvar
+                    </button>
+                    {s.id && (
+                      <button
+                        type="button"
+                        onClick={() =>
+                          void runPersist(
+                            () => deleteItem('social_links', 'socialLinks', s.id!),
+                            `Canal "${s.label}" removido.`
+                          )
+                        }
+                        className="px-2.5 py-2 text-xs font-semibold text-red-600 hover:bg-red-50 rounded-lg"
+                      >
+                        Excluir
+                      </button>
+                    )}
+                  </div>
+                </div>
+              );
+            })}
+          </div>
+
+          <div className="pt-4 border-t border-stone-200 space-y-3">
+            <h2 className="text-sm font-bold text-stone-800">Adicionar Novo Canal / Rede Social</h2>
+            <div className="grid grid-cols-1 md:grid-cols-12 gap-3">
+              <select
+                value={newSocialForm.platform}
+                onChange={(e) =>
+                  setNewSocialForm({ ...newSocialForm, platform: e.target.value as SocialLink['platform'] })
+                }
+                className="md:col-span-3 px-3 py-2 text-xs border border-stone-200 rounded-lg"
+              >
+                <option value="instagram">Instagram</option>
+                <option value="youtube">YouTube</option>
+                <option value="facebook">Facebook</option>
+                <option value="whatsapp">WhatsApp</option>
+                <option value="site">Site Oficial</option>
+              </select>
               <input
                 type="text"
-                defaultValue={s.label}
-                onBlur={(e) =>
-                  void saveItem<SocialLink>('social_links', 'socialLinks', {
-                    ...s,
-                    label: e.target.value,
-                    updatedAt: new Date().toISOString(),
-                  })
-                }
-                className="px-3 py-2 text-xs font-semibold border border-stone-200 rounded-lg"
+                placeholder="Nome de exibição *"
+                value={newSocialForm.label}
+                onChange={(e) => setNewSocialForm({ ...newSocialForm, label: e.target.value })}
+                className="md:col-span-3 px-3 py-2 text-xs border border-stone-200 rounded-lg"
               />
               <input
                 type="url"
-                defaultValue={s.url}
-                onBlur={(e) =>
-                  void saveItem<SocialLink>('social_links', 'socialLinks', {
-                    ...s,
-                    url: e.target.value,
-                    updatedAt: new Date().toISOString(),
-                  })
-                }
-                className="md:col-span-2 px-3 py-2 text-xs border border-stone-200 rounded-lg font-mono"
+                placeholder="URL completa (https://...) *"
+                value={newSocialForm.url}
+                onChange={(e) => setNewSocialForm({ ...newSocialForm, url: e.target.value })}
+                className="md:col-span-4 px-3 py-2 text-xs border border-stone-200 rounded-lg font-mono"
               />
+              <button
+                type="button"
+                onClick={async () => {
+                  if (!newSocialForm.label.trim() || !newSocialForm.url.trim()) return;
+                  const ok = await runPersist(
+                    () =>
+                      saveItem<SocialLink>(
+                        'social_links',
+                        'socialLinks',
+                        {
+                          platform: newSocialForm.platform,
+                          label: newSocialForm.label.trim(),
+                          url: newSocialForm.url.trim(),
+                          active: true,
+                          updatedAt: new Date().toISOString(),
+                        },
+                        `Novo canal salvo: ${newSocialForm.label}`
+                      ),
+                    'Novo canal adicionado!'
+                  );
+                  if (ok) setNewSocialForm({ label: '', url: '', platform: 'instagram' });
+                }}
+                className="md:col-span-2 px-3 py-2 bg-[#006a4f] text-white text-xs font-semibold rounded-lg"
+              >
+                Adicionar
+              </button>
             </div>
-          ))}
+          </div>
         </div>
       </div>
     );
@@ -788,55 +958,58 @@ export const AdminModules: React.FC<{ sectionId: string }> = ({ sectionId }) => 
           available: item.available !== false,
         }));
 
-      await saveItem<Company>(
-        'companies',
-        'companies',
-        {
-          ...(editingCompanyId ? { id: editingCompanyId } : {}),
-          name: cleanName,
-          slug:
-            editingCompanyRecord?.slug ||
-            slugify(cleanName) ||
-            `empresa-${Date.now()}`,
-          category: companyForm.category || 'Serviços',
-          address: cleanAddress,
-          neighborhood: cleanNeighborhood,
-          city: cleanCity,
-          zipCode: cleanZip,
-          reference: cleanReference,
-          latitude: isNaN(parsedLat) ? -5.8118 : parsedLat,
-          longitude: isNaN(parsedLng) ? -38.3072 : parsedLng,
-          googleMapsUrl: computedGoogleMapsUrl,
-          phone: companyForm.phone?.trim() || '',
-          whatsapp: companyForm.whatsapp?.trim() || '',
-          instagram: companyForm.instagram?.trim() || '',
-          hours: companyForm.hours?.trim() || '',
-          description: companyForm.description?.trim() || '',
-          services: companyForm.services?.trim() || '',
-          promotions: companyForm.promotions?.trim() || '',
-          logoUrl: companyForm.logoUrl?.trim() || '',
-          coverUrl: companyForm.coverUrl?.trim() || '',
-          galleryUrls: cleanGalleryUrls,
-          menuTitle: companyForm.menuTitle?.trim() || '',
-          menuUrl: companyForm.menuUrl?.trim() || '',
-          menuItems: cleanMenuItems,
-          planId: companyForm.planId || '',
-          status: companyForm.status || 'active',
-          featured: Boolean(companyForm.featured),
-          createdAt: editingCompanyRecord?.createdAt || nowIso,
-          updatedAt: nowIso,
-        },
-        editingCompanyId
-          ? `Anunciante atualizado no Guia Comercial: ${cleanName}`
-          : `Anunciante cadastrado no Guia Comercial: ${cleanName}`
-      );
-
-      resetCompanyForm();
-      flash(
+      const ok = await runPersist(
+        () =>
+          saveItem<Company>(
+            'companies',
+            'companies',
+            {
+              ...(editingCompanyId ? { id: editingCompanyId } : {}),
+              name: cleanName,
+              slug:
+                editingCompanyRecord?.slug ||
+                slugify(cleanName) ||
+                `empresa-${Date.now()}`,
+              category: companyForm.category || 'Serviços',
+              address: cleanAddress,
+              neighborhood: cleanNeighborhood,
+              city: cleanCity,
+              zipCode: cleanZip,
+              reference: cleanReference,
+              latitude: isNaN(parsedLat) ? -5.8118 : parsedLat,
+              longitude: isNaN(parsedLng) ? -38.3072 : parsedLng,
+              googleMapsUrl: computedGoogleMapsUrl,
+              phone: companyForm.phone?.trim() || '',
+              whatsapp: companyForm.whatsapp?.trim() || '',
+              instagram: companyForm.instagram?.trim() || '',
+              hours: companyForm.hours?.trim() || '',
+              description: companyForm.description?.trim() || '',
+              services: companyForm.services?.trim() || '',
+              promotions: companyForm.promotions?.trim() || '',
+              logoUrl: companyForm.logoUrl?.trim() || '',
+              coverUrl: companyForm.coverUrl?.trim() || '',
+              galleryUrls: cleanGalleryUrls,
+              menuTitle: companyForm.menuTitle?.trim() || '',
+              menuUrl: companyForm.menuUrl?.trim() || '',
+              menuItems: cleanMenuItems,
+              planId: companyForm.planId || '',
+              status: companyForm.status || 'active',
+              featured: Boolean(companyForm.featured),
+              createdAt: editingCompanyRecord?.createdAt || nowIso,
+              updatedAt: nowIso,
+            },
+            editingCompanyId
+              ? `Anunciante atualizado no Guia Comercial: ${cleanName}`
+              : `Anunciante cadastrado no Guia Comercial: ${cleanName}`
+          ),
         editingCompanyId
           ? `Alterações salvas para "${cleanName}" no Guia Comercial!`
           : `"${cleanName}" publicado no Guia Comercial e na Página Inicial!`
       );
+
+      if (ok) {
+        resetCompanyForm();
+      }
     };
 
     return (
@@ -1732,21 +1905,21 @@ export const AdminModules: React.FC<{ sectionId: string }> = ({ sectionId }) => 
                       <button
                         type="button"
                         onClick={() =>
-                          void saveItem<Company>(
-                            'companies',
-                            'companies',
-                            {
-                              ...c,
-                              featured: !c.featured,
-                              updatedAt: new Date().toISOString(),
-                            },
-                            `Destaque alterado: ${c.name}`
-                          ).then(() =>
-                            flash(
-                              c.featured
-                                ? `"${c.name}" removido dos destaques da capa.`
-                                : `"${c.name}" destacado na Página Inicial!`
-                            )
+                          void runPersist(
+                            () =>
+                              saveItem<Company>(
+                                'companies',
+                                'companies',
+                                {
+                                  ...c,
+                                  featured: !c.featured,
+                                  updatedAt: new Date().toISOString(),
+                                },
+                                `Destaque alterado: ${c.name}`
+                              ),
+                            c.featured
+                              ? `"${c.name}" removido dos destaques da capa.`
+                              : `"${c.name}" destacado na Página Inicial!`
                           )
                         }
                         className="px-2.5 py-1.5 border border-stone-200 hover:bg-stone-50 text-xs font-medium rounded-lg text-stone-700"
@@ -1756,21 +1929,21 @@ export const AdminModules: React.FC<{ sectionId: string }> = ({ sectionId }) => 
                       <button
                         type="button"
                         onClick={() =>
-                          void saveItem<Company>(
-                            'companies',
-                            'companies',
-                            {
-                              ...c,
-                              status: c.status === 'active' ? 'inactive' : 'active',
-                              updatedAt: new Date().toISOString(),
-                            },
-                            `Visibilidade alterada: ${c.name}`
-                          ).then(() =>
-                            flash(
-                              c.status === 'active'
-                                ? `"${c.name}" ocultado do site público.`
-                                : `"${c.name}" ativado no Guia Comercial!`
-                            )
+                          void runPersist(
+                            () =>
+                              saveItem<Company>(
+                                'companies',
+                                'companies',
+                                {
+                                  ...c,
+                                  status: c.status === 'active' ? 'inactive' : 'active',
+                                  updatedAt: new Date().toISOString(),
+                                },
+                                `Visibilidade alterada: ${c.name}`
+                              ),
+                            c.status === 'active'
+                              ? `"${c.name}" ocultado do site público.`
+                              : `"${c.name}" ativado no Guia Comercial!`
                           )
                         }
                         className="px-2.5 py-1.5 border border-stone-200 hover:bg-stone-50 text-xs font-medium rounded-lg text-stone-700"
@@ -1781,17 +1954,19 @@ export const AdminModules: React.FC<{ sectionId: string }> = ({ sectionId }) => 
 
                     <button
                       type="button"
-                      onClick={() => {
+                      onClick={async () => {
                         if (!c.id) return;
-                        void deleteItem(
-                          'companies',
-                          'companies',
-                          c.id,
-                          `Empresa removida do Guia Comercial: ${c.name}`
-                        ).then(() => {
-                          if (editingCompanyId === c.id) resetCompanyForm();
-                          flash(`"${c.name}" removido do Guia Comercial.`);
-                        });
+                        const ok = await runPersist(
+                          () =>
+                            deleteItem(
+                              'companies',
+                              'companies',
+                              c.id!,
+                              `Empresa removida do Guia Comercial: ${c.name}`
+                            ),
+                          `"${c.name}" removido do Guia Comercial.`
+                        );
+                        if (ok && editingCompanyId === c.id) resetCompanyForm();
                       }}
                       className="inline-flex items-center gap-1 px-2.5 py-1.5 text-xs font-semibold text-red-600 hover:bg-red-50 rounded-lg"
                       title="Remover empresa"
@@ -1852,22 +2027,25 @@ export const AdminModules: React.FC<{ sectionId: string }> = ({ sectionId }) => 
             currentUrl={tourForm.imageUrl}
             onUploaded={(url) => setTourForm({ ...tourForm, imageUrl: url })}
           />
-          {notice && <p className="text-xs text-[#205d39] font-semibold">{notice}</p>}
+          {notice && <p className={noticeClassName}>{notice}</p>}
           <button
             type="button"
             onClick={async () => {
               if (!tourForm.name) return;
-              await saveItem<TourismSpot>('tourism', 'tourism', {
-                name: tourForm.name,
-                category: tourForm.category || 'Serra',
-                location: tourForm.location || 'Iracema — CE',
-                description: tourForm.description,
-                imageUrl: tourForm.imageUrl,
-                status: 'active',
-                createdAt: new Date().toISOString(),
-              });
-              setTourForm({ name: '', category: 'Serra', description: '' });
-              flash('Ponto turístico adicionado!');
+              const ok = await runPersist(
+                () =>
+                  saveItem<TourismSpot>('tourism', 'tourism', {
+                    name: tourForm.name!,
+                    category: tourForm.category || 'Serra',
+                    location: tourForm.location || 'Iracema — CE',
+                    description: tourForm.description,
+                    imageUrl: tourForm.imageUrl,
+                    status: 'active',
+                    createdAt: new Date().toISOString(),
+                  }),
+                'Ponto turístico adicionado!'
+              );
+              if (ok) setTourForm({ name: '', category: 'Serra', description: '' });
             }}
             className="px-5 py-2.5 bg-[#006a4f] text-white text-xs font-semibold rounded-lg"
           >
@@ -1883,7 +2061,13 @@ export const AdminModules: React.FC<{ sectionId: string }> = ({ sectionId }) => 
               </span>
               <button
                 type="button"
-                onClick={() => t.id && void deleteItem('tourism', 'tourism', t.id)}
+                onClick={() =>
+                  t.id &&
+                  void runPersist(
+                    () => deleteItem('tourism', 'tourism', t.id!),
+                    `Atrativo "${t.name}" excluído.`
+                  )
+                }
                 className="text-red-600"
               >
                 Excluir
@@ -1951,17 +2135,22 @@ export const AdminModules: React.FC<{ sectionId: string }> = ({ sectionId }) => 
                 type="button"
                 onClick={async () => {
                   if (!restForm.name) return;
-                  await saveItem<Restaurant>('restaurants', 'restaurants', {
-                    name: restForm.name,
-                    type: restForm.type || 'Restaurante',
-                    whatsapp: restForm.whatsapp,
-                    address: restForm.address,
-                    imageUrl: restForm.imageUrl,
-                    status: 'active',
-                    createdAt: new Date().toISOString(),
-                  });
-                  setRestForm({ name: '', type: 'Restaurante', whatsapp: '', address: '' });
-                  flash('Estabelecimento salvo!');
+                  const ok = await runPersist(
+                    () =>
+                      saveItem<Restaurant>('restaurants', 'restaurants', {
+                        name: restForm.name!,
+                        type: restForm.type || 'Restaurante',
+                        whatsapp: restForm.whatsapp,
+                        address: restForm.address,
+                        imageUrl: restForm.imageUrl,
+                        status: 'active',
+                        createdAt: new Date().toISOString(),
+                      }),
+                    'Estabelecimento salvo!'
+                  );
+                  if (ok) {
+                    setRestForm({ name: '', type: 'Restaurante', whatsapp: '', address: '' });
+                  }
                 }}
                 className="px-5 py-2.5 bg-[#006a4f] text-white text-xs font-semibold rounded-lg"
               >
@@ -2016,18 +2205,21 @@ export const AdminModules: React.FC<{ sectionId: string }> = ({ sectionId }) => 
                 type="button"
                 onClick={async () => {
                   if (!menuForm.name || !menuForm.restaurantId) return;
-                  await saveItem<MenuItem>('menus', 'menus', {
-                    restaurantId: menuForm.restaurantId,
-                    name: menuForm.name,
-                    price: Number(menuForm.price || 0),
-                    description: menuForm.description,
-                    imageUrl: menuForm.imageUrl,
-                    isCombo: Boolean(menuForm.isCombo),
-                    available: true,
-                    createdAt: new Date().toISOString(),
-                  });
-                  setMenuForm({ ...menuForm, name: '', price: 0, description: '' });
-                  flash('Item adicionado ao cardápio!');
+                  const ok = await runPersist(
+                    () =>
+                      saveItem<MenuItem>('menus', 'menus', {
+                        restaurantId: menuForm.restaurantId!,
+                        name: menuForm.name!,
+                        price: Number(menuForm.price || 0),
+                        description: menuForm.description,
+                        imageUrl: menuForm.imageUrl,
+                        isCombo: Boolean(menuForm.isCombo),
+                        available: true,
+                        createdAt: new Date().toISOString(),
+                      }),
+                    'Item adicionado ao cardápio!'
+                  );
+                  if (ok) setMenuForm({ ...menuForm, name: '', price: 0, description: '' });
                 }}
                 className="px-5 py-2.5 bg-[#006a4f] text-white text-xs font-semibold rounded-lg"
               >
@@ -2035,7 +2227,98 @@ export const AdminModules: React.FC<{ sectionId: string }> = ({ sectionId }) => 
               </button>
             </>
           )}
-          {notice && <p className="text-xs text-[#205d39] font-semibold">{notice}</p>}
+          {notice && <p className={noticeClassName}>{notice}</p>}
+        </div>
+
+        <div className="bg-white border border-stone-200 rounded-xl divide-y divide-stone-100">
+          {sectionId === 'restaurantes'
+            ? state.restaurants.map((r) => (
+                <div key={r.id} className="p-4 flex justify-between items-center text-xs gap-3">
+                  <div>
+                    <p className="font-bold text-stone-900">
+                      {r.name} · {r.type}
+                    </p>
+                    <p className="text-stone-500">
+                      {r.address || 'Iracema — CE'} · {r.status === 'active' ? 'Ativo' : 'Oculto'}
+                    </p>
+                  </div>
+                  <div className="flex items-center gap-2">
+                    <button
+                      type="button"
+                      onClick={() =>
+                        void runPersist(
+                          () =>
+                            saveItem<Restaurant>('restaurants', 'restaurants', {
+                              ...r,
+                              status: r.status === 'active' ? 'pending' : 'active',
+                            }),
+                          `"${r.name}" ${r.status === 'active' ? 'ocultado' : 'ativado'}.`
+                        )
+                      }
+                      className="px-2.5 py-1 border border-stone-200 rounded text-stone-700"
+                    >
+                      {r.status === 'active' ? 'Ocultar' : 'Ativar'}
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() =>
+                        r.id &&
+                        void runPersist(
+                          () => deleteItem('restaurants', 'restaurants', r.id!),
+                          `"${r.name}" excluído.`
+                        )
+                      }
+                      className="text-red-600 font-semibold"
+                    >
+                      Excluir
+                    </button>
+                  </div>
+                </div>
+              ))
+            : state.menus.map((m) => (
+                <div key={m.id} className="p-4 flex justify-between items-center text-xs gap-3">
+                  <div>
+                    <p className="font-bold text-stone-900">
+                      {m.name} · R$ {Number(m.price || 0).toFixed(2).replace('.', ',')}
+                    </p>
+                    <p className="text-stone-500">
+                      {state.restaurants.find((r) => r.id === m.restaurantId)?.name || 'Restaurante'} ·{' '}
+                      {m.available ? 'Disponível' : 'Indisponível'}
+                    </p>
+                  </div>
+                  <div className="flex items-center gap-2">
+                    <button
+                      type="button"
+                      onClick={() =>
+                        void runPersist(
+                          () =>
+                            saveItem<MenuItem>('menus', 'menus', {
+                              ...m,
+                              available: !m.available,
+                            }),
+                          `Item "${m.name}" atualizado.`
+                        )
+                      }
+                      className="px-2.5 py-1 border border-stone-200 rounded text-stone-700"
+                    >
+                      {m.available ? 'Pausar' : 'Ativar'}
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() =>
+                        m.id &&
+                        void runPersist(
+                          () => deleteItem('menus', 'menus', m.id!),
+                          `Item "${m.name}" excluído do cardápio.`
+                        )
+                      }
+                      className="text-red-600 font-semibold"
+                    >
+                      Excluir
+                    </button>
+                  </div>
+                </div>
+              ))}
         </div>
       </div>
     );
@@ -2178,7 +2461,7 @@ export const AdminModules: React.FC<{ sectionId: string }> = ({ sectionId }) => 
               className="md:col-span-3 px-3 py-2 text-sm border border-stone-200 rounded-lg"
             />
           </div>
-          {notice && <p className="text-xs text-[#205d39] font-semibold">{notice}</p>}
+          {notice && <p className={noticeClassName}>{notice}</p>}
           <button
             type="button"
             onClick={async () => {
@@ -2186,29 +2469,32 @@ export const AdminModules: React.FC<{ sectionId: string }> = ({ sectionId }) => 
               const existing = editingJobId
                 ? state.jobs.find((j) => j.id === editingJobId)
                 : undefined;
-              await saveItem<JobVacancy>(
-                'job_vacancies',
-                'jobs',
-                {
-                  ...(editingJobId ? { id: editingJobId } : {}),
-                  title: jobForm.title,
-                  company: jobForm.company,
-                  city: jobForm.city || 'Iracema — CE',
-                  type: jobForm.type || 'CLT',
-                  salary: jobForm.salary,
-                  description: jobForm.description,
-                  requirements: jobForm.requirements,
-                  contact: jobForm.contact,
-                  deadline: jobForm.deadline,
-                  status: existing?.status || 'active',
-                  views: existing?.views ?? 0,
-                  applicationsCount: existing?.applicationsCount ?? 0,
-                  createdAt: existing?.createdAt || new Date().toISOString(),
-                },
-                editingJobId ? `Vaga atualizada: ${jobForm.title}` : `Vaga publicada: ${jobForm.title}`
+              const ok = await runPersist(
+                () =>
+                  saveItem<JobVacancy>(
+                    'job_vacancies',
+                    'jobs',
+                    {
+                      ...(editingJobId ? { id: editingJobId } : {}),
+                      title: jobForm.title!,
+                      company: jobForm.company!,
+                      city: jobForm.city || 'Iracema — CE',
+                      type: jobForm.type || 'CLT',
+                      salary: jobForm.salary,
+                      description: jobForm.description,
+                      requirements: jobForm.requirements,
+                      contact: jobForm.contact,
+                      deadline: jobForm.deadline,
+                      status: existing?.status || 'active',
+                      views: existing?.views ?? 0,
+                      applicationsCount: existing?.applicationsCount ?? 0,
+                      createdAt: existing?.createdAt || new Date().toISOString(),
+                    },
+                    editingJobId ? `Vaga atualizada: ${jobForm.title}` : `Vaga publicada: ${jobForm.title}`
+                  ),
+                editingJobId ? 'Vaga atualizada!' : 'Vaga publicada!'
               );
-              resetJobEditor();
-              flash(editingJobId ? 'Vaga atualizada!' : 'Vaga publicada!');
+              if (ok) resetJobEditor();
             }}
             className="px-5 py-2.5 bg-[#006a4f] text-white text-xs font-semibold rounded-lg"
           >
@@ -2245,10 +2531,14 @@ export const AdminModules: React.FC<{ sectionId: string }> = ({ sectionId }) => 
                 <button
                   type="button"
                   onClick={() =>
-                    void saveItem<JobVacancy>('job_vacancies', 'jobs', {
-                      ...j,
-                      status: j.status === 'active' ? 'closed' : 'active',
-                    })
+                    void runPersist(
+                      () =>
+                        saveItem<JobVacancy>('job_vacancies', 'jobs', {
+                          ...j,
+                          status: j.status === 'active' ? 'closed' : 'active',
+                        }),
+                      `Vaga "${j.title}" atualizada.`
+                    )
                   }
                   className="px-2.5 py-1 border border-stone-200 rounded text-stone-700"
                 >
@@ -2256,7 +2546,13 @@ export const AdminModules: React.FC<{ sectionId: string }> = ({ sectionId }) => 
                 </button>
                 <button
                   type="button"
-                  onClick={() => j.id && void deleteItem('job_vacancies', 'jobs', j.id)}
+                  onClick={() =>
+                    j.id &&
+                    void runPersist(
+                      () => deleteItem('job_vacancies', 'jobs', j.id!),
+                      `Vaga "${j.title}" excluída.`
+                    )
+                  }
                   className="text-red-600 font-semibold"
                 >
                   Excluir
@@ -2365,7 +2661,7 @@ export const AdminModules: React.FC<{ sectionId: string }> = ({ sectionId }) => 
             currentUrl={classForm.imageUrl}
             onUploaded={(url) => setClassForm({ ...classForm, imageUrl: url })}
           />
-          {notice && <p className="text-xs text-[#205d39] font-semibold">{notice}</p>}
+          {notice && <p className={noticeClassName}>{notice}</p>}
           <button
             type="button"
             onClick={async () => {
@@ -2373,27 +2669,30 @@ export const AdminModules: React.FC<{ sectionId: string }> = ({ sectionId }) => 
               const existing = editingClassId
                 ? state.classifieds.find((c) => c.id === editingClassId)
                 : undefined;
-              await saveItem<ClassifiedAd>(
-                'classifieds',
-                'classifieds',
-                {
-                  ...(editingClassId ? { id: editingClassId } : {}),
-                  title: classForm.title,
-                  category: classForm.category || 'Produtos',
-                  price: classForm.price,
-                  city: classForm.city || 'Iracema — CE',
-                  description: classForm.description,
-                  contact: classForm.contact,
-                  imageUrl: classForm.imageUrl,
-                  status: existing?.status || 'active',
-                  createdAt: existing?.createdAt || new Date().toISOString(),
-                },
-                editingClassId
-                  ? `Classificado atualizado: ${classForm.title}`
-                  : `Classificado publicado: ${classForm.title}`
+              const ok = await runPersist(
+                () =>
+                  saveItem<ClassifiedAd>(
+                    'classifieds',
+                    'classifieds',
+                    {
+                      ...(editingClassId ? { id: editingClassId } : {}),
+                      title: classForm.title!,
+                      category: classForm.category || 'Produtos',
+                      price: classForm.price,
+                      city: classForm.city || 'Iracema — CE',
+                      description: classForm.description,
+                      contact: classForm.contact,
+                      imageUrl: classForm.imageUrl,
+                      status: existing?.status || 'active',
+                      createdAt: existing?.createdAt || new Date().toISOString(),
+                    },
+                    editingClassId
+                      ? `Classificado atualizado: ${classForm.title}`
+                      : `Classificado publicado: ${classForm.title}`
+                  ),
+                editingClassId ? 'Classificado atualizado!' : 'Classificado publicado!'
               );
-              resetClassEditor();
-              flash(editingClassId ? 'Classificado atualizado!' : 'Classificado publicado!');
+              if (ok) resetClassEditor();
             }}
             className="px-5 py-2.5 bg-[#006a4f] text-white text-xs font-semibold rounded-lg"
           >
@@ -2431,10 +2730,14 @@ export const AdminModules: React.FC<{ sectionId: string }> = ({ sectionId }) => 
                 <button
                   type="button"
                   onClick={() =>
-                    void saveItem<ClassifiedAd>('classifieds', 'classifieds', {
-                      ...c,
-                      status: c.status === 'active' ? 'sold' : 'active',
-                    })
+                    void runPersist(
+                      () =>
+                        saveItem<ClassifiedAd>('classifieds', 'classifieds', {
+                          ...c,
+                          status: c.status === 'active' ? 'sold' : 'active',
+                        }),
+                      `Classificado "${c.title}" atualizado.`
+                    )
                   }
                   className="px-2.5 py-1 border border-stone-200 rounded text-stone-700"
                 >
@@ -2442,7 +2745,13 @@ export const AdminModules: React.FC<{ sectionId: string }> = ({ sectionId }) => 
                 </button>
                 <button
                   type="button"
-                  onClick={() => c.id && void deleteItem('classifieds', 'classifieds', c.id)}
+                  onClick={() =>
+                    c.id &&
+                    void runPersist(
+                      () => deleteItem('classifieds', 'classifieds', c.id!),
+                      `Classificado "${c.title}" excluído.`
+                    )
+                  }
                   className="text-red-600 font-semibold"
                 >
                   Excluir
@@ -2497,24 +2806,27 @@ export const AdminModules: React.FC<{ sectionId: string }> = ({ sectionId }) => 
             currentUrl={bannerForm.imageUrl}
             onUploaded={(url) => setBannerForm({ ...bannerForm, imageUrl: url })}
           />
-          {notice && <p className="text-xs text-[#205d39] font-semibold">{notice}</p>}
+          {notice && <p className={noticeClassName}>{notice}</p>}
           <button
             type="button"
             onClick={async () => {
               if (!bannerForm.title) return;
-              await saveItem<Banner>('banners', 'banners', {
-                title: bannerForm.title,
-                slot: bannerForm.slot || 'topo',
-                advertiser: bannerForm.advertiser || 'Anunciante Regional',
-                targetUrl: bannerForm.targetUrl,
-                imageUrl: bannerForm.imageUrl,
-                impressions: 0,
-                clicks: 0,
-                active: true,
-                createdAt: new Date().toISOString(),
-              });
-              setBannerForm({ title: '', slot: 'topo', targetUrl: '', imageUrl: '' });
-              flash('Banner ativado no portal!');
+              const ok = await runPersist(
+                () =>
+                  saveItem<Banner>('banners', 'banners', {
+                    title: bannerForm.title!,
+                    slot: bannerForm.slot || 'topo',
+                    advertiser: bannerForm.advertiser || 'Anunciante Regional',
+                    targetUrl: bannerForm.targetUrl,
+                    imageUrl: bannerForm.imageUrl,
+                    impressions: 0,
+                    clicks: 0,
+                    active: true,
+                    createdAt: new Date().toISOString(),
+                  }),
+                'Banner ativado no portal!'
+              );
+              if (ok) setBannerForm({ title: '', slot: 'topo', targetUrl: '', imageUrl: '' });
             }}
             className="px-5 py-2.5 bg-[#006a4f] text-white text-xs font-semibold rounded-lg"
           >
@@ -2530,7 +2842,13 @@ export const AdminModules: React.FC<{ sectionId: string }> = ({ sectionId }) => 
               </span>
               <button
                 type="button"
-                onClick={() => b.id && void deleteItem('banners', 'banners', b.id)}
+                onClick={() =>
+                  b.id &&
+                  void runPersist(
+                    () => deleteItem('banners', 'banners', b.id!),
+                    `Banner "${b.title}" excluído.`
+                  )
+                }
                 className="text-red-600"
               >
                 Excluir
@@ -2762,7 +3080,7 @@ export const AdminModules: React.FC<{ sectionId: string }> = ({ sectionId }) => 
                     </label>
                   </div>
 
-                  {notice && <p className="text-xs text-[#205d39] font-semibold">{notice}</p>}
+                  {notice && <p className={noticeClassName}>{notice}</p>}
 
                   <div className="flex flex-wrap items-center gap-3">
                     <button
@@ -2838,15 +3156,15 @@ export const AdminModules: React.FC<{ sectionId: string }> = ({ sectionId }) => 
                           <button
                             type="button"
                             onClick={() =>
-                              void saveItem<Plan>(
-                                'plans',
-                                'plans',
-                                { ...pl, active: !pl.active },
-                                `Plano ${pl.name} ${pl.active ? 'desativado' : 'ativado'}`
-                              ).then(() =>
-                                flash(
-                                  `Plano "${pl.name}" ${pl.active ? 'ocultado' : 'ativado'} com sucesso!`
-                                )
+                              void runPersist(
+                                () =>
+                                  saveItem<Plan>(
+                                    'plans',
+                                    'plans',
+                                    { ...pl, active: !pl.active },
+                                    `Plano ${pl.name} ${pl.active ? 'desativado' : 'ativado'}`
+                                  ),
+                                `Plano "${pl.name}" ${pl.active ? 'ocultado' : 'ativado'} com sucesso!`
                               )
                             }
                             className="px-2.5 py-1.5 border border-stone-200 hover:bg-stone-50 text-xs font-medium rounded-lg text-stone-700"
@@ -2855,11 +3173,13 @@ export const AdminModules: React.FC<{ sectionId: string }> = ({ sectionId }) => 
                           </button>
                           <button
                             type="button"
-                            onClick={() => {
+                            onClick={async () => {
                               if (pl.id) {
-                                void deleteItem('plans', 'plans', pl.id, `Plano excluído: ${pl.name}`);
-                                if (editingPlanId === pl.id) resetPlanEditor();
-                                flash(`Plano "${pl.name}" removido.`);
+                                const ok = await runPersist(
+                                  () => deleteItem('plans', 'plans', pl.id!, `Plano excluído: ${pl.name}`),
+                                  `Plano "${pl.name}" removido.`
+                                );
+                                if (ok && editingPlanId === pl.id) resetPlanEditor();
                               }
                             }}
                             className="p-1.5 text-red-600 hover:bg-red-50 rounded-lg"
@@ -2978,25 +3298,28 @@ export const AdminModules: React.FC<{ sectionId: string }> = ({ sectionId }) => 
               type="button"
               onClick={async () => {
                 if (!leadForm.companyName || !leadForm.contactName) return;
-                await saveItem<CommercialLead>('commercial_leads', 'commercialLeads', {
-                  companyName: leadForm.companyName,
-                  contactName: leadForm.contactName,
-                  phone: leadForm.phone,
-                  interestedPlan: leadForm.interestedPlan,
-                  stage: leadForm.stage || 'prospeccao',
-                  notes: leadForm.notes,
-                  createdAt: new Date().toISOString(),
-                  updatedAt: new Date().toISOString(),
-                });
-                setLeadForm({ companyName: '', contactName: '', phone: '', stage: 'prospeccao' });
-                flash('Lead adicionado ao CRM!');
+                const ok = await runPersist(
+                  () =>
+                    saveItem<CommercialLead>('commercial_leads', 'commercialLeads', {
+                      companyName: leadForm.companyName!,
+                      contactName: leadForm.contactName!,
+                      phone: leadForm.phone,
+                      interestedPlan: leadForm.interestedPlan,
+                      stage: leadForm.stage || 'prospeccao',
+                      notes: leadForm.notes,
+                      createdAt: new Date().toISOString(),
+                      updatedAt: new Date().toISOString(),
+                    }),
+                  'Lead adicionado ao CRM!'
+                );
+                if (ok) setLeadForm({ companyName: '', contactName: '', phone: '', stage: 'prospeccao' });
               }}
               className="px-4 py-2 bg-[#006a4f] text-white text-xs font-semibold rounded-lg"
             >
               Adicionar Lead
             </button>
           </div>
-          {notice && <p className="text-xs text-[#205d39] font-semibold">{notice}</p>}
+          {notice && <p className={noticeClassName}>{notice}</p>}
         </div>
 
         <div className="bg-white border border-stone-200 rounded-xl divide-y divide-stone-100">
@@ -3012,7 +3335,13 @@ export const AdminModules: React.FC<{ sectionId: string }> = ({ sectionId }) => 
               </div>
               <button
                 type="button"
-                onClick={() => l.id && void deleteItem('commercial_leads', 'commercialLeads', l.id)}
+                onClick={() =>
+                  l.id &&
+                  void runPersist(
+                    () => deleteItem('commercial_leads', 'commercialLeads', l.id!),
+                    'Lead removido.'
+                  )
+                }
                 className="text-red-600"
               >
                 Excluir
@@ -3064,24 +3393,27 @@ export const AdminModules: React.FC<{ sectionId: string }> = ({ sectionId }) => 
               type="button"
               onClick={async () => {
                 if (!userForm.name || !userForm.email) return;
-                await saveItem<UserProfile>('users', 'users', {
-                  uid: `usr-${Date.now()}`,
-                  name: userForm.name,
-                  email: userForm.email,
-                  role: userForm.role,
-                  active: true,
-                  createdAt: new Date().toISOString(),
-                  updatedAt: new Date().toISOString(),
-                });
-                setUserForm({ name: '', email: '', role: 'JORNALISTA' });
-                flash('Perfil de usuário salvo!');
+                const ok = await runPersist(
+                  () =>
+                    saveItem<UserProfile>('users', 'users', {
+                      uid: `usr-${Date.now()}`,
+                      name: userForm.name,
+                      email: userForm.email,
+                      role: userForm.role,
+                      active: true,
+                      createdAt: new Date().toISOString(),
+                      updatedAt: new Date().toISOString(),
+                    }),
+                  'Perfil de usuário salvo!'
+                );
+                if (ok) setUserForm({ name: '', email: '', role: 'JORNALISTA' });
               }}
               className="px-4 py-2 bg-[#006a4f] text-white text-xs font-semibold rounded-lg"
             >
               Adicionar Usuário
             </button>
           </div>
-          {notice && <p className="text-xs text-[#205d39] font-semibold">{notice}</p>}
+          {notice && <p className={noticeClassName}>{notice}</p>}
         </div>
 
         <div className="bg-white border border-stone-200 rounded-xl divide-y divide-stone-100">
@@ -3092,7 +3424,13 @@ export const AdminModules: React.FC<{ sectionId: string }> = ({ sectionId }) => 
               </span>
               <button
                 type="button"
-                onClick={() => u.id && void deleteItem('users', 'users', u.id)}
+                onClick={() =>
+                  u.id &&
+                  void runPersist(
+                    () => deleteItem('users', 'users', u.id!),
+                    `Usuário "${u.name}" removido.`
+                  )
+                }
                 className="text-red-600"
               >
                 Remover
@@ -3141,27 +3479,32 @@ export const AdminModules: React.FC<{ sectionId: string }> = ({ sectionId }) => 
               className="md:col-span-2 px-3 py-2 text-sm border border-stone-200 rounded-lg"
             />
           </div>
-          {notice && <p className="text-xs text-[#205d39] font-semibold">{notice}</p>}
+          {notice && <p className={noticeClassName}>{notice}</p>}
           <button
             type="button"
             onClick={async () => {
               if (!vozAdminContent.trim()) return;
-              await saveItem<CommentItem>(
-                'comments',
-                'comments',
-                {
-                  newsId: 'voz-do-povo',
-                  authorName: vozAdminAuthor.trim() || 'Comunidade de Iracema',
-                  messageType: vozAdminType,
-                  content: vozAdminContent.trim(),
-                  status: 'approved',
-                  createdAt: new Date().toISOString(),
-                },
-                `Mensagem publicada na Voz do Povo (${vozAdminType})`
+              const ok = await runPersist(
+                () =>
+                  saveItem<CommentItem>(
+                    'comments',
+                    'comments',
+                    {
+                      newsId: 'voz-do-povo',
+                      authorName: vozAdminAuthor.trim() || 'Comunidade de Iracema',
+                      messageType: vozAdminType,
+                      content: vozAdminContent.trim(),
+                      status: 'approved',
+                      createdAt: new Date().toISOString(),
+                    },
+                    `Mensagem publicada na Voz do Povo (${vozAdminType})`
+                  ),
+                'Participação publicada no Mural da comunidade!'
               );
-              setVozAdminAuthor('');
-              setVozAdminContent('');
-              flash('Participação publicada no Mural da comunidade!');
+              if (ok) {
+                setVozAdminAuthor('');
+                setVozAdminContent('');
+              }
             }}
             className="px-5 py-2.5 bg-[#006a4f] text-white text-xs font-semibold rounded-lg"
           >
@@ -3208,8 +3551,9 @@ export const AdminModules: React.FC<{ sectionId: string }> = ({ sectionId }) => 
                     <button
                       type="button"
                       onClick={() =>
-                        void saveItem('comments', 'comments', { ...c, status: 'approved' }).then(
-                          () => flash('Comentário aprovado e visível no portal!')
+                        void runPersist(
+                          () => saveItem('comments', 'comments', { ...c, status: 'approved' }),
+                          'Comentário aprovado e visível no portal!'
                         )
                       }
                       className="px-3 py-1 bg-emerald-100 text-emerald-900 rounded font-semibold"
@@ -3219,8 +3563,9 @@ export const AdminModules: React.FC<{ sectionId: string }> = ({ sectionId }) => 
                     <button
                       type="button"
                       onClick={() =>
-                        void saveItem('comments', 'comments', { ...c, status: 'rejected' }).then(
-                          () => flash('Comentário ocultado.')
+                        void runPersist(
+                          () => saveItem('comments', 'comments', { ...c, status: 'rejected' }),
+                          'Comentário ocultado.'
                         )
                       }
                       className="px-3 py-1 bg-amber-100 text-amber-900 rounded font-semibold"
@@ -3229,7 +3574,13 @@ export const AdminModules: React.FC<{ sectionId: string }> = ({ sectionId }) => 
                     </button>
                     <button
                       type="button"
-                      onClick={() => c.id && void deleteItem('comments', 'comments', c.id)}
+                      onClick={() =>
+                        c.id &&
+                        void runPersist(
+                          () => deleteItem('comments', 'comments', c.id!),
+                          'Comentário excluído.'
+                        )
+                      }
                       className="px-3 py-1 bg-red-100 text-red-800 rounded font-semibold"
                     >
                       Excluir
@@ -3354,7 +3705,7 @@ export const AdminModules: React.FC<{ sectionId: string }> = ({ sectionId }) => 
             />
             Exibir no bloco “Emergências e serviços essenciais (24h)”
           </label>
-          {notice && <p className="text-xs text-[#205d39] font-semibold">{notice}</p>}
+          {notice && <p className={noticeClassName}>{notice}</p>}
           <div>
             <button
               type="button"
@@ -3363,28 +3714,31 @@ export const AdminModules: React.FC<{ sectionId: string }> = ({ sectionId }) => 
                 const existing = editingServiceId
                   ? state.publicServices.find((s) => s.id === editingServiceId)
                   : undefined;
-                await saveItem<PublicService>(
-                  'public_services',
-                  'publicServices',
-                  {
-                    ...(editingServiceId ? { id: editingServiceId } : {}),
-                    name: serviceForm.name,
-                    category: serviceForm.category || 'Órgão Público',
-                    phone: serviceForm.phone,
-                    address: serviceForm.address,
-                    hours: serviceForm.hours,
-                    notes: serviceForm.notes,
-                    mapUrl: serviceForm.mapUrl,
-                    isEmergency: Boolean(serviceForm.isEmergency),
-                    active: existing?.active ?? true,
-                    createdAt: existing?.createdAt || new Date().toISOString(),
-                  },
-                  editingServiceId
-                    ? `Serviço atualizado: ${serviceForm.name}`
-                    : `Serviço adicionado: ${serviceForm.name}`
+                const ok = await runPersist(
+                  () =>
+                    saveItem<PublicService>(
+                      'public_services',
+                      'publicServices',
+                      {
+                        ...(editingServiceId ? { id: editingServiceId } : {}),
+                        name: serviceForm.name!,
+                        category: serviceForm.category || 'Órgão Público',
+                        phone: serviceForm.phone,
+                        address: serviceForm.address,
+                        hours: serviceForm.hours,
+                        notes: serviceForm.notes,
+                        mapUrl: serviceForm.mapUrl,
+                        isEmergency: Boolean(serviceForm.isEmergency),
+                        active: existing?.active ?? true,
+                        createdAt: existing?.createdAt || new Date().toISOString(),
+                      },
+                      editingServiceId
+                        ? `Serviço atualizado: ${serviceForm.name}`
+                        : `Serviço adicionado: ${serviceForm.name}`
+                    ),
+                  editingServiceId ? 'Serviço atualizado!' : 'Serviço público adicionado!'
                 );
-                resetServiceEditor();
-                flash(editingServiceId ? 'Serviço atualizado!' : 'Serviço público adicionado!');
+                if (ok) resetServiceEditor();
               }}
               className="px-5 py-2.5 bg-[#006a4f] text-white text-xs font-semibold rounded-lg"
             >
@@ -3428,10 +3782,14 @@ export const AdminModules: React.FC<{ sectionId: string }> = ({ sectionId }) => 
                 <button
                   type="button"
                   onClick={() =>
-                    void saveItem<PublicService>('public_services', 'publicServices', {
-                      ...s,
-                      active: !s.active,
-                    })
+                    void runPersist(
+                      () =>
+                        saveItem<PublicService>('public_services', 'publicServices', {
+                          ...s,
+                          active: !s.active,
+                        }),
+                      `Serviço "${s.name}" ${s.active ? 'ocultado' : 'ativado'}.`
+                    )
                   }
                   className="px-2.5 py-1 border border-stone-200 rounded text-stone-700"
                 >
@@ -3439,7 +3797,13 @@ export const AdminModules: React.FC<{ sectionId: string }> = ({ sectionId }) => 
                 </button>
                 <button
                   type="button"
-                  onClick={() => s.id && void deleteItem('public_services', 'publicServices', s.id)}
+                  onClick={() =>
+                    s.id &&
+                    void runPersist(
+                      () => deleteItem('public_services', 'publicServices', s.id!),
+                      `Serviço "${s.name}" excluído.`
+                    )
+                  }
                   className="text-red-600 font-semibold"
                 >
                   Excluir
@@ -3583,12 +3947,14 @@ export const AdminModules: React.FC<{ sectionId: string }> = ({ sectionId }) => 
             Visualizar /robots.txt
           </a>
         </div>
-        {notice && <p className="text-xs text-[#205d39] font-semibold">{notice}</p>}
+        {notice && <p className={noticeClassName}>{notice}</p>}
         <button
           type="button"
           onClick={async () => {
-            await saveSettings(settingsForm);
-            flash('Configurações de SEO salvas!');
+            await runPersist(
+              () => saveSettings(settingsForm),
+              'Configurações de SEO salvas!'
+            );
           }}
           className="px-5 py-2.5 bg-[#006a4f] text-white text-xs font-semibold rounded-lg"
         >
@@ -3698,16 +4064,19 @@ export const AdminModules: React.FC<{ sectionId: string }> = ({ sectionId }) => 
           currentUrl={settingsForm.logoUrl}
           onUploaded={(url) => setSettingsForm({ ...settingsForm, logoUrl: url })}
         />
-        {notice && <p className="text-xs text-[#205d39] font-semibold">{notice}</p>}
+        {notice && <p className={noticeClassName}>{notice}</p>}
         <button
           type="button"
           onClick={async () => {
-            await saveSettings({
-              ...settingsForm,
-              pixKey: resolvePixKey(settingsForm.pixKey),
-              pixHolder: resolvePixHolder(settingsForm.pixHolder),
-            });
-            flash('Configurações gerais e chave PIX aplicadas ao site!');
+            await runPersist(
+              () =>
+                saveSettings({
+                  ...settingsForm,
+                  pixKey: resolvePixKey(settingsForm.pixKey),
+                  pixHolder: resolvePixHolder(settingsForm.pixHolder),
+                }),
+              'Configurações gerais e chave PIX aplicadas ao site!'
+            );
           }}
           className="px-5 py-2.5 bg-[#006a4f] text-white text-xs font-semibold rounded-lg"
         >

@@ -250,7 +250,7 @@ export const AdminLoginPage: React.FC<AdminLoginPageProps> = ({ onSuccess, onBac
           onClick={() => void handleGoogleSignIn()}
           className="w-full py-2.5 border border-stone-300 bg-white hover:bg-stone-50 text-[#1A1A1A] text-xs font-semibold rounded-lg transition-colors flex items-center justify-center gap-2"
         >
-          Entrar com Google (Proprietário Firebase)
+          Entrar com Google (Gravação Permanente no Banco)
         </button>
 
         <div className="flex items-center justify-between pt-2 text-xs font-medium text-zinc-800">
