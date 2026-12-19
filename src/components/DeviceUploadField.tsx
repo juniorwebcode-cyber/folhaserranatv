@@ -2,7 +2,11 @@ import React, { useRef, useState } from 'react';
 import { Check, FileUp, Image as ImageIcon, Loader2, Sparkles, Upload, X } from 'lucide-react';
 import { usePortal } from '../context/PortalContext';
 import {
+  calculateFirestoreUnits,
+  compressFileForInlineFirestore,
+  estimateUtf8Bytes,
   formatBytes,
+  INLINE_MAX_DATA_URL_CHARS_MAP,
   processDeviceFile,
   uploadToVercelBlob,
   type CompressionQuality,
@@ -18,6 +22,8 @@ interface DeviceUploadFieldProps {
   multiple?: boolean;
   accept?: string;
   defaultTargetSize?: ImageTargetSize;
+  maxDataUrlChars?: number;
+  helperText?: string;
   referenceId?: string;
   visibility?: 'public' | 'private';
   onUploaded: (url: string, asset: MediaAsset) => void;
@@ -30,6 +36,8 @@ export const DeviceUploadField: React.FC<DeviceUploadFieldProps> = ({
   multiple = false,
   accept = 'image/jpeg,image/png,image/webp,image/avif,video/mp4,video/webm,application/pdf',
   defaultTargetSize = 'noticia',
+  maxDataUrlChars,
+  helperText,
   referenceId,
   visibility = 'public',
   onUploaded,
@@ -73,11 +81,46 @@ export const DeviceUploadField: React.FC<DeviceUploadFieldProps> = ({
     try {
       const token = adminSession?.token || '';
       const quotaMb = state.settings.blobQuotaMb || 1024;
+      // Dynamic byte ceiling tuned for both Vercel Blob and Firestore free tier
+      const effectiveMaxInlineChars = maxDataUrlChars
+        ? Math.min(maxDataUrlChars, 115000)
+        : INLINE_MAX_DATA_URL_CHARS_MAP[targetSize];
+
       let uploadedCount = 0;
+      let reusedCount = 0;
+      let inlineCount = 0;
+      let totalFinalBytes = 0;
 
       for (const item of previews) {
         let url = '';
         let storedName = `${Date.now()}-${item.processedFile.name}`;
+        let finalBytes = item.finalSize;
+        let usedBlob = false;
+        let reusedExisting = false;
+
+        // Deduplication: if an identical compressed file is already in Vercel Blob, reuse its URL
+        const hashPrefix = item.contentHash ? item.contentHash.slice(0, 12) : '';
+        if (hashPrefix) {
+          const existing = state.media.find(
+            (m) =>
+              m.status === 'active' &&
+              m.url &&
+              !m.url.startsWith('data:') &&
+              (m.storedName || '').startsWith(`${hashPrefix}-`)
+          );
+          if (existing?.url) {
+            url = existing.url;
+            storedName = existing.storedName;
+            finalBytes = existing.finalSize || item.finalSize;
+            usedBlob = true;
+            reusedExisting = true;
+            reusedCount += 1;
+            onUploaded(url, existing);
+            uploadedCount += 1;
+            totalFinalBytes += finalBytes;
+            continue;
+          }
+        }
 
         try {
           const uploaded = await uploadToVercelBlob({
@@ -86,54 +129,25 @@ export const DeviceUploadField: React.FC<DeviceUploadFieldProps> = ({
             bearerToken: token,
             currentUsedBytes: usedBytes,
             quotaMb,
+            contentHash: item.contentHash,
           });
           url = uploaded.url;
           storedName = uploaded.storedName;
+          usedBlob = true;
         } catch (blobErr) {
           if (item.processedFile.type.startsWith('image/')) {
-            url = await new Promise<string>((resolve, reject) => {
-              const img = new Image();
-              const reader = new FileReader();
-              reader.onload = () => {
-                const rawDataUrl = String(reader.result || '');
-                if (item.processedFile.size <= 240 * 1024 && rawDataUrl.length <= 340000) {
-                  resolve(rawDataUrl);
-                  return;
-                }
-                img.onload = () => {
-                  const maxSide = 1200;
-                  const scale = Math.min(1, maxSide / Math.max(img.width, img.height));
-                  const canvas = document.createElement('canvas');
-                  canvas.width = Math.max(1, Math.round(img.width * scale));
-                  canvas.height = Math.max(1, Math.round(img.height * scale));
-                  const ctx = canvas.getContext('2d');
-                  if (!ctx) {
-                    resolve(rawDataUrl);
-                    return;
-                  }
-                  ctx.drawImage(img, 0, 0, canvas.width, canvas.height);
-                  let encoded = canvas.toDataURL('image/jpeg', 0.82);
-                  if (encoded.length > 340000) {
-                    encoded = canvas.toDataURL('image/jpeg', 0.68);
-                  }
-                  if (encoded.length > 340000) {
-                    const smallCanvas = document.createElement('canvas');
-                    smallCanvas.width = Math.max(1, Math.round(canvas.width * 0.72));
-                    smallCanvas.height = Math.max(1, Math.round(canvas.height * 0.72));
-                    const sCtx = smallCanvas.getContext('2d');
-                    if (sCtx) {
-                      sCtx.drawImage(canvas, 0, 0, smallCanvas.width, smallCanvas.height);
-                      encoded = smallCanvas.toDataURL('image/jpeg', 0.66);
-                    }
-                  }
-                  resolve(encoded);
-                };
-                img.onerror = () => reject(blobErr);
-                img.src = rawDataUrl;
-              };
-              reader.onerror = () => reject(blobErr);
-              reader.readAsDataURL(item.processedFile);
-            });
+            const inline = await compressFileForInlineFirestore(
+              item.processedFile,
+              targetSize,
+              effectiveMaxInlineChars
+            );
+            url = inline.dataUrl;
+            finalBytes = estimateUtf8Bytes(url);
+            inlineCount += 1;
+          } else if (item.processedFile.type.startsWith('video/')) {
+            throw new Error(
+              'Para enviar vídeos MP4/WebM diretamente do celular ou computador na nuvem, configure a variável BLOB_READ_WRITE_TOKEN na Vercel (Armazenamento Vercel Blob). Enquanto isso, você pode colar o link do YouTube, Vimeo ou vídeo MP4 direto no campo de URL ao lado.'
+            );
           } else {
             throw blobErr;
           }
@@ -145,7 +159,7 @@ export const DeviceUploadField: React.FC<DeviceUploadFieldProps> = ({
           url,
           mimeType: item.processedFile.type || 'application/octet-stream',
           originalSize: item.originalSize,
-          finalSize: item.finalSize,
+          finalSize: finalBytes,
           category,
           visibility,
           referenceId,
@@ -154,17 +168,38 @@ export const DeviceUploadField: React.FC<DeviceUploadFieldProps> = ({
           createdAt: new Date().toISOString(),
         };
 
-        const saved = await saveItem<MediaAsset>(
-          'media',
-          'media',
-          assetPayload,
-          `Upload de mídia (${category})`
-        );
-        onUploaded(url, saved);
+        // Only write a metadata doc to Firestore `media` when stored on Vercel Blob.
+        // For inline `data:` fallbacks, avoid duplicating the same base64 payload in two collections!
+        if (usedBlob && !reusedExisting) {
+          const saved = await saveItem<MediaAsset>(
+            'media',
+            'media',
+            assetPayload,
+            `Upload de mídia (${category})`
+          );
+          onUploaded(url, saved);
+        } else {
+          onUploaded(url, assetPayload);
+        }
+
         uploadedCount += 1;
+        totalFinalBytes += finalBytes;
       }
 
-      setSuccessMsg(`${uploadedCount} arquivo(s) enviado(s) e vinculado(s) com sucesso!`);
+      const units = calculateFirestoreUnits(totalFinalBytes);
+      if (reusedCount > 0 && reusedCount === uploadedCount) {
+        setSuccessMsg(
+          `Arquivo idêntico detectado — URL reutilizada sem duplicar espaço na Vercel nem no Firestore!`
+        );
+      } else if (inlineCount > 0) {
+        setSuccessMsg(
+          `${uploadedCount} arquivo(s) ultracomprimido(s) (${formatBytes(totalFinalBytes)} · ~${units.readUnits} unid. leitura no Firestore, sem duplicar na coleção de mídia).`
+        );
+      } else {
+        setSuccessMsg(
+          `${uploadedCount} arquivo(s) enviado(s) com compressão (${formatBytes(totalFinalBytes)} no Vercel Blob · 0 KB de imagem no Firestore)!`
+        );
+      }
       setPreviews([]);
     } catch (err) {
       setError(
@@ -188,9 +223,10 @@ export const DeviceUploadField: React.FC<DeviceUploadFieldProps> = ({
             className="border border-stone-200 rounded-md px-2 py-1 text-stone-700 bg-stone-50"
             title="Qualidade de compressão"
           >
-            <option value="alta">Qualidade Alta</option>
+            <option value="alta">Alta (Compacta)</option>
             <option value="equilibrada">Equilibrada (Padrão)</option>
-            <option value="economica">Econômica</option>
+            <option value="economica">Econômica (Mais Leve)</option>
+            <option value="ultra">Ultra Leve (Cota Mínima)</option>
           </select>
           <select
             value={targetSize}
@@ -198,10 +234,10 @@ export const DeviceUploadField: React.FC<DeviceUploadFieldProps> = ({
             className="border border-stone-200 rounded-md px-2 py-1 text-stone-700 bg-stone-50"
             title="Dimensão máxima otimizada"
           >
-            <option value="miniatura">Miniatura (400px)</option>
-            <option value="card">Card (800px)</option>
-            <option value="noticia">Notícia (1280px)</option>
-            <option value="capa">Capa (1920px)</option>
+            <option value="miniatura">Miniatura (360px)</option>
+            <option value="card">Card (720px)</option>
+            <option value="noticia">Notícia (1080px)</option>
+            <option value="capa">Capa (1440px)</option>
           </select>
         </div>
       </div>
@@ -240,7 +276,8 @@ export const DeviceUploadField: React.FC<DeviceUploadFieldProps> = ({
             SELECIONAR ARQUIVO DO DISPOSITIVO
           </button>
           <p className="text-xs text-stone-500">
-            Celular, computador ou arraste e solte aqui · Compressão automática WebP
+            {helperText ||
+              'Celular, computador ou arraste e solte aqui · Compressão adaptativa WebP/JPEG com deduplicação'}
           </p>
         </div>
       </div>
@@ -262,7 +299,11 @@ export const DeviceUploadField: React.FC<DeviceUploadFieldProps> = ({
             />
           )}
           <div className="min-w-0 flex-1">
-            <p className="text-xs font-medium text-stone-800 truncate">Arquivo vinculado</p>
+            <p className="text-xs font-medium text-stone-800 truncate">
+              {currentUrl.startsWith('data:')
+                ? `Imagem inline otimizada (${formatBytes(estimateUtf8Bytes(currentUrl))})`
+                : 'Arquivo vinculado (CDN externa)'}
+            </p>
             <p className="text-[11px] text-stone-500 truncate">{currentUrl}</p>
           </div>
         </div>
@@ -302,6 +343,9 @@ export const DeviceUploadField: React.FC<DeviceUploadFieldProps> = ({
                   <p className="text-[11px] text-stone-500 tabular-nums">
                     Dimensão: {p.width}×{p.height}px
                     {p.durationSeconds ? ` · Duração: ${p.durationSeconds}s` : ''}
+                    {p.firestoreReadUnitsSaved && p.firestoreReadUnitsSaved > 0
+                      ? ` · -${p.firestoreReadUnitsSaved} unid. leitura Firestore`
+                      : ''}
                   </p>
                 ) : null}
                 {p.videoRecommendation && (
@@ -337,7 +381,7 @@ export const DeviceUploadField: React.FC<DeviceUploadFieldProps> = ({
               {uploading ? (
                 <>
                   <Loader2 className="w-3.5 h-3.5 animate-spin" />
-                  Enviando para Vercel Blob...
+                  Comprimindo e enviando...
                 </>
               ) : (
                 <>

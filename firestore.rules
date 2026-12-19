@@ -238,10 +238,11 @@ service cloud.firestore {
 
     function isValidCompany(data) {
       return data.keys().hasAll(['name', 'slug', 'category', 'status', 'featured', 'createdAt', 'updatedAt']) &&
-        data.keys().hasOnly(['name', 'slug', 'category', 'description', 'address', 'city', 'neighborhood', 'zipCode', 'reference', 'latitude', 'longitude', 'googleMapsUrl', 'phone', 'whatsapp', 'instagram', 'hours', 'logoUrl', 'coverUrl', 'galleryUrls', 'menuTitle', 'menuUrl', 'menuItems', 'services', 'promotions', 'planId', 'ownerId', 'status', 'featured', 'createdAt', 'updatedAt']) &&
+        data.keys().hasOnly(['name', 'slug', 'category', 'nicheTemplate', 'description', 'address', 'city', 'neighborhood', 'zipCode', 'reference', 'latitude', 'longitude', 'googleMapsUrl', 'phone', 'whatsapp', 'instagram', 'hours', 'logoUrl', 'coverUrl', 'galleryUrls', 'videoUrls', 'highlights', 'menuTitle', 'menuUrl', 'menuItems', 'services', 'promotions', 'planId', 'ownerId', 'isSponsor', 'status', 'featured', 'createdAt', 'updatedAt']) &&
         isValidStr(data.name, 2, 140) &&
         isValidStr(data.slug, 2, 160) && data.slug.matches('^[a-z0-9\\-]+$') &&
         isValidStr(data.category, 2, 60) &&
+        isOptionalStr(data, 'nicheTemplate', 40) &&
         isOptionalStr(data, 'description', 2500) &&
         isOptionalStr(data, 'address', 300) &&
         isOptionalStr(data, 'city', 100) &&
@@ -255,9 +256,11 @@ service cloud.firestore {
         isOptionalStr(data, 'whatsapp', 40) &&
         isOptionalStr(data, 'instagram', 200) &&
         isOptionalStr(data, 'hours', 200) &&
-        isOptionalStr(data, 'logoUrl', 50000) &&
-        isOptionalStr(data, 'coverUrl', 50000) &&
-        (!('galleryUrls' in data) || (data.galleryUrls is list && data.galleryUrls.size() <= 16 && (data.galleryUrls.size() == 0 || (data.galleryUrls[0] is string && data.galleryUrls[0].size() <= 50000)))) &&
+        isOptionalStr(data, 'logoUrl', 150000) &&
+        isOptionalStr(data, 'coverUrl', 150000) &&
+        (!('galleryUrls' in data) || (data.galleryUrls is list && data.galleryUrls.size() <= 16 && (data.galleryUrls.size() == 0 || (data.galleryUrls[0] is string && data.galleryUrls[0].size() <= 150000)))) &&
+        (!('videoUrls' in data) || (data.videoUrls is list && data.videoUrls.size() <= 6 && (data.videoUrls.size() == 0 || (data.videoUrls[0] is string && data.videoUrls[0].size() <= 1500)))) &&
+        (!('highlights' in data) || (data.highlights is list && data.highlights.size() <= 8 && (data.highlights.size() == 0 || (data.highlights[0] is string && data.highlights[0].size() <= 80)))) &&
         isOptionalStr(data, 'menuTitle', 120) &&
         isOptionalStr(data, 'menuUrl', 1000) &&
         (!('menuItems' in data) || (data.menuItems is list && data.menuItems.size() <= 60 && (data.menuItems.size() == 0 || (data.menuItems[0] is map && 'name' in data.menuItems[0] && isValidStr(data.menuItems[0].name, 1, 140) && 'price' in data.menuItems[0] && data.menuItems[0].price is number && data.menuItems[0].price >= 0)))) &&
@@ -265,6 +268,7 @@ service cloud.firestore {
         isOptionalStr(data, 'promotions', 1000) &&
         isOptionalStr(data, 'planId', 80) &&
         isOptionalStr(data, 'ownerId', 128) &&
+        (!('isSponsor' in data) || data.isSponsor is bool) &&
         data.status in ['active', 'pending', 'inactive'] &&
         data.featured is bool &&
         isValidStr(data.createdAt, 4, 40) &&
@@ -747,7 +751,11 @@ service cloud.firestore {
     match /comments/{commentId} {
       allow get: if isValidId(commentId) && (existing().status == 'approved' || isEditorOrAdmin());
       allow list: if existing().status == 'approved' || isEditorOrAdmin();
-      allow create: if isValidId(commentId) && (isAdmin() || isEditorOrAdmin() || (isValidComment(incoming()) && incoming().status == 'pending'));
+      allow create: if isValidId(commentId) && (
+        isAdmin() ||
+        isEditorOrAdmin() ||
+        (isValidComment(incoming()) && incoming().status == 'pending')
+      );
       allow update: if isValidId(commentId) && (isAdmin() || isEditorOrAdmin());
       allow delete: if isValidId(commentId) && isAdmin();
     }

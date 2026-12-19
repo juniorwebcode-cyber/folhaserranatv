@@ -357,7 +357,7 @@ export const ArticleDetailPage: React.FC<{
   onBack: () => void;
   onOpenArticle?: (article: NewsArticle) => void;
 }> = ({ article, onBack, onOpenArticle }) => {
-  const { state, saveItem, trackEvent } = usePortal();
+  const { state, submitPublicComment, trackEvent } = usePortal();
   const radio = useRadio();
   const [commentAuthor, setCommentAuthor] = useState('');
   const [commentBody, setCommentBody] = useState('');
@@ -519,15 +519,14 @@ export const ArticleDetailPage: React.FC<{
 
   const handleCommentSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!commentAuthor.trim() || !commentBody.trim()) return;
-    const item: CommentItem = {
+    if (commentAuthor.trim().length < 2 || commentBody.trim().length < 2) return;
+    await submitPublicComment({
       newsId: article.id || 'news',
       authorName: commentAuthor.trim().slice(0, 100),
       content: commentBody.trim().slice(0, 1000),
       status: 'pending',
       createdAt: new Date().toISOString(),
-    };
-    await saveItem<CommentItem>('comments', 'comments', item);
+    });
     setCommentAuthor('');
     setCommentBody('');
     setCommentSent(true);

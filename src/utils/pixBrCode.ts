@@ -10,6 +10,15 @@ function sanitizeAscii(input: string, maxLen: number): string {
     .slice(0, maxLen);
 }
 
+function normalizePixKey(rawKey: string): string {
+  const trimmed = rawKey.trim();
+  // Strip formatting from CPF/CNPJ keys so every Brazilian bank app scans cleanly
+  const onlyDigits = trimmed.replace(/\D/g, '');
+  if (/^\d{3}\.\d{3}\.\d{3}-\d{2}$/.test(trimmed)) return onlyDigits;
+  if (/^\d{2}\.\d{3}\.\d{3}\/\d{4}-\d{2}$/.test(trimmed)) return onlyDigits;
+  return trimmed;
+}
+
 function tlv(id: string, value: string): string {
   const len = String(value.length).padStart(2, '0');
   return `${id}${len}${value}`;
@@ -43,12 +52,14 @@ export function buildPixBrCodePayload({
   amount?: number;
   txid?: string;
 }): string {
-  const cleanKey = pixKey.trim();
+  const cleanKey = normalizePixKey(pixKey);
   const gui = tlv('00', 'br.gov.bcb.pix');
   const keyTag = tlv('01', cleanKey);
   const merchantAccountInfo = tlv('26', `${gui}${keyTag}`);
 
-  const cleanName = sanitizeAscii(merchantName || 'Francisco Bezerra Filho', 25).toUpperCase() || 'FOLHA SERRANA';
+  const cleanName =
+    sanitizeAscii(merchantName || 'Francisco Bezerra Filho', 25).toUpperCase() ||
+    'FRANCISCO BEZERRA FILHO';
   const cleanCity = sanitizeAscii(merchantCity || 'IRACEMA', 15).toUpperCase() || 'IRACEMA';
   const cleanTxid = sanitizeAscii(txid, 25).replace(/\s+/g, '') || '***';
 
@@ -84,10 +95,10 @@ export async function generatePixQrDataUrl(params: {
 }): Promise<{ payload: string; dataUrl: string }> {
   const payload = buildPixBrCodePayload(params);
   const dataUrl = await QRCode.toDataURL(payload, {
-    width: 240,
-    margin: 1,
+    width: 320,
+    margin: 2,
     color: {
-      dark: '#07110b',
+      dark: '#0b3d2c',
       light: '#ffffff',
     },
     errorCorrectionLevel: 'M',

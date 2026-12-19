@@ -1,30 +1,45 @@
 import React, { useEffect, useState } from 'react';
 import {
+  Award,
   Camera,
   Check,
   Compass,
   Download,
   Edit3,
   ExternalLink,
+  Eye,
   Loader2,
   MapPin,
   Navigation,
+  Play,
   Plus,
+  RefreshCw,
   Save,
   Shield,
   Sparkles,
   Star,
   Trash2,
   UtensilsCrossed,
+  Video,
   X,
 } from 'lucide-react';
+import { upload } from '@vercel/blob/client';
+import { CompanyCard, NicheIcon } from '../../components/CompanyCard';
 import { DeviceUploadField } from '../../components/DeviceUploadField';
+import { VozMediaViewer } from '../../components/VozMediaViewer';
 import { usePortal } from '../../context/PortalContext';
 import {
   BUSINESS_CATEGORIES,
   resolvePixHolder,
   resolvePixKey,
 } from '../../data/seedCatalog';
+import {
+  inferNicheFromCategory,
+  parseSponsorVideoUrl,
+  resolveSponsorTemplate,
+  SPONSOR_NICHE_LIST,
+  type SponsorNicheId,
+} from '../../data/sponsorTemplates';
 import type {
   Banner,
   Category,
@@ -63,6 +78,7 @@ export const AdminModules: React.FC<{ sectionId: string }> = ({ sectionId }) => 
     deleteItem,
     saveSettings,
     saveRadioSettings,
+    refreshAdminData,
     logAudit,
   } = usePortal();
 
@@ -103,6 +119,7 @@ export const AdminModules: React.FC<{ sectionId: string }> = ({ sectionId }) => 
   const [companyForm, setCompanyForm] = useState<Partial<Company>>({
     name: '',
     category: BUSINESS_CATEGORIES[0],
+    nicheTemplate: 'restaurante',
     address: '',
     neighborhood: '',
     city: 'Iracema — CE',
@@ -121,19 +138,27 @@ export const AdminModules: React.FC<{ sectionId: string }> = ({ sectionId }) => 
     logoUrl: '',
     coverUrl: '',
     galleryUrls: [],
+    videoUrls: [],
+    highlights: [],
     menuTitle: '',
     menuUrl: '',
     menuItems: [],
     planId: '',
+    isSponsor: false,
     status: 'active',
     featured: true,
   });
   const [newCompanyPhotoUrl, setNewCompanyPhotoUrl] = useState('');
+  const [newCompanyVideoUrl, setNewCompanyVideoUrl] = useState('');
+  const [newCompanyHighlight, setNewCompanyHighlight] = useState('');
+  const [showCompanyLivePreview, setShowCompanyLivePreview] = useState(false);
   const [editingMenuDraftId, setEditingMenuDraftId] = useState<string | null>(null);
   const [companyMenuDraft, setCompanyMenuDraft] = useState<{
     name: string;
     category: string;
     price: string;
+    durationOrUnit: string;
+    badge: string;
     description: string;
     imageUrl: string;
     available: boolean;
@@ -141,6 +166,8 @@ export const AdminModules: React.FC<{ sectionId: string }> = ({ sectionId }) => 
     name: '',
     category: 'Destaques',
     price: '',
+    durationOrUnit: '',
+    badge: '',
     description: '',
     imageUrl: '',
     available: true,
@@ -152,6 +179,8 @@ export const AdminModules: React.FC<{ sectionId: string }> = ({ sectionId }) => 
       name: '',
       category: 'Destaques',
       price: '',
+      durationOrUnit: '',
+      badge: '',
       description: '',
       imageUrl: '',
       available: true,
@@ -161,10 +190,14 @@ export const AdminModules: React.FC<{ sectionId: string }> = ({ sectionId }) => 
   const resetCompanyForm = () => {
     setEditingCompanyId(null);
     setNewCompanyPhotoUrl('');
+    setNewCompanyVideoUrl('');
+    setNewCompanyHighlight('');
+    setShowCompanyLivePreview(false);
     resetCompanyMenuDraft();
     setCompanyForm({
       name: '',
       category: BUSINESS_CATEGORIES[0],
+      nicheTemplate: 'restaurante',
       address: '',
       neighborhood: '',
       city: 'Iracema — CE',
@@ -183,10 +216,13 @@ export const AdminModules: React.FC<{ sectionId: string }> = ({ sectionId }) => 
       logoUrl: '',
       coverUrl: '',
       galleryUrls: [],
+      videoUrls: [],
+      highlights: [],
       menuTitle: '',
       menuUrl: '',
       menuItems: [],
       planId: '',
+      isSponsor: false,
       status: 'active',
       featured: true,
     });
@@ -195,10 +231,13 @@ export const AdminModules: React.FC<{ sectionId: string }> = ({ sectionId }) => 
   const startEditCompany = (company: Company) => {
     setEditingCompanyId(company.id || null);
     setNewCompanyPhotoUrl('');
+    setNewCompanyVideoUrl('');
+    setNewCompanyHighlight('');
     resetCompanyMenuDraft();
     setCompanyForm({
       name: company.name || '',
       category: company.category || BUSINESS_CATEGORIES[0],
+      nicheTemplate: company.nicheTemplate || inferNicheFromCategory(company.category),
       address: company.address || '',
       neighborhood: company.neighborhood || '',
       city: company.city || 'Iracema — CE',
@@ -217,10 +256,18 @@ export const AdminModules: React.FC<{ sectionId: string }> = ({ sectionId }) => 
       logoUrl: company.logoUrl || '',
       coverUrl: company.coverUrl || '',
       galleryUrls: Array.isArray(company.galleryUrls) ? [...company.galleryUrls] : [],
+      videoUrls: Array.isArray(company.videoUrls) ? [...company.videoUrls] : [],
+      highlights: Array.isArray(company.highlights) ? [...company.highlights] : [],
       menuTitle: company.menuTitle || '',
       menuUrl: company.menuUrl || '',
-      menuItems: Array.isArray(company.menuItems) ? [...company.menuItems] : [],
+      menuItems: Array.isArray(company.menuItems)
+        ? company.menuItems.map((it, idx) => ({
+            ...it,
+            id: it.id || `mitem-${idx}-${(it.name || 'item').slice(0, 8)}`,
+          }))
+        : [],
       planId: company.planId || '',
+      isSponsor: Boolean(company.isSponsor),
       status: company.status || 'active',
       featured: Boolean(company.featured),
     });
@@ -309,6 +356,12 @@ export const AdminModules: React.FC<{ sectionId: string }> = ({ sectionId }) => 
     'Elogio' | 'Denúncia' | 'Sugestão' | 'Flagrante' | 'Relato'
   >('Elogio');
   const [vozAdminContent, setVozAdminContent] = useState('');
+  const [vozAdminFile, setVozAdminFile] = useState<File | null>(null);
+  const [vozAdminUploading, setVozAdminUploading] = useState(false);
+  const [vozModFilter, setVozModFilter] = useState<'pending' | 'approved' | 'rejected' | 'all'>('pending');
+  const [vozShowPublishForm, setVozShowPublishForm] = useState(false);
+  const [vozRefreshing, setVozRefreshing] = useState(false);
+  const [commentModFilter, setCommentModFilter] = useState<'pending' | 'approved' | 'rejected' | 'all'>('all');
 
   const [leadForm, setLeadForm] = useState<Partial<CommercialLead>>({
     companyName: '',
@@ -901,6 +954,71 @@ export const AdminModules: React.FC<{ sectionId: string }> = ({ sectionId }) => 
       (a, b) => Number(Boolean(b.featured)) - Number(Boolean(a.featured))
     );
 
+    const activeNicheTemplate = resolveSponsorTemplate({
+      category: companyForm.category || BUSINESS_CATEGORIES[0],
+      nicheTemplate: companyForm.nicheTemplate,
+    });
+
+    const handleLoadNicheStarter = (templateId: SponsorNicheId) => {
+      const target = SPONSOR_NICHE_LIST.find((t) => t.id === templateId);
+      if (!target) return;
+      const stampedItems: CompanyMenuItem[] = target.sampleItems.map((it, idx) => ({
+        ...it,
+        id: `mitem-${Date.now()}-${idx}`,
+      }));
+      setCompanyForm((prev) => ({
+        ...prev,
+        nicheTemplate: target.id,
+        menuTitle: prev.menuTitle?.trim() || target.sampleMenuTitle,
+        highlights:
+          (prev.highlights || []).length > 0 ? prev.highlights : [...target.defaultHighlights],
+        menuItems:
+          (prev.menuItems || []).length > 0
+            ? [...(prev.menuItems || []), ...stampedItems].slice(0, 60)
+            : stampedItems,
+      }));
+      setNoticeIsError(false);
+      setNotice(
+        `Modelo "${target.shortLabel}" aplicado! Edite nomes, preços, prazos e fotos antes de salvar.`
+      );
+    };
+
+    const previewCompanyData: Company = {
+      id: editingCompanyId || 'preview-company',
+      name: companyForm.name?.trim() || 'Nome do Anunciante',
+      slug: editingCompanyRecord?.slug || slugify(companyForm.name || 'anunciante'),
+      category: companyForm.category || BUSINESS_CATEGORIES[0],
+      nicheTemplate: activeNicheTemplate.id,
+      address: companyForm.address || '',
+      neighborhood: companyForm.neighborhood || 'Centro',
+      city: companyForm.city || 'Iracema — CE',
+      zipCode: companyForm.zipCode || '',
+      reference: companyForm.reference || '',
+      latitude: companyForm.latitude ?? -5.8118,
+      longitude: companyForm.longitude ?? -38.3072,
+      googleMapsUrl: companyForm.googleMapsUrl || '',
+      phone: companyForm.phone || '',
+      whatsapp: companyForm.whatsapp || '',
+      instagram: companyForm.instagram || '',
+      hours: companyForm.hours || '',
+      description: companyForm.description || '',
+      services: companyForm.services || '',
+      promotions: companyForm.promotions || '',
+      logoUrl: companyForm.logoUrl || '',
+      coverUrl: companyForm.coverUrl || '',
+      galleryUrls: companyForm.galleryUrls || [],
+      videoUrls: companyForm.videoUrls || [],
+      highlights: companyForm.highlights || [],
+      menuTitle: companyForm.menuTitle || '',
+      menuUrl: companyForm.menuUrl || '',
+      menuItems: companyForm.menuItems || [],
+      isSponsor: Boolean(companyForm.isSponsor),
+      status: companyForm.status || 'active',
+      featured: Boolean(companyForm.featured),
+      createdAt: editingCompanyRecord?.createdAt || new Date().toISOString(),
+      updatedAt: new Date().toISOString(),
+    };
+
     const handleSaveCompany = async (e: React.FormEvent) => {
       e.preventDefault();
       if (!companyForm.name?.trim()) return;
@@ -942,6 +1060,22 @@ export const AdminModules: React.FC<{ sectionId: string }> = ({ sectionId }) => 
         )
       ).slice(0, 16);
 
+      const cleanVideoUrls = Array.from(
+        new Set(
+          (companyForm.videoUrls || [])
+            .map((url) => (typeof url === 'string' ? url.trim() : ''))
+            .filter(Boolean)
+        )
+      ).slice(0, 6);
+
+      const cleanHighlights = Array.from(
+        new Set(
+          (companyForm.highlights || [])
+            .map((h) => (typeof h === 'string' ? h.trim().slice(0, 80) : ''))
+            .filter(Boolean)
+        )
+      ).slice(0, 8);
+
       const cleanMenuItems: CompanyMenuItem[] = (companyForm.menuItems || [])
         .filter((item) => item && item.name && item.name.trim())
         .slice(0, 60)
@@ -954,6 +1088,10 @@ export const AdminModules: React.FC<{ sectionId: string }> = ({ sectionId }) => 
             typeof item.price === 'number' && !isNaN(item.price) && item.price >= 0
               ? item.price
               : 0,
+          ...(item.durationOrUnit?.trim()
+            ? { durationOrUnit: item.durationOrUnit.trim().slice(0, 80) }
+            : {}),
+          ...(item.badge?.trim() ? { badge: item.badge.trim().slice(0, 40) } : {}),
           imageUrl: (item.imageUrl || '').trim(),
           available: item.available !== false,
         }));
@@ -971,6 +1109,7 @@ export const AdminModules: React.FC<{ sectionId: string }> = ({ sectionId }) => 
                 slugify(cleanName) ||
                 `empresa-${Date.now()}`,
               category: companyForm.category || 'Serviços',
+              nicheTemplate: activeNicheTemplate.id,
               address: cleanAddress,
               neighborhood: cleanNeighborhood,
               city: cleanCity,
@@ -989,10 +1128,13 @@ export const AdminModules: React.FC<{ sectionId: string }> = ({ sectionId }) => 
               logoUrl: companyForm.logoUrl?.trim() || '',
               coverUrl: companyForm.coverUrl?.trim() || '',
               galleryUrls: cleanGalleryUrls,
+              videoUrls: cleanVideoUrls,
+              highlights: cleanHighlights,
               menuTitle: companyForm.menuTitle?.trim() || '',
               menuUrl: companyForm.menuUrl?.trim() || '',
               menuItems: cleanMenuItems,
               planId: companyForm.planId || '',
+              isSponsor: Boolean(companyForm.isSponsor),
               status: companyForm.status || 'active',
               featured: Boolean(companyForm.featured),
               createdAt: editingCompanyRecord?.createdAt || nowIso,
@@ -1021,24 +1163,48 @@ export const AdminModules: React.FC<{ sectionId: string }> = ({ sectionId }) => 
           <div className="flex flex-wrap items-center justify-between gap-3 border-b border-stone-200 pb-4">
             <div>
               <p className="text-[11px] font-bold uppercase tracking-widest text-[#006a4f]">
-                Vitrine Comercial · Página Inicial & /guia-comercial
+                Vitrine Comercial & Patrocinadores · Página Inicial & /guia-comercial
               </p>
               <h1 className="font-editorial text-2xl font-bold text-[#111111]">
                 {editingCompanyId
                   ? `Editar Anunciante: ${editingCompanyRecord?.name || companyForm.name}`
-                  : 'Empresas & Guia Comercial'}
+                  : 'Empresas, Anunciantes & Patrocinadores'}
               </h1>
             </div>
-            {editingCompanyId && (
+            <div className="flex flex-wrap items-center gap-2">
               <button
                 type="button"
-                onClick={resetCompanyForm}
-                className="px-3.5 py-2 border border-stone-300 rounded-lg text-xs font-semibold text-stone-700 hover:bg-stone-50"
+                onClick={() => setShowCompanyLivePreview((prev) => !prev)}
+                className="inline-flex items-center gap-1.5 px-3.5 py-2 border border-[#006a4f] text-[#006a4f] rounded-lg text-xs font-semibold hover:bg-emerald-50"
               >
-                Cancelar edição
+                <Eye className="w-3.5 h-3.5" />
+                {showCompanyLivePreview ? 'Ocultar Prévia do Card' : 'Ver Prévia do Card'}
               </button>
-            )}
+              {editingCompanyId && (
+                <button
+                  type="button"
+                  onClick={resetCompanyForm}
+                  className="px-3.5 py-2 border border-stone-300 rounded-lg text-xs font-semibold text-stone-700 hover:bg-stone-50"
+                >
+                  Cancelar edição
+                </button>
+              )}
+            </div>
           </div>
+
+          {showCompanyLivePreview && (
+            <div className="bg-stone-100 border border-stone-300 rounded-xl p-4 sm:p-5 space-y-3">
+              <p className="text-[11px] font-bold uppercase tracking-wider text-[#006a4f]">
+                Prévia em tempo real de como o card aparecerá no portal
+              </p>
+              <div className="max-w-md">
+                <CompanyCard
+                  company={previewCompanyData}
+                  onSelect={() => {}}
+                />
+              </div>
+            </div>
+          )}
 
           <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
             <div>
@@ -1046,7 +1212,7 @@ export const AdminModules: React.FC<{ sectionId: string }> = ({ sectionId }) => 
               <input
                 type="text"
                 required
-                placeholder="Ex: Supermercado Serra Verde"
+                placeholder="Ex: Supermercado Serra Verde ou TechInfo Iracema"
                 value={companyForm.name || ''}
                 onChange={(e) => setCompanyForm({ ...companyForm, name: e.target.value })}
                 className="w-full mt-1 px-3 py-2 text-sm border border-stone-200 rounded-lg"
@@ -1057,7 +1223,15 @@ export const AdminModules: React.FC<{ sectionId: string }> = ({ sectionId }) => 
               <label className="text-xs font-semibold text-stone-700">Categoria *</label>
               <select
                 value={companyForm.category}
-                onChange={(e) => setCompanyForm({ ...companyForm, category: e.target.value })}
+                onChange={(e) => {
+                  const nextCat = e.target.value;
+                  const nextNiche = inferNicheFromCategory(nextCat);
+                  setCompanyForm({
+                    ...companyForm,
+                    category: nextCat,
+                    nicheTemplate: nextNiche,
+                  });
+                }}
                 className="w-full mt-1 px-3 py-2 text-sm border border-stone-200 rounded-lg bg-white"
               >
                 {BUSINESS_CATEGORIES.map((c) => (
@@ -1084,6 +1258,127 @@ export const AdminModules: React.FC<{ sectionId: string }> = ({ sectionId }) => 
                 <option value="pending">Pendente</option>
                 <option value="inactive">Oculto</option>
               </select>
+            </div>
+
+            {/* Molde Dinâmico por Nicho + Selos de Diferencial */}
+            <div className="md:col-span-2 lg:col-span-3 border border-emerald-200 rounded-xl p-4 bg-emerald-50/50 space-y-3.5">
+              <div className="flex flex-wrap items-center justify-between gap-3">
+                <div className="flex items-center gap-2.5">
+                  <div className="w-9 h-9 rounded-lg bg-[#006a4f] text-white flex items-center justify-center shrink-0">
+                    <NicheIcon niche={activeNicheTemplate.id} className="w-4 h-4" />
+                  </div>
+                  <div>
+                    <h3 className="text-sm font-bold text-[#111111]">
+                      Molde Inteligente do Nicho do Anunciante
+                    </h3>
+                    <p className="text-xs text-stone-700">
+                      Adapta automaticamente o card e a vitrine completa (ex.: Cardápio para Restaurantes, Tabela de Serviços para Manutenção de PC/Oficina, Tarifário para Pousadas).
+                    </p>
+                  </div>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => handleLoadNicheStarter(activeNicheTemplate.id)}
+                  className="inline-flex items-center gap-1.5 px-3.5 py-2 bg-[#ff5200] hover:bg-[#e04800] text-white text-xs font-bold rounded-lg transition-colors shrink-0"
+                >
+                  <Sparkles className="w-3.5 h-3.5" />
+                  Carregar modelo "{activeNicheTemplate.shortLabel}"
+                </button>
+              </div>
+
+              <div className="grid grid-cols-1 md:grid-cols-2 gap-3.5">
+                <div>
+                  <label className="text-xs font-semibold text-stone-700">
+                    Escolha o Molde de Exibição
+                  </label>
+                  <select
+                    value={activeNicheTemplate.id}
+                    onChange={(e) =>
+                      setCompanyForm({
+                        ...companyForm,
+                        nicheTemplate: e.target.value as SponsorNicheId,
+                      })
+                    }
+                    className="w-full mt-1 px-3 py-2 text-xs font-semibold bg-white border border-stone-300 rounded-lg"
+                  >
+                    {SPONSOR_NICHE_LIST.map((tpl) => (
+                      <option key={tpl.id} value={tpl.id}>
+                        {tpl.label}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+
+                <div>
+                  <label className="text-xs font-semibold text-stone-700">
+                    Selos / Diferenciais rápidos ({(companyForm.highlights || []).length}/8)
+                  </label>
+                  <div className="flex items-center gap-2 mt-1">
+                    <input
+                      type="text"
+                      placeholder="Ex: Garantia 90 dias, Delivery, Aceita Pix..."
+                      value={newCompanyHighlight}
+                      onChange={(e) => setNewCompanyHighlight(e.target.value)}
+                      onKeyDown={(e) => {
+                        if (e.key === 'Enter') {
+                          e.preventDefault();
+                          const clean = newCompanyHighlight.trim();
+                          if (!clean) return;
+                          setCompanyForm((prev) => {
+                            const list = prev.highlights || [];
+                            if (list.includes(clean) || list.length >= 8) return prev;
+                            return { ...prev, highlights: [...list, clean] };
+                          });
+                          setNewCompanyHighlight('');
+                        }
+                      }}
+                      className="w-full px-3 py-2 text-xs bg-white border border-stone-300 rounded-lg"
+                    />
+                    <button
+                      type="button"
+                      onClick={() => {
+                        const clean = newCompanyHighlight.trim();
+                        if (!clean) return;
+                        setCompanyForm((prev) => {
+                          const list = prev.highlights || [];
+                          if (list.includes(clean) || list.length >= 8) return prev;
+                          return { ...prev, highlights: [...list, clean] };
+                        });
+                        setNewCompanyHighlight('');
+                      }}
+                      className="px-3 py-2 bg-[#006a4f] hover:bg-[#205d39] text-white text-xs font-semibold rounded-lg shrink-0"
+                    >
+                      Incluir
+                    </button>
+                  </div>
+                </div>
+              </div>
+
+              {(companyForm.highlights || []).length > 0 && (
+                <div className="flex flex-wrap gap-2">
+                  {(companyForm.highlights || []).map((hl, idx) => (
+                    <span
+                      key={`${hl}-${idx}`}
+                      className="inline-flex items-center gap-1.5 px-2.5 py-1 bg-white border border-emerald-300 text-[#006a4f] text-xs font-semibold rounded-md"
+                    >
+                      {hl}
+                      <button
+                        type="button"
+                        onClick={() =>
+                          setCompanyForm((prev) => ({
+                            ...prev,
+                            highlights: (prev.highlights || []).filter((_, i) => i !== idx),
+                          }))
+                        }
+                        aria-label={`Remover diferencial ${hl}`}
+                        className="text-stone-400 hover:text-red-600"
+                      >
+                        <X className="w-3 h-3" />
+                      </button>
+                    </span>
+                  ))}
+                </div>
+              )}
             </div>
 
             {/* Endereço Completo & Localização Google Maps */}
@@ -1375,6 +1670,7 @@ export const AdminModules: React.FC<{ sectionId: string }> = ({ sectionId }) => 
                 label="Upload do Logotipo"
                 category="logotipos"
                 defaultTargetSize="miniatura"
+                maxDataUrlChars={115000}
                 currentUrl={companyForm.logoUrl}
                 onUploaded={(url) => setCompanyForm({ ...companyForm, logoUrl: url })}
               />
@@ -1408,6 +1704,7 @@ export const AdminModules: React.FC<{ sectionId: string }> = ({ sectionId }) => 
                 label="Upload da Capa / Fachada"
                 category="empresas"
                 defaultTargetSize="card"
+                maxDataUrlChars={115000}
                 currentUrl={companyForm.coverUrl}
                 onUploaded={(url) => setCompanyForm({ ...companyForm, coverUrl: url })}
               />
@@ -1470,6 +1767,7 @@ export const AdminModules: React.FC<{ sectionId: string }> = ({ sectionId }) => 
                   label="Enviar nova foto extra do celular/PC"
                   category="galerias"
                   defaultTargetSize="card"
+                  maxDataUrlChars={115000}
                   onUploaded={(url) =>
                     setCompanyForm((prev) => {
                       const existing = prev.galleryUrls || [];
@@ -1513,19 +1811,143 @@ export const AdminModules: React.FC<{ sectionId: string }> = ({ sectionId }) => 
             )}
           </div>
 
-          {/* Cardápio Digital / Catálogo de Produtos, Pratos & Serviços */}
+          {/* Galeria de Vídeos do Anunciante / Patrocinador (Dispositivo Interno ou Link) */}
           <div className="border border-stone-200 rounded-xl p-4 sm:p-5 bg-stone-50/60 space-y-4">
             <div className="flex flex-wrap items-center justify-between gap-2 border-b border-stone-200 pb-3">
               <div className="flex items-center gap-2.5">
                 <div className="w-8 h-8 rounded-lg bg-orange-100 text-[#ff5200] flex items-center justify-center shrink-0">
-                  <UtensilsCrossed className="w-4 h-4" />
+                  <Video className="w-4 h-4" />
                 </div>
                 <div>
                   <h3 className="text-sm font-bold text-[#111111]">
-                    Cardápio Digital / Catálogo de Produtos & Preços ({(companyForm.menuItems || []).length})
+                    Vídeos da Empresa / Produtos / Serviços ({(companyForm.videoUrls || []).length}/6)
                   </h3>
                   <p className="text-xs text-stone-600">
-                    Cadastre pratos, produtos ou planos com preço e foto para exibir diretamente no card e receber pedidos no WhatsApp.
+                    Envie vídeo MP4/WebM do celular ou PC (via Vercel Blob) ou cole links do YouTube, Vimeo ou vídeo MP4 direto.
+                  </p>
+                </div>
+              </div>
+            </div>
+
+            <div className="grid grid-cols-1 md:grid-cols-2 gap-4 items-start">
+              <div className="space-y-2">
+                <label className="text-xs font-semibold text-stone-700">
+                  Adicionar vídeo por link (YouTube, Vimeo ou MP4 direto)
+                </label>
+                <div className="flex items-center gap-2">
+                  <input
+                    type="url"
+                    placeholder="https://youtube.com/watch?v=... ou https://.../video.mp4"
+                    value={newCompanyVideoUrl}
+                    onChange={(e) => setNewCompanyVideoUrl(e.target.value)}
+                    className="w-full px-3 py-2 text-xs bg-white border border-stone-200 rounded-lg"
+                  />
+                  <button
+                    type="button"
+                    onClick={() => {
+                      const clean = newCompanyVideoUrl.trim();
+                      if (!clean) return;
+                      setCompanyForm((prev) => {
+                        const existing = prev.videoUrls || [];
+                        if (existing.includes(clean) || existing.length >= 6) return prev;
+                        return { ...prev, videoUrls: [...existing, clean] };
+                      });
+                      setNewCompanyVideoUrl('');
+                    }}
+                    className="inline-flex items-center gap-1 px-3 py-2 bg-[#ff5200] hover:bg-[#e04800] text-white text-xs font-semibold rounded-lg shrink-0"
+                  >
+                    <Plus className="w-3.5 h-3.5" />
+                    Adicionar
+                  </button>
+                </div>
+              </div>
+
+              <div>
+                <DeviceUploadField
+                  label="Enviar vídeo do dispositivo interno (MP4 / WebM)"
+                  category="videos"
+                  accept="video/mp4,video/webm,video/quicktime"
+                  helperText="MP4 ou WebM do celular/PC · Armazenamento em nuvem (requer BLOB_READ_WRITE_TOKEN na Vercel)"
+                  onUploaded={(url) =>
+                    setCompanyForm((prev) => {
+                      const existing = prev.videoUrls || [];
+                      if (existing.includes(url) || existing.length >= 6) return prev;
+                      return { ...prev, videoUrls: [...existing, url] };
+                    })
+                  }
+                />
+              </div>
+            </div>
+
+            {(companyForm.videoUrls || []).length > 0 && (
+              <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3 pt-1">
+                {(companyForm.videoUrls || []).map((vUrl, idx) => {
+                  const parsed = parseSponsorVideoUrl(vUrl);
+                  return (
+                    <div
+                      key={`${vUrl}-${idx}`}
+                      className="relative bg-white border border-stone-200 rounded-lg overflow-hidden"
+                    >
+                      <div className="h-32 bg-[#07110b] flex items-center justify-center relative">
+                        {parsed?.thumbnailUrl ? (
+                          <img
+                            src={parsed.thumbnailUrl}
+                            alt={`Vídeo ${idx + 1}`}
+                            referrerPolicy="no-referrer"
+                            className="w-full h-full object-cover opacity-80"
+                          />
+                        ) : parsed?.kind === 'direct' ? (
+                          <video
+                            src={parsed.url}
+                            muted
+                            preload="metadata"
+                            className="w-full h-full object-cover"
+                          />
+                        ) : null}
+                        <span className="absolute inset-0 flex items-center justify-center pointer-events-none">
+                          <span className="w-9 h-9 rounded-full bg-black/70 text-white flex items-center justify-center">
+                            <Play className="w-4 h-4 fill-[#ff5200] text-[#ff5200]" />
+                          </span>
+                        </span>
+                      </div>
+                      <div className="p-2.5 flex items-center justify-between gap-2 text-[11px]">
+                        <span className="font-semibold text-stone-700 truncate">
+                          {parsed?.label || 'Vídeo'} · {vUrl}
+                        </span>
+                        <button
+                          type="button"
+                          onClick={() =>
+                            setCompanyForm((prev) => ({
+                              ...prev,
+                              videoUrls: (prev.videoUrls || []).filter((_, i) => i !== idx),
+                            }))
+                          }
+                          aria-label={`Remover vídeo ${idx + 1}`}
+                          className="p-1 text-red-600 hover:bg-red-50 rounded shrink-0"
+                        >
+                          <Trash2 className="w-3.5 h-3.5" />
+                        </button>
+                      </div>
+                    </div>
+                  );
+                })}
+              </div>
+            )}
+          </div>
+
+          {/* Seção Dinâmica do Nicho: Cardápio / Tabela de Serviços / Catálogo */}
+          <div className="border border-stone-200 rounded-xl p-4 sm:p-5 bg-stone-50/60 space-y-4">
+            <div className="flex flex-wrap items-center justify-between gap-2 border-b border-stone-200 pb-3">
+              <div className="flex items-center gap-2.5">
+                <div className="w-8 h-8 rounded-lg bg-orange-100 text-[#ff5200] flex items-center justify-center shrink-0">
+                  <NicheIcon niche={activeNicheTemplate.id} className="w-4 h-4" />
+                </div>
+                <div>
+                  <h3 className="text-sm font-bold text-[#111111]">
+                    {activeNicheTemplate.sectionTitle} ({(companyForm.menuItems || []).length})
+                  </h3>
+                  <p className="text-xs text-stone-600">
+                    {activeNicheTemplate.sectionSubtitle} — cada item gera um botão direto de “{activeNicheTemplate.itemCtaLabel}” no WhatsApp.
                   </p>
                 </div>
               </div>
@@ -1534,11 +1956,11 @@ export const AdminModules: React.FC<{ sectionId: string }> = ({ sectionId }) => 
             <div className="grid grid-cols-1 md:grid-cols-2 gap-3.5">
               <div>
                 <label className="text-xs font-semibold text-stone-700">
-                  Título do Cardápio / Catálogo
+                  Título da Seção ({activeNicheTemplate.shortLabel})
                 </label>
                 <input
                   type="text"
-                  placeholder="Ex: Cardápio Regional, Ofertas da Semana, Catálogo..."
+                  placeholder={activeNicheTemplate.sampleMenuTitle}
                   value={companyForm.menuTitle || ''}
                   onChange={(e) => setCompanyForm({ ...companyForm, menuTitle: e.target.value })}
                   className="w-full mt-1 px-3 py-2 text-xs bg-white border border-stone-200 rounded-lg"
@@ -1546,11 +1968,11 @@ export const AdminModules: React.FC<{ sectionId: string }> = ({ sectionId }) => 
               </div>
               <div>
                 <label className="text-xs font-semibold text-stone-700">
-                  Link Externo / PDF do Cardápio (Opcional)
+                  Link Externo / PDF de {activeNicheTemplate.shortLabel} (Opcional)
                 </label>
                 <input
                   type="url"
-                  placeholder="https://... (se possuir cardápio em PDF ou link externo)"
+                  placeholder="https://... (se possuir PDF ou link externo)"
                   value={companyForm.menuUrl || ''}
                   onChange={(e) => setCompanyForm({ ...companyForm, menuUrl: e.target.value })}
                   className="w-full mt-1 px-3 py-2 text-xs bg-white border border-stone-200 rounded-lg"
@@ -1558,11 +1980,13 @@ export const AdminModules: React.FC<{ sectionId: string }> = ({ sectionId }) => 
               </div>
             </div>
 
-            {/* Criador Inline de Item do Cardápio */}
+            {/* Criador Inline de Item / Serviço */}
             <div className="bg-white border border-stone-200 rounded-xl p-4 space-y-3">
               <div className="flex items-center justify-between gap-2">
                 <p className="text-xs font-bold uppercase tracking-wider text-[#006a4f]">
-                  {editingMenuDraftId ? 'Editar Item do Cardápio' : 'Adicionar Novo Item ao Cardápio / Catálogo'}
+                  {editingMenuDraftId
+                    ? `Editar ${activeNicheTemplate.itemNoun}`
+                    : `Adicionar ${activeNicheTemplate.itemNoun}`}
                 </p>
                 {editingMenuDraftId && (
                   <button
@@ -1578,11 +2002,11 @@ export const AdminModules: React.FC<{ sectionId: string }> = ({ sectionId }) => 
               <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
                 <div className="sm:col-span-2">
                   <label className="text-[11px] font-semibold text-stone-700">
-                    Nome do Prato, Produto ou Serviço
+                    Nome ({activeNicheTemplate.itemNoun})
                   </label>
                   <input
                     type="text"
-                    placeholder="Ex: Carne de Sol na Brasa Completa"
+                    placeholder={activeNicheTemplate.itemNamePlaceholder}
                     value={companyMenuDraft.name}
                     onChange={(e) =>
                       setCompanyMenuDraft({ ...companyMenuDraft, name: e.target.value })
@@ -1595,17 +2019,23 @@ export const AdminModules: React.FC<{ sectionId: string }> = ({ sectionId }) => 
                   <label className="text-[11px] font-semibold text-stone-700">Categoria</label>
                   <input
                     type="text"
-                    placeholder="Ex: Pratos, Bebidas, Produtos..."
+                    list="niche-suggested-categories"
+                    placeholder={activeNicheTemplate.suggestedCategories[0] || 'Geral'}
                     value={companyMenuDraft.category}
                     onChange={(e) =>
                       setCompanyMenuDraft({ ...companyMenuDraft, category: e.target.value })
                     }
                     className="w-full mt-1 px-3 py-2 text-xs border border-stone-200 rounded-lg"
                   />
+                  <datalist id="niche-suggested-categories">
+                    {activeNicheTemplate.suggestedCategories.map((cat) => (
+                      <option key={cat} value={cat} />
+                    ))}
+                  </datalist>
                 </div>
 
                 <div>
-                  <label className="text-[11px] font-semibold text-stone-700">Preço (R$)</label>
+                  <label className="text-[11px] font-semibold text-stone-700">Valor / Preço (R$)</label>
                   <input
                     type="number"
                     step="0.01"
@@ -1619,13 +2049,46 @@ export const AdminModules: React.FC<{ sectionId: string }> = ({ sectionId }) => 
                   />
                 </div>
 
-                <div className="sm:col-span-2">
+                <div>
                   <label className="text-[11px] font-semibold text-stone-700">
-                    Descrição / Ingredientes / Detalhes
+                    {activeNicheTemplate.unitFieldLabel}
                   </label>
                   <input
                     type="text"
-                    placeholder="Ex: Acompanha baião de dois, macaxeira e vinagrete"
+                    placeholder={activeNicheTemplate.unitPlaceholder}
+                    value={companyMenuDraft.durationOrUnit}
+                    onChange={(e) =>
+                      setCompanyMenuDraft({
+                        ...companyMenuDraft,
+                        durationOrUnit: e.target.value,
+                      })
+                    }
+                    className="w-full mt-1 px-3 py-2 text-xs border border-stone-200 rounded-lg"
+                  />
+                </div>
+
+                <div>
+                  <label className="text-[11px] font-semibold text-stone-700">
+                    Selo de Destaque (Opcional)
+                  </label>
+                  <input
+                    type="text"
+                    placeholder={activeNicheTemplate.badgePlaceholder}
+                    value={companyMenuDraft.badge}
+                    onChange={(e) =>
+                      setCompanyMenuDraft({ ...companyMenuDraft, badge: e.target.value })
+                    }
+                    className="w-full mt-1 px-3 py-2 text-xs border border-stone-200 rounded-lg"
+                  />
+                </div>
+
+                <div className="sm:col-span-2">
+                  <label className="text-[11px] font-semibold text-stone-700">
+                    Descrição / Detalhes / O que está incluso
+                  </label>
+                  <input
+                    type="text"
+                    placeholder={activeNicheTemplate.itemDescPlaceholder}
                     value={companyMenuDraft.description}
                     onChange={(e) =>
                       setCompanyMenuDraft({ ...companyMenuDraft, description: e.target.value })
@@ -1634,9 +2097,9 @@ export const AdminModules: React.FC<{ sectionId: string }> = ({ sectionId }) => 
                   />
                 </div>
 
-                <div className="sm:col-span-2 space-y-2">
+                <div className="sm:col-span-2 lg:col-span-4 space-y-2">
                   <label className="text-[11px] font-semibold text-stone-700">
-                    Foto do Item (URL ou Upload)
+                    Foto do Item / Serviço (URL ou Upload do Dispositivo)
                   </label>
                   <input
                     type="text"
@@ -1648,9 +2111,10 @@ export const AdminModules: React.FC<{ sectionId: string }> = ({ sectionId }) => 
                     className="w-full px-3 py-2 text-xs border border-stone-200 rounded-lg"
                   />
                   <DeviceUploadField
-                    label="Foto do item"
+                    label={`Foto (${activeNicheTemplate.itemNoun})`}
                     category="cardapios"
                     defaultTargetSize="miniatura"
+                    maxDataUrlChars={80000}
                     currentUrl={companyMenuDraft.imageUrl}
                     onUploaded={(url) =>
                       setCompanyMenuDraft((prev) => ({ ...prev, imageUrl: url }))
@@ -1668,7 +2132,7 @@ export const AdminModules: React.FC<{ sectionId: string }> = ({ sectionId }) => 
                       setCompanyMenuDraft({ ...companyMenuDraft, available: e.target.checked })
                     }
                   />
-                  Item disponível para pedido
+                  Disponível para solicitação
                 </label>
 
                 <button
@@ -1680,9 +2144,18 @@ export const AdminModules: React.FC<{ sectionId: string }> = ({ sectionId }) => 
                     const nextItem: CompanyMenuItem = {
                       id: editingMenuDraftId || `mitem-${Date.now()}`,
                       name: cleanItemName,
-                      category: companyMenuDraft.category.trim() || 'Geral',
+                      category:
+                        companyMenuDraft.category.trim() ||
+                        activeNicheTemplate.suggestedCategories[0] ||
+                        'Geral',
                       description: companyMenuDraft.description.trim(),
                       price: Math.max(0, parsedPrice),
+                      ...(companyMenuDraft.durationOrUnit.trim()
+                        ? { durationOrUnit: companyMenuDraft.durationOrUnit.trim() }
+                        : {}),
+                      ...(companyMenuDraft.badge.trim()
+                        ? { badge: companyMenuDraft.badge.trim() }
+                        : {}),
                       imageUrl: companyMenuDraft.imageUrl.trim(),
                       available: companyMenuDraft.available,
                     };
@@ -1706,16 +2179,18 @@ export const AdminModules: React.FC<{ sectionId: string }> = ({ sectionId }) => 
                   className="inline-flex items-center gap-1.5 px-4 py-2 bg-[#ff5200] hover:bg-[#e04800] text-white text-xs font-semibold rounded-lg"
                 >
                   <Plus className="w-3.5 h-3.5" />
-                  {editingMenuDraftId ? 'Atualizar Item na Lista' : 'Adicionar Item ao Cardápio'}
+                  {editingMenuDraftId
+                    ? 'Atualizar na Lista'
+                    : `Adicionar em ${activeNicheTemplate.shortLabel}`}
                 </button>
               </div>
             </div>
 
             {(companyForm.menuItems || []).length > 0 && (
               <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
-                {(companyForm.menuItems || []).map((item) => (
+                {(companyForm.menuItems || []).map((item, idx) => (
                   <div
-                    key={item.id || item.name}
+                    key={item.id || `${item.name}-${idx}`}
                     className="bg-white border border-stone-200 rounded-lg p-3 flex items-start gap-3 justify-between"
                   >
                     <div className="flex items-start gap-3 min-w-0">
@@ -1728,11 +2203,23 @@ export const AdminModules: React.FC<{ sectionId: string }> = ({ sectionId }) => 
                         />
                       )}
                       <div className="min-w-0">
-                        <span className="block text-[10px] font-bold uppercase text-[#006a4f]">
-                          {item.category || 'Geral'} ·{' '}
-                          {item.available !== false ? 'Disponível' : 'Pausado'}
-                        </span>
+                        <div className="flex flex-wrap items-center gap-1.5">
+                          <span className="text-[10px] font-bold uppercase text-[#006a4f]">
+                            {item.category || 'Geral'} ·{' '}
+                            {item.available !== false ? 'Disponível' : 'Pausado'}
+                          </span>
+                          {item.badge && (
+                            <span className="px-1.5 py-0.5 bg-orange-100 text-[#c83e00] text-[9px] font-bold uppercase rounded">
+                              {item.badge}
+                            </span>
+                          )}
+                        </div>
                         <p className="text-xs font-bold text-[#111111] truncate">{item.name}</p>
+                        {item.durationOrUnit && (
+                          <p className="text-[10px] text-stone-600 truncate">
+                            {item.durationOrUnit}
+                          </p>
+                        )}
                         <p className="text-xs font-mono font-bold text-[#ff5200]">
                           {item.price > 0
                             ? item.price.toLocaleString('pt-BR', {
@@ -1753,6 +2240,8 @@ export const AdminModules: React.FC<{ sectionId: string }> = ({ sectionId }) => 
                             name: item.name,
                             category: item.category || 'Destaques',
                             price: item.price ? String(item.price) : '',
+                            durationOrUnit: item.durationOrUnit || '',
+                            badge: item.badge || '',
                             description: item.description || '',
                             imageUrl: item.imageUrl || '',
                             available: item.available !== false,
@@ -1768,7 +2257,7 @@ export const AdminModules: React.FC<{ sectionId: string }> = ({ sectionId }) => 
                         onClick={() =>
                           setCompanyForm((prev) => ({
                             ...prev,
-                            menuItems: (prev.menuItems || []).filter((it) => it.id !== item.id),
+                            menuItems: (prev.menuItems || []).filter((_, i) => i !== idx),
                           }))
                         }
                         title="Remover item"
@@ -1784,16 +2273,29 @@ export const AdminModules: React.FC<{ sectionId: string }> = ({ sectionId }) => 
           </div>
 
           <div className="flex flex-wrap items-center justify-between gap-4 pt-2 border-t border-stone-200">
-            <label className="inline-flex items-center gap-2 text-xs font-semibold text-[#111111] cursor-pointer">
-              <input
-                type="checkbox"
-                checked={Boolean(companyForm.featured)}
-                onChange={(e) =>
-                  setCompanyForm({ ...companyForm, featured: e.target.checked })
-                }
-              />
-              Destacar anunciante na vitrine do Guia Comercial na Página Inicial
-            </label>
+            <div className="flex flex-wrap items-center gap-4">
+              <label className="inline-flex items-center gap-2 text-xs font-semibold text-[#111111] cursor-pointer">
+                <input
+                  type="checkbox"
+                  checked={Boolean(companyForm.featured)}
+                  onChange={(e) =>
+                    setCompanyForm({ ...companyForm, featured: e.target.checked })
+                  }
+                />
+                Destacar na Página Inicial
+              </label>
+              <label className="inline-flex items-center gap-2 text-xs font-semibold text-[#006a4f] cursor-pointer">
+                <input
+                  type="checkbox"
+                  checked={Boolean(companyForm.isSponsor)}
+                  onChange={(e) =>
+                    setCompanyForm({ ...companyForm, isSponsor: e.target.checked })
+                  }
+                />
+                <Award className="w-3.5 h-3.5 text-[#ff5200]" />
+                Exibir selo Patrocinador Oficial
+              </label>
+            </div>
 
             <button
               type="submit"
@@ -1878,6 +2380,12 @@ export const AdminModules: React.FC<{ sectionId: string }> = ({ sectionId }) => 
                             ? 'Pendente'
                             : 'Oculto'}
                         </span>
+                        {c.isSponsor && (
+                          <span className="inline-flex items-center gap-1 text-[10px] font-bold uppercase px-1.5 py-0.5 bg-[#07110b] text-emerald-200 rounded">
+                            <Award className="w-2.5 h-2.5 text-[#ff5200]" />
+                            Patrocinador
+                          </span>
+                        )}
                       </div>
 
                       <h3 className="font-editorial text-base font-bold text-[#111111] truncate">
@@ -1888,7 +2396,8 @@ export const AdminModules: React.FC<{ sectionId: string }> = ({ sectionId }) => 
                       </p>
                       <p className="text-[11px] font-semibold text-[#006a4f]">
                         {(c.galleryUrls?.length || 0) + (c.coverUrl ? 1 : 0)} fotos ·{' '}
-                        {c.menuItems?.length || 0} itens no cardápio
+                        {c.videoUrls?.length || 0} vídeos ·{' '}
+                        {c.menuItems?.length || 0} itens ({resolveSponsorTemplate(c).shortLabel})
                       </p>
                     </div>
                   </div>
@@ -3443,108 +3952,517 @@ export const AdminModules: React.FC<{ sectionId: string }> = ({ sectionId }) => 
   }
 
   // =========================================================================
-  // 25. COMENTÁRIOS & VOZ DO POVO
+  // A VOZ DO POVO — ÁREA DEDICADA DE APROVAÇÃO E MODERAÇÃO
   // =========================================================================
-  if (sectionId === 'comentarios') {
+  if (sectionId === 'voz-do-povo') {
+    const vozAll = [...state.comments]
+      .filter((c) => c.newsId === 'voz-do-povo')
+      .sort(
+        (a, b) => (Date.parse(b.createdAt || '') || 0) - (Date.parse(a.createdAt || '') || 0)
+      );
+    const vozPending = vozAll.filter((c) => c.status === 'pending');
+    const vozApproved = vozAll.filter((c) => c.status === 'approved');
+    const vozRejected = vozAll.filter((c) => c.status === 'rejected');
+    const visibleList =
+      vozModFilter === 'pending'
+        ? vozPending
+        : vozModFilter === 'approved'
+        ? vozApproved
+        : vozModFilter === 'rejected'
+        ? vozRejected
+        : vozAll;
+
+    const statusBadge = (status: CommentItem['status']) => {
+      if (status === 'approved') {
+        return (
+          <span className="px-2 py-0.5 rounded bg-emerald-100 text-emerald-900 font-bold text-[10px] uppercase">
+            Aprovada no mural
+          </span>
+        );
+      }
+      if (status === 'rejected') {
+        return (
+          <span className="px-2 py-0.5 rounded bg-red-100 text-red-800 font-bold text-[10px] uppercase">
+            Reprovada (oculta)
+          </span>
+        );
+      }
+      return (
+        <span className="px-2 py-0.5 rounded bg-amber-100 text-amber-900 font-bold text-[10px] uppercase">
+          Aguardando aprovação
+        </span>
+      );
+    };
+
     return (
       <div className="space-y-6">
-        <div className="bg-white border border-stone-200 rounded-xl p-6 space-y-4">
-          <h1 className="font-editorial text-2xl font-bold">
-            Publicar no Mural “A Voz é do Povo”
-          </h1>
-          <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
-            <input
-              type="text"
-              placeholder="Nome do cidadão *"
-              value={vozAdminAuthor}
-              onChange={(e) => setVozAdminAuthor(e.target.value)}
-              className="px-3 py-2 text-sm border border-stone-200 rounded-lg"
-            />
-            <select
-              value={vozAdminType}
-              onChange={(e) => setVozAdminType(e.target.value as any)}
-              className="px-3 py-2 text-sm border border-stone-200 rounded-lg"
-            >
-              {(['Elogio', 'Denúncia', 'Sugestão', 'Flagrante', 'Relato'] as const).map((t) => (
-                <option key={t} value={t}>
-                  {t}
-                </option>
-              ))}
-            </select>
-            <textarea
-              rows={2}
-              placeholder="Mensagem para exibição no Mural da comunidade *"
-              value={vozAdminContent}
-              onChange={(e) => setVozAdminContent(e.target.value)}
-              className="md:col-span-2 px-3 py-2 text-sm border border-stone-200 rounded-lg"
-            />
+        <div className="bg-white border border-stone-200 rounded-xl p-6 flex flex-wrap items-start justify-between gap-4">
+          <div className="space-y-1">
+            <h1 className="font-editorial text-2xl font-bold text-[#222222]">
+              A Voz do Povo — Aprovação & Moderação
+            </h1>
+            <p className="text-xs text-stone-600 max-w-2xl">
+              Toda mensagem enviada pelos moradores chega aqui como <strong>pendente</strong>. Ao{' '}
+              <strong>Aprovar</strong>, ela vai imediatamente para o Mural público. Ao{' '}
+              <strong>Reprovar</strong>, ela permanece oculta do site.
+            </p>
           </div>
-          {notice && <p className={noticeClassName}>{notice}</p>}
+          <div className="flex flex-wrap gap-2">
+            <button
+              type="button"
+              disabled={vozRefreshing}
+              onClick={async () => {
+                setVozRefreshing(true);
+                try {
+                  await refreshAdminData(true);
+                } finally {
+                  setVozRefreshing(false);
+                }
+              }}
+              className="inline-flex items-center gap-1.5 px-3 py-2 border border-stone-200 text-xs font-semibold rounded-lg hover:bg-stone-50 disabled:opacity-60"
+            >
+              <RefreshCw className={`w-3.5 h-3.5 ${vozRefreshing ? 'animate-spin' : ''}`} />
+              Atualizar fila
+            </button>
+            <button
+              type="button"
+              onClick={() => setVozShowPublishForm((v) => !v)}
+              className="inline-flex items-center gap-1.5 px-4 py-2 bg-[#006a4f] hover:bg-[#205d39] text-white text-xs font-semibold rounded-lg"
+            >
+              <Plus className="w-3.5 h-3.5" />
+              {vozShowPublishForm ? 'Fechar formulário' : 'Publicar direto no mural'}
+            </button>
+          </div>
+        </div>
+
+        {/* Counters */}
+        <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
           <button
             type="button"
-            onClick={async () => {
-              if (!vozAdminContent.trim()) return;
-              const ok = await runPersist(
-                () =>
-                  saveItem<CommentItem>(
-                    'comments',
-                    'comments',
-                    {
-                      newsId: 'voz-do-povo',
-                      authorName: vozAdminAuthor.trim() || 'Comunidade de Iracema',
-                      messageType: vozAdminType,
-                      content: vozAdminContent.trim(),
-                      status: 'approved',
-                      createdAt: new Date().toISOString(),
-                    },
-                    `Mensagem publicada na Voz do Povo (${vozAdminType})`
-                  ),
-                'Participação publicada no Mural da comunidade!'
-              );
-              if (ok) {
-                setVozAdminAuthor('');
-                setVozAdminContent('');
-              }
-            }}
-            className="px-5 py-2.5 bg-[#006a4f] text-white text-xs font-semibold rounded-lg"
+            onClick={() => setVozModFilter('pending')}
+            className={`text-left bg-white border rounded-xl p-4 transition-colors ${
+              vozModFilter === 'pending'
+                ? 'border-amber-400 ring-2 ring-amber-100'
+                : 'border-stone-200 hover:border-amber-300'
+            }`}
           >
-            Publicar no Mural
+            <p className="text-[11px] font-bold uppercase tracking-wider text-amber-800">
+              Aguardando aprovação
+            </p>
+            <p className="text-3xl font-extrabold text-[#222222] tabular-nums mt-1">
+              {vozPending.length}
+            </p>
+          </button>
+          <button
+            type="button"
+            onClick={() => setVozModFilter('approved')}
+            className={`text-left bg-white border rounded-xl p-4 transition-colors ${
+              vozModFilter === 'approved'
+                ? 'border-emerald-500 ring-2 ring-emerald-100'
+                : 'border-stone-200 hover:border-emerald-300'
+            }`}
+          >
+            <p className="text-[11px] font-bold uppercase tracking-wider text-[#006a4f]">
+              Aprovadas no mural público
+            </p>
+            <p className="text-3xl font-extrabold text-[#222222] tabular-nums mt-1">
+              {vozApproved.length}
+            </p>
+          </button>
+          <button
+            type="button"
+            onClick={() => setVozModFilter('rejected')}
+            className={`text-left bg-white border rounded-xl p-4 transition-colors ${
+              vozModFilter === 'rejected'
+                ? 'border-red-400 ring-2 ring-red-100'
+                : 'border-stone-200 hover:border-red-300'
+            }`}
+          >
+            <p className="text-[11px] font-bold uppercase tracking-wider text-red-700">
+              Reprovadas (ocultas)
+            </p>
+            <p className="text-3xl font-extrabold text-[#222222] tabular-nums mt-1">
+              {vozRejected.length}
+            </p>
           </button>
         </div>
 
+        {/* Optional direct publish by Admin */}
+        {vozShowPublishForm && (
+          <div className="bg-white border border-stone-200 rounded-xl p-6 space-y-4">
+            <h2 className="font-editorial text-lg font-bold text-[#222222]">
+              Publicar Mensagem Oficial no Mural (já aprovada)
+            </h2>
+            <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
+              <input
+                type="text"
+                placeholder="Nome do cidadão ou morador *"
+                value={vozAdminAuthor}
+                onChange={(e) => setVozAdminAuthor(e.target.value)}
+                className="px-3 py-2 text-sm border border-stone-200 rounded-lg"
+              />
+              <select
+                value={vozAdminType}
+                onChange={(e) => setVozAdminType(e.target.value as any)}
+                className="px-3 py-2 text-sm border border-stone-200 rounded-lg"
+              >
+                {(['Elogio', 'Denúncia', 'Sugestão', 'Flagrante', 'Relato'] as const).map((t) => (
+                  <option key={t} value={t}>
+                    {t}
+                  </option>
+                ))}
+              </select>
+              <textarea
+                rows={3}
+                placeholder="Mensagem para exibição no Mural da comunidade *"
+                value={vozAdminContent}
+                onChange={(e) => setVozAdminContent(e.target.value)}
+                className="md:col-span-2 px-3 py-2 text-sm border border-stone-200 rounded-lg"
+              />
+              <div className="md:col-span-2 flex flex-wrap items-center gap-3 text-xs">
+                <label className="inline-flex items-center gap-2 px-3 py-2 border border-dashed border-stone-300 rounded-lg bg-stone-50 hover:border-[#006a4f] cursor-pointer font-semibold text-stone-700">
+                  <Camera className="w-3.5 h-3.5 text-[#006a4f]" />
+                  <span>
+                    {vozAdminFile
+                      ? `Anexo: ${vozAdminFile.name}`
+                      : 'Anexar foto, vídeo, áudio ou PDF (opcional)'}
+                  </span>
+                  <input
+                    type="file"
+                    accept="image/*,video/*,audio/*,application/pdf,.pdf"
+                    className="hidden"
+                    onChange={(e) => {
+                      const f = e.target.files?.[0] || null;
+                      if (f && f.size > 25 * 1024 * 1024) {
+                        setVozAdminFile(null);
+                        return;
+                      }
+                      setVozAdminFile(f);
+                    }}
+                  />
+                </label>
+                {vozAdminFile && (
+                  <button
+                    type="button"
+                    onClick={() => setVozAdminFile(null)}
+                    className="text-red-700 hover:underline font-semibold"
+                  >
+                    Remover anexo
+                  </button>
+                )}
+              </div>
+            </div>
+            <button
+              type="button"
+              disabled={vozAdminUploading}
+              onClick={async () => {
+                if (!vozAdminContent.trim()) return;
+                let uploadedUrl: string | undefined;
+                let uploadedName: string | undefined;
+                if (vozAdminFile) {
+                  setVozAdminUploading(true);
+                  try {
+                    const safeName = vozAdminFile.name
+                      .normalize('NFD')
+                      .replace(/[\u0300-\u036f]/g, '')
+                      .replace(/[^a-zA-Z0-9._-]+/g, '-')
+                      .slice(0, 90);
+                    const blob = await upload(
+                      `folha-serrana/voz-do-povo/${Date.now()}-${safeName || 'anexo'}`,
+                      vozAdminFile,
+                      { access: 'public', handleUploadUrl: '/api/voz-do-povo/upload' }
+                    );
+                    uploadedUrl = blob.url;
+                    uploadedName = vozAdminFile.name.slice(0, 180);
+                  } catch {
+                    setVozAdminUploading(false);
+                    return;
+                  } finally {
+                    setVozAdminUploading(false);
+                  }
+                }
+                const ok = await runPersist(
+                  () =>
+                    saveItem<CommentItem>(
+                      'comments',
+                      'comments',
+                      {
+                        newsId: 'voz-do-povo',
+                        authorName: vozAdminAuthor.trim() || 'Comunidade de Iracema',
+                        messageType: vozAdminType,
+                        content: vozAdminContent.trim(),
+                        ...(uploadedName ? { mediaName: uploadedName } : {}),
+                        ...(uploadedUrl ? { mediaUrl: uploadedUrl } : {}),
+                        status: 'approved',
+                        createdAt: new Date().toISOString(),
+                      },
+                      `Mensagem publicada na Voz do Povo (${vozAdminType})`
+                    ),
+                  'Participação aprovada e publicada diretamente no Mural!'
+                );
+                if (ok) {
+                  setVozAdminAuthor('');
+                  setVozAdminContent('');
+                  setVozAdminFile(null);
+                  setVozShowPublishForm(false);
+                  setVozModFilter('approved');
+                }
+              }}
+              className="px-5 py-2.5 bg-[#006a4f] text-white text-xs font-semibold rounded-lg disabled:opacity-60"
+            >
+              {vozAdminUploading ? 'Enviando anexo...' : 'Aprovar e Publicar no Mural'}
+            </button>
+          </div>
+        )}
+
+        {notice && <p className={noticeClassName}>{notice}</p>}
+
+        {/* Filter tabs */}
+        <div className="bg-white border border-stone-200 rounded-xl p-5 space-y-4">
+          <div className="flex flex-wrap items-center gap-2 border-b border-stone-200 pb-3">
+            {(
+              [
+                { id: 'pending', label: `Pendentes (${vozPending.length})` },
+                { id: 'approved', label: `Aprovadas (${vozApproved.length})` },
+                { id: 'rejected', label: `Reprovadas (${vozRejected.length})` },
+                { id: 'all', label: `Todas (${vozAll.length})` },
+              ] as const
+            ).map((tab) => (
+              <button
+                key={tab.id}
+                type="button"
+                onClick={() => setVozModFilter(tab.id)}
+                className={`px-3 py-1.5 text-xs font-semibold rounded-lg transition-colors ${
+                  vozModFilter === tab.id
+                    ? 'bg-[#006a4f] text-white'
+                    : 'bg-stone-100 text-stone-700 hover:bg-stone-200'
+                }`}
+              >
+                {tab.label}
+              </button>
+            ))}
+          </div>
+
+          {visibleList.length === 0 ? (
+            <div className="py-12 text-center text-xs text-stone-500">
+              {vozModFilter === 'pending'
+                ? 'Nenhuma mensagem aguardando aprovação no momento.'
+                : vozModFilter === 'approved'
+                ? 'Nenhuma mensagem aprovada no mural ainda.'
+                : vozModFilter === 'rejected'
+                ? 'Nenhuma mensagem reprovada.'
+                : 'Nenhuma participação recebida ainda.'}
+            </div>
+          ) : (
+            <div className="space-y-3">
+              {visibleList.map((c) => (
+                <div
+                  key={c.id}
+                  className="border border-stone-200 rounded-xl p-4 bg-stone-50/50 flex flex-col lg:flex-row lg:items-start justify-between gap-4"
+                >
+                  <div className="space-y-2 flex-1 min-w-0 text-xs">
+                    <div className="flex flex-wrap items-center gap-2">
+                      <span className="font-bold text-sm text-[#222222]">{c.authorName}</span>
+                      <span className="px-2 py-0.5 rounded bg-emerald-50 border border-emerald-200 text-[#006a4f] font-semibold">
+                        {c.messageType || 'Relato'}
+                      </span>
+                      {statusBadge(c.status)}
+                      <span className="text-stone-500 tabular-nums">
+                        {c.createdAt ? new Date(c.createdAt).toLocaleString('pt-BR') : ''}
+                      </span>
+                    </div>
+                    <p className="text-sm text-stone-800 leading-relaxed whitespace-pre-wrap">
+                      “{c.content}”
+                    </p>
+                    {(c.mediaUrl || c.mediaName) && (
+                      <div className="max-w-lg pt-1">
+                        <VozMediaViewer
+                          mediaUrl={c.mediaUrl}
+                          mediaName={c.mediaName}
+                          variant="admin"
+                        />
+                      </div>
+                    )}
+                  </div>
+
+                  <div className="flex flex-wrap lg:flex-col gap-2 shrink-0">
+                    {c.status !== 'approved' && (
+                      <button
+                        type="button"
+                        onClick={() =>
+                          void runPersist(
+                            () =>
+                              saveItem(
+                                'comments',
+                                'comments',
+                                { ...c, status: 'approved' },
+                                `Voz do Povo aprovada (${c.authorName})`
+                              ),
+                            'Mensagem aprovada! Ela já está visível no Mural público.'
+                          )
+                        }
+                        className="inline-flex items-center justify-center gap-1.5 px-4 py-2 bg-[#006a4f] hover:bg-[#205d39] text-white text-xs font-bold rounded-lg transition-colors"
+                      >
+                        <Check className="w-3.5 h-3.5" />
+                        Aprovar e Publicar
+                      </button>
+                    )}
+                    {c.status !== 'rejected' && (
+                      <button
+                        type="button"
+                        onClick={() =>
+                          void runPersist(
+                            () =>
+                              saveItem(
+                                'comments',
+                                'comments',
+                                { ...c, status: 'rejected' },
+                                `Voz do Povo reprovada (${c.authorName})`
+                              ),
+                            'Mensagem reprovada e mantida fora do Mural público.'
+                          )
+                        }
+                        className="inline-flex items-center justify-center gap-1.5 px-4 py-2 bg-amber-100 hover:bg-amber-200 text-amber-950 text-xs font-bold rounded-lg transition-colors"
+                      >
+                        <X className="w-3.5 h-3.5" />
+                        Reprovar
+                      </button>
+                    )}
+                    <button
+                      type="button"
+                      onClick={() =>
+                        c.id &&
+                        void runPersist(
+                          () => deleteItem('comments', 'comments', c.id!, 'Voz do Povo excluída'),
+                          'Mensagem excluída permanentemente.'
+                        )
+                      }
+                      className="inline-flex items-center justify-center gap-1.5 px-4 py-2 bg-red-50 hover:bg-red-100 text-red-700 border border-red-200 text-xs font-semibold rounded-lg transition-colors"
+                    >
+                      <Trash2 className="w-3.5 h-3.5" />
+                      Excluir
+                    </button>
+                  </div>
+                </div>
+              ))}
+            </div>
+          )}
+        </div>
+      </div>
+    );
+  }
+
+  // 25. COMENTÁRIOS & MODERAÇÃO DE NOTÍCIAS
+  // =========================================================================
+  if (sectionId === 'comentarios') {
+    const allSorted = [...state.comments].sort(
+      (a, b) => (Date.parse(b.createdAt || '') || 0) - (Date.parse(a.createdAt || '') || 0)
+    );
+    const pendingList = allSorted.filter((c) => c.status === 'pending');
+    const approvedList = allSorted.filter((c) => c.status === 'approved');
+    const rejectedList = allSorted.filter((c) => c.status === 'rejected');
+    const visibleComments =
+      commentModFilter === 'pending'
+        ? pendingList
+        : commentModFilter === 'approved'
+        ? approvedList
+        : commentModFilter === 'rejected'
+        ? rejectedList
+        : allSorted;
+
+    return (
+      <div className="space-y-6">
         <div className="bg-white border border-stone-200 rounded-xl p-6 space-y-4">
-          <h2 className="font-editorial text-xl font-bold">
-            Moderação de Comentários & Voz do Povo
-          </h2>
-          {state.comments.length === 0 ? (
-            <p className="text-xs text-stone-500">Nenhuma participação enviada ainda.</p>
+          <div className="flex flex-wrap items-center justify-between gap-3">
+            <div>
+              <h1 className="font-editorial text-2xl font-bold">
+                Moderação de Comentários
+              </h1>
+              <p className="text-xs text-stone-500">
+                Gerencie comentários de matérias e participações. Para gerenciar exclusivamente o
+                mural da comunidade, acesse <strong>A Voz do Povo</strong> no menu lateral.
+              </p>
+            </div>
+            <button
+              type="button"
+              onClick={() => void refreshAdminData(true)}
+              className="inline-flex items-center gap-1.5 px-3 py-2 border border-stone-200 text-xs font-semibold rounded-lg hover:bg-stone-50"
+            >
+              <RefreshCw className="w-3.5 h-3.5" />
+              Atualizar
+            </button>
+          </div>
+
+          <div className="flex flex-wrap items-center gap-2 border-b border-stone-200 pb-3">
+            {(
+              [
+                { id: 'all', label: `Todas (${allSorted.length})` },
+                { id: 'pending', label: `Pendentes (${pendingList.length})` },
+                { id: 'approved', label: `Aprovadas (${approvedList.length})` },
+                { id: 'rejected', label: `Reprovadas (${rejectedList.length})` },
+              ] as const
+            ).map((tab) => (
+              <button
+                key={tab.id}
+                type="button"
+                onClick={() => setCommentModFilter(tab.id)}
+                className={`px-3 py-1.5 text-xs font-semibold rounded-lg transition-colors ${
+                  commentModFilter === tab.id
+                    ? 'bg-[#006a4f] text-white'
+                    : 'bg-stone-100 text-stone-700 hover:bg-stone-200'
+                }`}
+              >
+                {tab.label}
+              </button>
+            ))}
+          </div>
+
+          {notice && <p className={noticeClassName}>{notice}</p>}
+
+          {visibleComments.length === 0 ? (
+            <p className="text-xs text-stone-500 py-8 text-center">
+              Nenhuma participação encontrada neste filtro.
+            </p>
           ) : (
             <div className="divide-y divide-stone-100">
-              {state.comments.map((c) => (
+              {visibleComments.map((c) => (
                 <div
                   key={c.id}
                   className="py-3 flex flex-wrap justify-between items-center gap-3 text-xs"
                 >
                   <div className="space-y-1 max-w-2xl">
-                    <p className="font-bold">
-                      {c.authorName} ·{' '}
+                    <p className="font-bold flex flex-wrap items-center gap-1.5">
+                      <span>{c.authorName}</span>
                       {c.newsId === 'voz-do-povo' && (
-                        <span className="px-2 py-0.5 mr-1 bg-emerald-50 border border-emerald-200 text-[#006a4f] rounded">
+                        <span className="px-2 py-0.5 bg-emerald-50 border border-emerald-200 text-[#006a4f] rounded">
                           Voz do Povo{c.messageType ? ` · ${c.messageType}` : ''}
                         </span>
                       )}
-                      <span className="uppercase text-[#205d39]">{c.status}</span>
+                      <span
+                        className={`px-2 py-0.5 rounded uppercase text-[10px] font-bold ${
+                          c.status === 'approved'
+                            ? 'bg-emerald-100 text-emerald-900'
+                            : c.status === 'rejected'
+                            ? 'bg-red-100 text-red-800'
+                            : 'bg-amber-100 text-amber-900'
+                        }`}
+                      >
+                        {c.status === 'approved'
+                          ? 'Aprovado'
+                          : c.status === 'rejected'
+                          ? 'Reprovado'
+                          : 'Pendente'}
+                      </span>
                     </p>
                     <p className="text-stone-700">{c.content}</p>
-                    {c.mediaUrl && (
-                      <img
-                        src={c.mediaUrl}
-                        alt={c.mediaName || 'Anexo enviado'}
-                        className="w-24 h-16 object-cover rounded border border-stone-200 mt-1"
-                      />
-                    )}
-                    {!c.mediaUrl && c.mediaName && (
-                      <p className="text-stone-500">Arquivo anexado: {c.mediaName}</p>
+                    {(c.mediaUrl || c.mediaName) && (
+                      <div className="max-w-md pt-1">
+                        <VozMediaViewer
+                          mediaUrl={c.mediaUrl}
+                          mediaName={c.mediaName}
+                          variant="admin"
+                        />
+                      </div>
                     )}
                   </div>
                   <div className="flex gap-2">
@@ -3565,12 +4483,12 @@ export const AdminModules: React.FC<{ sectionId: string }> = ({ sectionId }) => 
                       onClick={() =>
                         void runPersist(
                           () => saveItem('comments', 'comments', { ...c, status: 'rejected' }),
-                          'Comentário ocultado.'
+                          'Comentário reprovado e ocultado do site.'
                         )
                       }
                       className="px-3 py-1 bg-amber-100 text-amber-900 rounded font-semibold"
                     >
-                      Rejeitar
+                      Reprovar
                     </button>
                     <button
                       type="button"

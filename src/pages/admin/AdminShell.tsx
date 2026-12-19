@@ -44,6 +44,7 @@ const ADMIN_MENU_ITEMS = [
   { id: 'dashboard', label: '1. Dashboard', icon: LayoutDashboard },
   { id: 'relatorios', label: '2. Relatórios', icon: BarChart3 },
   { id: 'noticias', label: '3. Notícias', icon: Newspaper },
+  { id: 'voz-do-povo', label: 'A Voz do Povo', icon: MessageSquare },
   { id: 'categorias', label: '4. Categorias', icon: FolderOpen },
   { id: 'midia', label: '5. Gerenciador de mídia', icon: ImageIcon },
   { id: 'radio', label: '6. Web Rádio', icon: Radio },
@@ -77,6 +78,7 @@ const ADMIN_MENU_ITEMS = [
 
 export const AdminShell: React.FC<{ onExitToPortal: () => void }> = ({ onExitToPortal }) => {
   const {
+    state,
     adminSession,
     firebaseUser,
     logoutAll,
@@ -87,6 +89,18 @@ export const AdminShell: React.FC<{ onExitToPortal: () => void }> = ({ onExitToP
     lastFirestoreError,
   } = usePortal();
   const [activeId, setActiveId] = useState('dashboard');
+
+  const pendingVozCount = state.comments.filter(
+    (c) => c.newsId === 'voz-do-povo' && c.status === 'pending'
+  ).length;
+  const pendingCommentsCount = state.comments.filter(
+    (c) => c.newsId !== 'voz-do-povo' && c.status === 'pending'
+  ).length;
+  const getPendingBadge = (id: string) => {
+    if (id === 'voz-do-povo') return pendingVozCount;
+    if (id === 'comentarios') return pendingCommentsCount;
+    return 0;
+  };
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
   const [cloudBusy, setCloudBusy] = useState(false);
   const [cloudFeedback, setCloudFeedback] = useState<string | null>(null);
@@ -165,6 +179,7 @@ export const AdminShell: React.FC<{ onExitToPortal: () => void }> = ({ onExitToP
           {ADMIN_MENU_ITEMS.map((item) => {
             const Icon = item.icon;
             const active = activeId === item.id;
+            const badgeCount = getPendingBadge(item.id);
             return (
               <button
                 key={item.id}
@@ -177,7 +192,16 @@ export const AdminShell: React.FC<{ onExitToPortal: () => void }> = ({ onExitToP
                 }`}
               >
                 <Icon className="w-3.5 h-3.5 shrink-0" />
-                <span className="truncate">{item.label}</span>
+                <span className="truncate flex-1">{item.label}</span>
+                {badgeCount > 0 && (
+                  <span
+                    className={`px-1.5 py-0.5 text-[10px] font-bold rounded-full tabular-nums ${
+                      active ? 'bg-[#ff5200] text-white' : 'bg-[#ff5200] text-white'
+                    }`}
+                  >
+                    {badgeCount}
+                  </span>
+                )}
               </button>
             );
           })}
@@ -220,6 +244,7 @@ export const AdminShell: React.FC<{ onExitToPortal: () => void }> = ({ onExitToP
             <nav className="flex-1 overflow-y-auto p-3 space-y-0.5">
               {ADMIN_MENU_ITEMS.map((item) => {
                 const Icon = item.icon;
+                const badgeCount = getPendingBadge(item.id);
                 return (
                   <button
                     key={item.id}
@@ -233,7 +258,12 @@ export const AdminShell: React.FC<{ onExitToPortal: () => void }> = ({ onExitToP
                     }`}
                   >
                     <Icon className="w-3.5 h-3.5 shrink-0" />
-                    <span className="truncate">{item.label}</span>
+                    <span className="truncate flex-1">{item.label}</span>
+                    {badgeCount > 0 && (
+                      <span className="px-1.5 py-0.5 text-[10px] font-bold rounded-full bg-[#ff5200] text-white tabular-nums">
+                        {badgeCount}
+                      </span>
+                    )}
                   </button>
                 );
               })}

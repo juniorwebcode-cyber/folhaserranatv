@@ -108,9 +108,11 @@ export const AdminNewsEditor: React.FC = () => {
       if (firebaseUser) {
         await refreshAdminData(true);
       }
-      setListNotice('Sincronização com o Firestore concluída.');
+      setListIsError(false);
+      setListNotice('Sincronização com Firestore e armazenamento em nuvem concluída.');
     } catch {
-      setListNotice('Não foi possível consultar o Firestore no momento.');
+      setListIsError(true);
+      setListNotice('Não foi possível sincronizar no momento.');
     } finally {
       setSyncingNews(false);
     }
@@ -261,8 +263,10 @@ export const AdminNewsEditor: React.FC = () => {
       setSaveMsg(
         nextStatus === 'published'
           ? firebaseUser
-            ? 'Matéria publicada permanentemente no site e no banco de dados!'
-            : 'Matéria publicada e sincronizada! Para garantir gravação permanente na nuvem entre dispositivos, conecte sua conta Google no topo.'
+            ? 'Matéria publicada permanentemente no site, no Firestore e no armazenamento em nuvem! Ela permanecerá no ar até que você a exclua.'
+            : adminSession?.token
+            ? 'Matéria publicada permanentemente no armazenamento em nuvem (Vercel Blob)! Ela ficará no ar até que você a exclua. Conecte sua conta Google se quiser espelhar também no Firestore.'
+            : 'Matéria salva neste aparelho. Faça login administrativo para gravar permanentemente na nuvem.'
           : `Matéria salva como ${nextStatus}.`
       );
     } catch (err) {
@@ -622,6 +626,14 @@ export const AdminNewsEditor: React.FC = () => {
                 {lastFirestoreError ||
                   'Enquanto o limite gratuito diário não reinicia, o portal preserva o cache local e a sincronização do servidor. Se você tiver um backup JSON das matérias publicadas, use "Importar JSON" ao lado.'}
               </p>
+              <a
+                href="https://console.firebase.google.com/project/augmented-cedar-fbpf3/firestore/databases/ai-studio-remixremixremixf-acd47389-8c5a-4c50-8bea-b2c3a3246347/data?openUpgradeDialog=true"
+                target="_blank"
+                rel="noopener noreferrer"
+                className="inline-block mt-1.5 font-bold underline text-amber-950 hover:text-[#006a4f]"
+              >
+                Abrir painel do Firebase para consultar/ampliar cota →
+              </a>
             </div>
           </div>
           <button
@@ -764,6 +776,40 @@ export const AdminNewsEditor: React.FC = () => {
                   </td>
                   <td className="py-3 px-4 text-stone-500 max-w-xs truncate">{item.author}</td>
                   <td className="py-3 px-4 text-right whitespace-nowrap space-x-2">
+                    {item.status !== 'published' && (
+                      <button
+                        type="button"
+                        onClick={async () => {
+                          try {
+                            await saveItem(
+                              'news',
+                              'news',
+                              {
+                                ...item,
+                                status: 'published',
+                                publishedAt: item.publishedAt || new Date().toISOString(),
+                                updatedAt: new Date().toISOString(),
+                              },
+                              'Notícia publicada'
+                            );
+                            setListIsError(false);
+                            setListNotice(
+                              `Matéria "${item.title}" publicada permanentemente no portal.`
+                            );
+                          } catch (err) {
+                            setListIsError(true);
+                            setListNotice(
+                              err instanceof Error ? err.message : 'Erro ao publicar notícia.'
+                            );
+                          }
+                        }}
+                        className="inline-flex items-center gap-1 px-2.5 py-1 bg-[#006a4f] hover:bg-[#205d39] rounded text-white font-semibold"
+                        title="Publicar permanentemente"
+                      >
+                        <Check className="w-3.5 h-3.5" />
+                        Publicar
+                      </button>
+                    )}
                     <button
                       type="button"
                       onClick={() => {

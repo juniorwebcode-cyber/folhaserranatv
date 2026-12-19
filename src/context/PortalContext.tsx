@@ -128,10 +128,11 @@ const LOCAL_PENDING_DELETES_KEY = 'fstv_pending_firestore_deletes_v1';
 const LOCAL_DELETED_TOMBSTONES_KEY = 'fstv_deleted_tombstones_v1';
 const LOCAL_SEEDED_SLICES_KEY = 'fstv_seeded_slices_v1';
 const FIRESTORE_CACHE_KEY = 'fstv_firestore_cache_v1';
+const LOCAL_ANALYTICS_KEY = 'fstv_analytics_local_v1';
 const SYNC_CHANNEL_NAME = 'fstv_portal_sync';
-const NEWS_CACHE_TTL_MS = 0;
-const CATALOG_CACHE_TTL_MS = 10 * 60 * 1000;
-const ADMIN_CACHE_TTL_MS = 3 * 60 * 1000;
+const NEWS_CACHE_TTL_MS = 10 * 60 * 1000;
+const CATALOG_CACHE_TTL_MS = 45 * 60 * 1000;
+const ADMIN_CACHE_TTL_MS = 10 * 60 * 1000;
 
 const COLLECTION_FOR_SLICE: Partial<Record<keyof PortalState, string>> = {
   news: 'news',
@@ -320,6 +321,29 @@ function mergeNewsLists(primary: NewsArticle[], secondary: NewsArticle[]): NewsA
   return sortNewsNewestFirst(merged);
 }
 
+function mergeCommentLists(primary: CommentItem[], secondary: CommentItem[]): CommentItem[] {
+  const byId = new Map<string, CommentItem>();
+  const upsert = (item: CommentItem) => {
+    const id = item.id || `${item.newsId}-${item.createdAt}-${item.authorName}`;
+    if (!id) return;
+    if (!byId.has(id)) {
+      byId.set(id, item);
+      return;
+    }
+    const prev = byId.get(id)!;
+    const prevMs = parseNewsDateMs(prev.createdAt);
+    const nextMs = parseNewsDateMs(item.createdAt);
+    if (nextMs >= prevMs) {
+      byId.set(id, item);
+    }
+  };
+  secondary.forEach(upsert);
+  primary.forEach(upsert);
+  return Array.from(byId.values()).sort(
+    (a, b) => parseNewsDateMs(b.createdAt) - parseNewsDateMs(a.createdAt)
+  );
+}
+
 function isQuotaExceededError(err: unknown): boolean {
   const msg = err instanceof Error ? err.message : String(err || '');
   const lower = msg.toLowerCase();
@@ -327,6 +351,7 @@ function isQuotaExceededError(err: unknown): boolean {
     lower.includes('resource-exhausted') ||
     lower.includes('resource_exhausted') ||
     lower.includes('quota limit exceeded') ||
+    lower.includes('quota exceeded') ||
     lower.includes('429')
   );
 }
@@ -561,25 +586,62 @@ function broadcastSliceUpdate(key: keyof PortalState, value: unknown): void {
   }
 }
 
-function sanitizeFirestorePayload(data: Record<string, unknown>): Record<string, unknown> {
+function sanitizeFirestorePayload(
+  data: Record<string, unknown>,
+  stripRootId = true
+): Record<string, unknown> {
   const clean: Record<string, unknown> = {};
   for (const [k, v] of Object.entries(data)) {
-    if (k === 'id' || v === undefined) continue;
-    if (Array.isArray(v)) {
+    if ((stripRootId && k === 'id') || v === undefined) continue;
+    if (typeof v === 'string') {
+      // Trim redundant trailing whitespace/blank lines to shave Firestore bytes safely
+      clean[k] = v.length > 200 ? v.replace(/[ \t]+\n/g, '\n').replace(/\n{4,}/g, '\n\n\n').trim() : v;
+    } else if (Array.isArray(v)) {
       clean[k] = v
         .map((item) =>
           item && typeof item === 'object' && !Array.isArray(item)
-            ? sanitizeFirestorePayload(item as Record<string, unknown>)
+            ? sanitizeFirestorePayload(item as Record<string, unknown>, false)
             : item
         )
         .filter((item) => item !== undefined);
     } else if (v && typeof v === 'object' && !(v instanceof Date)) {
-      clean[k] = sanitizeFirestorePayload(v as Record<string, unknown>);
+      clean[k] = sanitizeFirestorePayload(v as Record<string, unknown>, false);
     } else {
       clean[k] = v;
     }
   }
   return clean;
+}
+
+function stableComparablePayload(obj: unknown): string {
+  try {
+    const record = obj && typeof obj === 'object' ? { ...(obj as Record<string, unknown>) } : obj;
+    if (record && typeof record === 'object' && !Array.isArray(record)) {
+      delete (record as Record<string, unknown>).updatedAt;
+    }
+    return JSON.stringify(record);
+  } catch {
+    return '';
+  }
+}
+
+function readLocalAnalyticsEvents(): AnalyticsEvent[] {
+  try {
+    const raw = localStorage.getItem(LOCAL_ANALYTICS_KEY);
+    if (!raw) return [];
+    const parsed = JSON.parse(raw);
+    return Array.isArray(parsed) ? (parsed as AnalyticsEvent[]).slice(0, 200) : [];
+  } catch {
+    return [];
+  }
+}
+
+function writeLocalAnalyticsEvents(events: AnalyticsEvent[]): void {
+  try {
+    localStorage.setItem(LOCAL_ANALYTICS_KEY, JSON.stringify(events.slice(0, 200)));
+  } catch {
+    // ignore storage quota errors
+  }
 }
 
 function hydrateCompanyDefaults(list: Company[]): Company[] {
@@ -723,6 +785,7 @@ interface PortalContextValue {
   firestoreSeeded: boolean;
   firestoreQuotaExceeded: boolean;
   lastFirestoreError: string | null;
+  lastPersistTarget: 'firestore' | 'blob' | 'local' | null;
   pendingSyncCount: number;
   setAdminSession: (session: AdminSessionUser | null) => void;
   signInWithGoogleAdmin: () => Promise<User | null>;
@@ -730,6 +793,13 @@ interface PortalContextValue {
   refreshPublicData: (force?: boolean) => Promise<void>;
   refreshAdminData: (force?: boolean) => Promise<void>;
   syncPendingToCloudNow: () => Promise<{ synced: number; failed: number }>;
+  submitPublicComment: (comment: Omit<CommentItem, 'id'>) => Promise<{
+    item: CommentItem;
+    persistedToFirestore: boolean;
+    persistedToServer: boolean;
+    quotaExceeded: boolean;
+    errorMessage?: string;
+  }>;
   saveItem: <T extends { id?: string }>(
     collectionName: string,
     stateKey: keyof PortalState,
@@ -778,6 +848,7 @@ export const PortalProvider: React.FC<{ children: React.ReactNode }> = ({ childr
   const [firestoreSeeded, setFirestoreSeeded] = useState(false);
   const [firestoreQuotaExceeded, setFirestoreQuotaExceeded] = useState(false);
   const [lastFirestoreError, setLastFirestoreError] = useState<string | null>(null);
+  const [lastPersistTarget, setLastPersistTarget] = useState<'firestore' | 'blob' | 'local' | null>(null);
   const [pendingSyncCount, setPendingSyncCount] = useState<number>(() => countPendingItems());
   const { setSettings: setRadioContextSettings, registerTracker } = useRadio();
 
@@ -787,6 +858,10 @@ export const PortalProvider: React.FC<{ children: React.ReactNode }> = ({ childr
   }, [state]);
 
   const firestoreLiveLoadedRef = useRef<Set<keyof PortalState>>(new Set());
+  const quotaExceededRef = useRef<boolean>(false);
+  useEffect(() => {
+    quotaExceededRef.current = firestoreQuotaExceeded;
+  }, [firestoreQuotaExceeded]);
   const adminTokenRef = useRef<string>('');
   useEffect(() => {
     adminTokenRef.current = adminSession?.token || '';
@@ -833,7 +908,15 @@ export const PortalProvider: React.FC<{ children: React.ReactNode }> = ({ childr
   const pushServerSyncSlices = useCallback(async (slices: Record<string, unknown>) => {
     try {
       const headers: Record<string, string> = { 'Content-Type': 'application/json' };
-      const token = adminTokenRef.current;
+      let token = adminTokenRef.current;
+      if (auth.currentUser) {
+        try {
+          token = await auth.currentUser.getIdToken();
+          adminTokenRef.current = token;
+        } catch {
+          // fallback to existing token or cookie
+        }
+      }
       if (token) {
         headers.Authorization = `Bearer ${token}`;
       }
@@ -865,14 +948,22 @@ export const PortalProvider: React.FC<{ children: React.ReactNode }> = ({ childr
       stateKey: keyof PortalState;
       item?: unknown;
       id?: string;
-    }) => {
+    }): Promise<{ ok: boolean; persistedToBlob: boolean; blobError?: string }> => {
       try {
         const headers: Record<string, string> = { 'Content-Type': 'application/json' };
-        const token = adminTokenRef.current;
+        let token = adminTokenRef.current;
+        if (auth.currentUser) {
+          try {
+            token = await auth.currentUser.getIdToken();
+            adminTokenRef.current = token;
+          } catch {
+            // fallback to existing token or cookie
+          }
+        }
         if (token) {
           headers.Authorization = `Bearer ${token}`;
         }
-        await fetch('/api/portal-sync/item', {
+        const res = await fetch('/api/portal-sync/item', {
           method: 'POST',
           credentials: 'include',
           headers,
@@ -882,26 +973,62 @@ export const PortalProvider: React.FC<{ children: React.ReactNode }> = ({ childr
             seededSlices: Array.from(readSeededSlices()),
           }),
         });
-      } catch {
-        // ignore network errors during background sync
+        if (!res.ok) {
+          return {
+            ok: false,
+            persistedToBlob: false,
+            blobError: `Servidor respondeu HTTP ${res.status} ao sincronizar.`,
+          };
+        }
+        const data = (await res.json()) as {
+          ok?: boolean;
+          persistedToBlob?: boolean;
+          blobError?: string;
+        };
+        return {
+          ok: Boolean(data.ok),
+          persistedToBlob: Boolean(data.persistedToBlob),
+          ...(data.blobError ? { blobError: data.blobError } : {}),
+        };
+      } catch (err) {
+        return {
+          ok: false,
+          persistedToBlob: false,
+          blobError: err instanceof Error ? err.message : 'Erro de rede ao sincronizar.',
+        };
       }
     },
     []
   );
 
+  const lastSyncMetaHashRef = useRef<string>('');
+  const lastAuditKeyRef = useRef<{ key: string; at: number }>({ key: '', at: 0 });
+  const serverSyncedNewsRef = useRef<NewsArticle[]>([]);
+  const serverTombstonesRef = useRef<Record<string, string[]>>({});
+
   const persistSyncMetaToFirestore = useCallback(
     async (seededKeys: Set<string>, tombstones: Record<string, string[]>) => {
       if (!auth.currentUser) return;
+      const sortedSeeded = Array.from(seededKeys).sort();
+      const normalizedTombstones: Record<string, string[]> = {};
+      for (const k of Object.keys(tombstones).sort()) {
+        normalizedTombstones[k] = [...(tombstones[k] || [])].sort();
+      }
+      const nextHash = JSON.stringify({ s: sortedSeeded, d: normalizedTombstones });
+      // Skip Firestore write when sync metadata did not change (saves 1 write op per save!)
+      if (lastSyncMetaHashRef.current === nextHash) return;
+
       try {
         await setDoc(
           doc(db, 'settings', 'sync_meta'),
           {
-            seededSlices: Array.from(seededKeys),
-            deletedBySlice: tombstones,
+            seededSlices: sortedSeeded,
+            deletedBySlice: normalizedTombstones,
             updatedAt: new Date().toISOString(),
           },
           { merge: true }
         );
+        lastSyncMetaHashRef.current = nextHash;
       } catch {
         // non-blocking metadata sync
       }
@@ -1187,18 +1314,18 @@ export const PortalProvider: React.FC<{ children: React.ReactNode }> = ({ childr
             fetchCollectionSafe<RadioSettings>('radio_settings', [limit(3)]),
             fetchCollectionSafe<RadioProgram>('radio_programs', [where('active', '==', true), limit(25)]),
             fetchCollectionSafe<SocialLink>('social_links', [where('active', '==', true), limit(15)]),
-            fetchCollectionSafe<Company>('companies', [where('status', '==', 'active'), limit(80)]),
-            fetchCollectionSafe<Advertisement>('advertisements', [where('status', '==', 'active'), limit(30)]),
+            fetchCollectionSafe<Company>('companies', [where('status', '==', 'active'), limit(50)]),
+            fetchCollectionSafe<Advertisement>('advertisements', [where('status', '==', 'active'), limit(25)]),
             fetchCollectionSafe<Plan>('plans', [where('active', '==', true), limit(15)]),
-            fetchCollectionSafe<JobVacancy>('job_vacancies', [where('status', '==', 'active'), limit(40)]),
-            fetchCollectionSafe<TourismSpot>('tourism', [where('status', '==', 'active'), limit(30)]),
-            fetchCollectionSafe<Restaurant>('restaurants', [where('status', '==', 'active'), limit(35)]),
-            fetchCollectionSafe<MenuItem>('menus', [where('available', '==', true), limit(100)]),
-            fetchCollectionSafe<ClassifiedAd>('classifieds', [where('status', '==', 'active'), limit(50)]),
+            fetchCollectionSafe<JobVacancy>('job_vacancies', [where('status', '==', 'active'), limit(35)]),
+            fetchCollectionSafe<TourismSpot>('tourism', [where('status', '==', 'active'), limit(25)]),
+            fetchCollectionSafe<Restaurant>('restaurants', [where('status', '==', 'active'), limit(30)]),
+            fetchCollectionSafe<MenuItem>('menus', [where('available', '==', true), limit(80)]),
+            fetchCollectionSafe<ClassifiedAd>('classifieds', [where('status', '==', 'active'), limit(40)]),
             fetchCollectionSafe<Banner>('banners', [where('active', '==', true), limit(20)]),
-            fetchCollectionSafe<PublicService>('public_services', [where('active', '==', true), limit(40)]),
+            fetchCollectionSafe<PublicService>('public_services', [where('active', '==', true), limit(35)]),
             fetchCollectionSafe<Record<string, unknown>>('settings', [limit(5)]),
-            fetchCollectionSafe<CommentItem>('comments', [where('status', '==', 'approved'), limit(60)]),
+            fetchCollectionSafe<CommentItem>('comments', [where('status', '==', 'approved'), limit(150)]),
           ]);
 
           catalogReadOk = cRes.ok || stRes.ok || coRes.ok;
@@ -1306,11 +1433,40 @@ export const PortalProvider: React.FC<{ children: React.ReactNode }> = ({ childr
 
         const localNewsOverride = readLocalOverride('news');
 
+        // Also merge tombstones from server/Vercel Blob sync snapshot
+        if (serverTombstonesRef.current.news?.length) {
+          mergedTombstones.news = Array.from(
+            new Set([...(mergedTombstones.news || []), ...serverTombstonesRef.current.news])
+          );
+        }
+
+        const combinePermanentNews = (
+          firestoreList: NewsArticle[],
+          localList?: NewsArticle[]
+        ): NewsArticle[] => {
+          const blobClean = filterOutTombstones(
+            serverSyncedNewsRef.current.map((n) =>
+              normalizeNewsArticle(n as unknown as Record<string, unknown>)
+            ),
+            'news',
+            mergedTombstones
+          );
+          let combined = mergeNewsLists(firestoreList, blobClean);
+          if (localList && localList.length > 0) {
+            combined = mergeNewsLists(localList, combined);
+          }
+          if (hasCustomRealNews(combined)) {
+            combined = combined.filter((n) => !n.id || !DEFAULT_SEED_NEWS_IDS.has(n.id));
+          }
+          return sortNewsNewestFirst(combined);
+        };
+
         const cacheUpdate: Partial<PortalState> = {};
         if (newsRes.ok) {
           const cleanNews = filterOutTombstones(normalizedNewsDocs, 'news', mergedTombstones);
-          if (cleanNews.length > 0 || isManagedSlice('news')) {
-            cacheUpdate.news = sortNewsNewestFirst(cleanNews);
+          const mergedCacheNews = combinePermanentNews(cleanNews);
+          if (mergedCacheNews.length > 0 || isManagedSlice('news')) {
+            cacheUpdate.news = mergedCacheNews;
           }
         }
 
@@ -1351,12 +1507,11 @@ export const PortalProvider: React.FC<{ children: React.ReactNode }> = ({ childr
               'news',
               mergedTombstones
             );
-            nextNews = newsRes.ok && cleanedRemote.length > 0
-              ? mergeNewsLists(cleanedLocal, cleanedRemote)
-              : sortNewsNewestFirst(cleanedLocal);
+            nextNews = combinePermanentNews(cleanedRemote, cleanedLocal);
           } else if (newsRes.ok) {
-            if (cleanedRemote.length > 0 || isManagedSlice('news')) {
-              nextNews = sortNewsNewestFirst(cleanedRemote);
+            const mergedPermanent = combinePermanentNews(cleanedRemote);
+            if (mergedPermanent.length > 0 || isManagedSlice('news')) {
+              nextNews = mergedPermanent;
             }
           }
 
@@ -1384,7 +1539,27 @@ export const PortalProvider: React.FC<{ children: React.ReactNode }> = ({ childr
               !pendingKeys.has('settings') && settingsDocs[0]
                 ? normalizeSettingsDoc(settingsDocs[0])
                 : prev.settings,
-            comments: resolveLiveSlice('comments', commentDocs, prev.comments),
+            comments: (() => {
+              const localCommentsOv = readLocalOverride('comments');
+              const cleanedLocalComments = Array.isArray(localCommentsOv)
+                ? filterOutTombstones(localCommentsOv as CommentItem[], 'comments', mergedTombstones)
+                : [];
+              const cleanedRemoteComments = sliceReadOk.comments || catalogFresh
+                ? filterOutTombstones(commentDocs, 'comments', mergedTombstones)
+                : [];
+              if (cleanedLocalComments.length > 0 && cleanedRemoteComments.length > 0) {
+                return mergeCommentLists(cleanedLocalComments, cleanedRemoteComments);
+              }
+              if (cleanedRemoteComments.length > 0 || isManagedSlice('comments')) {
+                if (sliceReadOk.comments) {
+                  cacheUpdate.comments = mergeCommentLists(cleanedRemoteComments, []) as never;
+                }
+                return mergeCommentLists(cleanedRemoteComments, []);
+              }
+              return cleanedLocalComments.length > 0
+                ? mergeCommentLists(cleanedLocalComments, [])
+                : prev.comments;
+            })(),
           };
 
           if (radioSetDocs[0] && !pendingKeys.has('radioSettings')) {
@@ -1434,7 +1609,6 @@ export const PortalProvider: React.FC<{ children: React.ReactNode }> = ({ childr
           allResumesRes,
           allUsersRes,
           allLogsRes,
-          allEventsRes,
           allCommentsRes,
           allCompaniesRes,
           allBannersRes,
@@ -1451,47 +1625,66 @@ export const PortalProvider: React.FC<{ children: React.ReactNode }> = ({ childr
           allMenusRes,
           allPublicServRes,
         ] = await Promise.all([
-          fetchCollectionSafe<Record<string, unknown>>('news', [limit(300)]),
-          fetchCollectionSafe<MediaAsset>('media', [limit(120)]),
-          fetchCollectionSafe<Subscription>('subscriptions', [limit(60)]),
-          fetchCollectionSafe<Payment>('payments', [limit(80)]),
-          fetchCollectionSafe<CommercialLead>('commercial_leads', [limit(80)]),
-          fetchCollectionSafe<ContactMessage>('contacts', [limit(60)]),
-          fetchCollectionSafe<Resume>('resumes', [limit(60)]),
-          fetchCollectionSafe<UserProfile>('users', [limit(60)]),
-          fetchCollectionSafe<AuditLog>('audit_logs', [limit(80)]),
-          fetchCollectionSafe<AnalyticsEvent>('analytics_events', [limit(150)]),
-          fetchCollectionSafe<CommentItem>('comments', [limit(80)]),
-          fetchCollectionSafe<Company>('companies', [limit(100)]),
-          fetchCollectionSafe<Banner>('banners', [limit(40)]),
-          fetchCollectionSafe<Advertisement>('advertisements', [limit(50)]),
-          fetchCollectionSafe<JobVacancy>('job_vacancies', [limit(60)]),
-          fetchCollectionSafe<ClassifiedAd>('classifieds', [limit(80)]),
-          fetchCollectionSafe<Plan>('plans', [limit(30)]),
-          fetchCollectionSafe<Category>('categories', [limit(50)]),
-          fetchCollectionSafe<VideoItem>('videos', [limit(40)]),
-          fetchCollectionSafe<RadioProgram>('radio_programs', [limit(30)]),
+          fetchCollectionSafe<Record<string, unknown>>('news', [limit(350)]),
+          fetchCollectionSafe<MediaAsset>('media', [limit(60)]),
+          fetchCollectionSafe<Subscription>('subscriptions', [limit(40)]),
+          fetchCollectionSafe<Payment>('payments', [limit(40)]),
+          fetchCollectionSafe<CommercialLead>('commercial_leads', [limit(50)]),
+          fetchCollectionSafe<ContactMessage>('contacts', [limit(40)]),
+          fetchCollectionSafe<Resume>('resumes', [limit(40)]),
+          fetchCollectionSafe<UserProfile>('users', [limit(40)]),
+          fetchCollectionSafe<AuditLog>('audit_logs', [limit(30)]),
+          fetchCollectionSafe<CommentItem>('comments', [limit(300)]),
+          fetchCollectionSafe<Company>('companies', [limit(80)]),
+          fetchCollectionSafe<Banner>('banners', [limit(30)]),
+          fetchCollectionSafe<Advertisement>('advertisements', [limit(40)]),
+          fetchCollectionSafe<JobVacancy>('job_vacancies', [limit(50)]),
+          fetchCollectionSafe<ClassifiedAd>('classifieds', [limit(60)]),
+          fetchCollectionSafe<Plan>('plans', [limit(25)]),
+          fetchCollectionSafe<Category>('categories', [limit(40)]),
+          fetchCollectionSafe<VideoItem>('videos', [limit(30)]),
+          fetchCollectionSafe<RadioProgram>('radio_programs', [limit(25)]),
           fetchCollectionSafe<SocialLink>('social_links', [limit(20)]),
-          fetchCollectionSafe<TourismSpot>('tourism', [limit(40)]),
-          fetchCollectionSafe<Restaurant>('restaurants', [limit(40)]),
-          fetchCollectionSafe<MenuItem>('menus', [limit(120)]),
-          fetchCollectionSafe<PublicService>('public_services', [limit(50)]),
+          fetchCollectionSafe<TourismSpot>('tourism', [limit(30)]),
+          fetchCollectionSafe<Restaurant>('restaurants', [limit(30)]),
+          fetchCollectionSafe<MenuItem>('menus', [limit(100)]),
+          fetchCollectionSafe<PublicService>('public_services', [limit(40)]),
         ]);
 
         const pendingKeys = readPendingSyncKeys();
         const tombstones = readDeletedTombstones();
         const seeded = readSeededSlices();
 
+        const adminCombinedTombstones: Record<string, string[]> = { ...tombstones };
+        if (serverTombstonesRef.current.news?.length) {
+          adminCombinedTombstones.news = Array.from(
+            new Set([...(adminCombinedTombstones.news || []), ...serverTombstonesRef.current.news])
+          );
+        }
+        const blobAdminNews = filterOutTombstones(
+          serverSyncedNewsRef.current.map((n) =>
+            normalizeNewsArticle(n as unknown as Record<string, unknown>)
+          ),
+          'news',
+          adminCombinedTombstones
+        );
         const normalizedAdminNews = filterOutTombstones(
           allNewsRes.docs.map((n) => normalizeNewsArticle(n as unknown as Record<string, unknown>)),
           'news',
-          tombstones
+          adminCombinedTombstones
         );
+        const mergedAdminNewsAll = (() => {
+          let merged = mergeNewsLists(normalizedAdminNews, blobAdminNews);
+          if (hasCustomRealNews(merged)) {
+            merged = merged.filter((n) => !n.id || !DEFAULT_SEED_NEWS_IDS.has(n.id));
+          }
+          return sortNewsNewestFirst(merged);
+        })();
 
         if (allNewsRes.ok) {
           firestoreLiveLoadedRef.current.add('news');
           writeFirestoreCacheSlices(
-            { news: sortNewsNewestFirst(normalizedAdminNews) },
+            { news: mergedAdminNewsAll },
             { adminFetchedAt: now }
           );
         } else {
@@ -1529,19 +1722,17 @@ export const PortalProvider: React.FC<{ children: React.ReactNode }> = ({ childr
               ? filterOutTombstones(
                   ov.map((n) => normalizeNewsArticle(n as unknown as Record<string, unknown>)),
                   'news',
-                  tombstones
+                  adminCombinedTombstones
                 )
               : prev.news;
-            nextAdminNews = allNewsRes.ok
-              ? mergeNewsLists(cleanedLocal, normalizedAdminNews)
-              : sortNewsNewestFirst(cleanedLocal);
+            nextAdminNews = sortNewsNewestFirst(mergeNewsLists(cleanedLocal, mergedAdminNewsAll));
           } else if (allNewsRes.ok) {
             if (
-              normalizedAdminNews.length > 0 ||
+              mergedAdminNewsAll.length > 0 ||
               seeded.has('news') ||
               DIRECT_FIRESTORE_EMPTY_ALLOWED_SLICES.has('news')
             ) {
-              nextAdminNews = sortNewsNewestFirst(normalizedAdminNews);
+              nextAdminNews = mergedAdminNewsAll;
             }
           }
           return {
@@ -1555,7 +1746,8 @@ export const PortalProvider: React.FC<{ children: React.ReactNode }> = ({ childr
           resumes: pickAdminSlice('resumes', allResumesRes, prev.resumes),
           users: pickAdminSlice('users', allUsersRes, prev.users),
           auditLogs: allLogsRes.ok ? allLogsRes.docs : prev.auditLogs,
-          analyticsEvents: allEventsRes.ok ? allEventsRes.docs : prev.analyticsEvents,
+          analyticsEvents:
+            prev.analyticsEvents.length > 0 ? prev.analyticsEvents : readLocalAnalyticsEvents(),
           comments: pickAdminSlice('comments', allCommentsRes, prev.comments),
           companies: pickAdminSlice('companies', allCompaniesRes, prev.companies, hydrateCompanyDefaults),
           banners: pickAdminSlice('banners', allBannersRes, prev.banners),
@@ -1600,8 +1792,8 @@ export const PortalProvider: React.FC<{ children: React.ReactNode }> = ({ childr
       })
       .catch(() => {});
 
-    // Pull server/Vercel-Blob sync snapshot ONLY as fallback for slices NOT already loaded live from Firestore
-    fetch('/api/portal-sync')
+    // Pull fresh server/Vercel-Blob sync snapshot (never cached) so published news stay permanently visible online
+    fetch('/api/portal-sync', { credentials: 'include', cache: 'no-store' })
       .then((r) => (r.ok ? r.json() : null))
       .then((data) => {
         if (!active || !data?.slices || typeof data.slices !== 'object') return;
@@ -1617,15 +1809,29 @@ export const PortalProvider: React.FC<{ children: React.ReactNode }> = ({ childr
             combinedTombstones[k] = Array.from(new Set([...(combinedTombstones[k] || []), ...ids]));
           }
         }
+        serverTombstonesRef.current = combinedTombstones;
         const pendingKeys = readPendingSyncKeys();
+
+        if (Array.isArray(rawSlices.news)) {
+          serverSyncedNewsRef.current = filterOutTombstones(
+            (rawSlices.news as Array<Record<string, unknown>>).map((n) => normalizeNewsArticle(n)),
+            'news',
+            combinedTombstones
+          );
+        }
 
         setState((prev) => {
           const nextUpdates: Partial<PortalState> = {};
           for (const [rawKey, val] of Object.entries(rawSlices)) {
             if (rawKey.startsWith('__')) continue;
             const key = rawKey as keyof PortalState;
-            // Always merge 'news' by updatedAt so both Firestore and server-synced articles appear newest-first
-            if (key !== 'news' && firestoreLiveLoadedRef.current.has(key) && !pendingKeys.has(rawKey)) {
+            // Always merge 'news' and 'comments' so both Firestore and server-synced items appear newest-first
+            if (
+              key !== 'news' &&
+              key !== 'comments' &&
+              firestoreLiveLoadedRef.current.has(key) &&
+              !pendingKeys.has(rawKey)
+            ) {
               continue;
             }
             if (Array.isArray(val)) {
@@ -1634,16 +1840,23 @@ export const PortalProvider: React.FC<{ children: React.ReactNode }> = ({ childr
                 let normalized = cleaned.map((n) =>
                   normalizeNewsArticle(n as unknown as Record<string, unknown>)
                 );
-                if (hasCustomRealNews(prev.news)) {
-                  normalized = normalized.filter(
+                let mergedNews =
+                  prev.news.length > 0
+                    ? mergeNewsLists(normalized, prev.news)
+                    : sortNewsNewestFirst(normalized);
+                if (hasCustomRealNews(mergedNews)) {
+                  mergedNews = mergedNews.filter(
                     (n) => !n.id || !DEFAULT_SEED_NEWS_IDS.has(n.id)
                   );
                 }
-                if (normalized.length > 0) {
-                  nextUpdates.news =
-                    prev.news.length > 0
-                      ? mergeNewsLists(normalized, prev.news)
-                      : sortNewsNewestFirst(normalized);
+                if (mergedNews.length > 0) {
+                  nextUpdates.news = mergedNews;
+                  writeFirestoreCacheSlices({ news: mergedNews });
+                }
+              } else if (key === 'comments') {
+                const incomingComments = cleaned as CommentItem[];
+                if (incomingComments.length > 0) {
+                  nextUpdates.comments = mergeCommentLists(incomingComments, prev.comments);
                 }
               } else if (key === 'companies') {
                 nextUpdates.companies = hydrateCompanyDefaults(cleaned as Company[]);
@@ -1794,8 +2007,9 @@ export const PortalProvider: React.FC<{ children: React.ReactNode }> = ({ childr
     let lastVisibilityRefreshAt = Date.now();
     const handleVisibilityRefresh = () => {
       if (typeof document !== 'undefined' && document.visibilityState === 'hidden') return;
+      if (quotaExceededRef.current) return;
       const now = Date.now();
-      if (now - lastVisibilityRefreshAt < 12000) return;
+      if (now - lastVisibilityRefreshAt < NEWS_CACHE_TTL_MS) return;
       lastVisibilityRefreshAt = now;
       void refreshPublicData();
     };
@@ -1840,20 +2054,15 @@ export const PortalProvider: React.FC<{ children: React.ReactNode }> = ({ childr
         createdAt: new Date().toISOString(),
       };
 
-      setState((prev) => ({
-        ...prev,
-        analyticsEvents: [event, ...prev.analyticsEvents].slice(0, 500),
-      }));
-
-      if (auth.currentUser) {
-        try {
-          const ref = doc(db, 'analytics_events', event.id!);
-          const payload = sanitizeFirestorePayload(event as unknown as Record<string, unknown>);
-          void setDoc(ref, payload).catch(() => {});
-        } catch {
-          // never crash UI rendering on background analytics write
-        }
-      }
+      // Store analytics events locally (zero Firestore daily write units consumed per visit/click!)
+      setState((prev) => {
+        const nextEvents = [event, ...prev.analyticsEvents].slice(0, 200);
+        writeLocalAnalyticsEvents(nextEvents);
+        return {
+          ...prev,
+          analyticsEvents: nextEvents,
+        };
+      });
     },
     []
   );
@@ -1876,19 +2085,27 @@ export const PortalProvider: React.FC<{ children: React.ReactNode }> = ({ childr
         id,
         actorEmail: firebaseUser?.email || adminSession?.email || 'sistema',
         actorId: firebaseUser?.uid || 'server-session',
-        action: action.slice(0, 120),
-        module: module.slice(0, 80),
-        details: details.slice(0, 1000),
+        action: action.slice(0, 100),
+        module: module.slice(0, 60),
+        details: details.slice(0, 400),
         severity,
         createdAt: new Date().toISOString(),
       };
 
       setState((prev) => ({
         ...prev,
-        auditLogs: [entry, ...prev.auditLogs].slice(0, 200),
+        auditLogs: [entry, ...prev.auditLogs].slice(0, 120),
       }));
 
-      if (auth.currentUser) {
+      // Deduplicate rapid repeated audit entries & skip when quota is exhausted
+      const dedupKey = `${entry.action}:${entry.module}:${entry.details}`;
+      const now = Date.now();
+      if (lastAuditKeyRef.current.key === dedupKey && now - lastAuditKeyRef.current.at < 15000) {
+        return;
+      }
+      lastAuditKeyRef.current = { key: dedupKey, at: now };
+
+      if (auth.currentUser && !firestoreQuotaExceeded) {
         try {
           const payload = sanitizeFirestorePayload(entry as unknown as Record<string, unknown>);
           await setDoc(doc(db, 'audit_logs', id), payload);
@@ -1897,7 +2114,7 @@ export const PortalProvider: React.FC<{ children: React.ReactNode }> = ({ childr
         }
       }
     },
-    [adminSession?.email, firebaseUser?.email, firebaseUser?.uid]
+    [adminSession?.email, firebaseUser?.email, firebaseUser?.uid, firestoreQuotaExceeded]
   );
 
   const applySliceToLocalAndCache = useCallback(
@@ -1947,7 +2164,17 @@ export const PortalProvider: React.FC<{ children: React.ReactNode }> = ({ childr
       const prevState = stateRef.current;
       const prevSlice = prevState[stateKey];
       const list = Array.isArray(prevSlice) ? prevSlice : [];
-      const exists = list.some((x: any) => x.id === id);
+      const existingItem = list.find((x: any) => x.id === id);
+
+      // No-op write guard: skip Firestore & Vercel Blob writes when record did not change
+      if (
+        existingItem &&
+        stableComparablePayload(existingItem) === stableComparablePayload(withId)
+      ) {
+        return existingItem as unknown as T;
+      }
+
+      const exists = Boolean(existingItem);
       const rawUpdated = exists
         ? list.map((x: any) => (x.id === id ? withId : x))
         : [withId, ...list];
@@ -1964,9 +2191,18 @@ export const PortalProvider: React.FC<{ children: React.ReactNode }> = ({ childr
       removePendingDelete(collectionName, id);
       const nextSeeded = addSeededSlices([stateKey]);
 
+      if (stateKey === 'news') {
+        const normalizedSaved = normalizeNewsArticle(withId as unknown as Record<string, unknown>);
+        serverSyncedNewsRef.current = mergeNewsLists([normalizedSaved], serverSyncedNewsRef.current);
+        if (serverTombstonesRef.current.news) {
+          serverTombstonesRef.current.news = serverTombstonesRef.current.news.filter((t) => t !== id);
+        }
+      }
+
       setState((prev) => ({ ...prev, [stateKey]: updated }));
       applySliceToLocalAndCache(stateKey, updated as unknown[], !auth.currentUser);
 
+      let persistedToFirestore = false;
       if (auth.currentUser) {
         try {
           await ensureSliceMaterializedInFirestore(stateKey, updated as unknown as Array<{ id?: string }>);
@@ -1978,6 +2214,8 @@ export const PortalProvider: React.FC<{ children: React.ReactNode }> = ({ childr
           setFirestoreSeeded(true);
           setFirestoreQuotaExceeded(false);
           setLastFirestoreError(null);
+          setLastPersistTarget('firestore');
+          persistedToFirestore = true;
           refreshPendingCounter();
         } catch (err) {
           if (isQuotaExceededError(err)) {
@@ -1987,6 +2225,7 @@ export const PortalProvider: React.FC<{ children: React.ReactNode }> = ({ childr
             setLastFirestoreError(
               'Cota diária gratuita do Firestore atingida; alteração salva localmente para sincronização automática.'
             );
+            setLastPersistTarget('local');
             refreshPendingCounter();
           } else {
             // Rollback optimistic UI state when Firestore rejects a write (e.g. validation or permissions)
@@ -2003,15 +2242,24 @@ export const PortalProvider: React.FC<{ children: React.ReactNode }> = ({ childr
         }
       } else {
         markPendingSyncKey(stateKey);
+        setLastPersistTarget('local');
         refreshPendingCounter();
       }
 
       if (adminTokenRef.current || auth.currentUser) {
-        void pushServerSyncMutation({
+        const syncRes = await pushServerSyncMutation({
           action: 'upsert',
           stateKey,
           item: withId,
         });
+        if (syncRes.persistedToBlob) {
+          if (!persistedToFirestore) {
+            setLastPersistTarget('blob');
+          }
+        } else if (!persistedToFirestore && syncRes.blobError) {
+          setLastFirestoreError(syncRes.blobError);
+          setLastPersistTarget('local');
+        }
       }
 
       if (auditAction) {
@@ -2029,6 +2277,97 @@ export const PortalProvider: React.FC<{ children: React.ReactNode }> = ({ childr
     ]
   );
 
+  // Public community submission (A Voz do Povo + article comments) writes directly to Firestore
+  // even when the visitor is not authenticated, plus mirrors Voz do Povo to /api/voz-do-povo.
+  const submitPublicComment = useCallback(
+    async (
+      comment: Omit<CommentItem, 'id'>
+    ): Promise<{
+      item: CommentItem;
+      persistedToFirestore: boolean;
+      persistedToServer: boolean;
+      quotaExceeded: boolean;
+      errorMessage?: string;
+    }> => {
+      const isVoz = comment.newsId === 'voz-do-povo';
+      const id = `${isVoz ? 'voz' : 'cmt'}-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`;
+      const cleanAuthor = (comment.authorName || 'Morador(a) de Iracema').trim().slice(0, 100);
+      const safeAuthor = cleanAuthor.length >= 2 ? cleanAuthor : 'Morador(a) de Iracema';
+      const cleanContent = (comment.content || '').trim().slice(0, 1000);
+      const createdAt = comment.createdAt || new Date().toISOString();
+
+      const item: CommentItem = {
+        id,
+        newsId: comment.newsId || 'voz-do-povo',
+        authorName: safeAuthor,
+        content: cleanContent,
+        ...(comment.messageType ? { messageType: comment.messageType } : {}),
+        ...(comment.mediaName ? { mediaName: comment.mediaName.slice(0, 180) } : {}),
+        ...(comment.mediaUrl && comment.mediaUrl.length <= 50000
+          ? { mediaUrl: comment.mediaUrl }
+          : {}),
+        status: 'pending',
+        createdAt,
+      };
+
+      const prevComments = stateRef.current.comments;
+      const mergedNext = mergeCommentLists([item], prevComments);
+      setState((prev) => ({ ...prev, comments: mergedNext }));
+      applySliceToLocalAndCache('comments', mergedNext, true);
+
+      let persistedToFirestore = false;
+      let persistedToServer = false;
+      let quotaExceeded = false;
+      let errorMessage: string | undefined;
+
+      try {
+        const payload = sanitizeFirestorePayload(item as unknown as Record<string, unknown>);
+        await setDoc(doc(db, 'comments', id), payload);
+        persistedToFirestore = true;
+        setFirestoreQuotaExceeded(false);
+        setLastFirestoreError(null);
+      } catch (err) {
+        if (isQuotaExceededError(err)) {
+          quotaExceeded = true;
+          setFirestoreQuotaExceeded(true);
+          setLastFirestoreError(
+            'Cota diária gratuita de leituras/gravações do Firestore atingida temporariamente.'
+          );
+        }
+        errorMessage = err instanceof Error ? err.message : String(err);
+      }
+
+      if (isVoz) {
+        try {
+          const res = await fetch('/api/voz-do-povo', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify(item),
+          });
+          if (res.ok) {
+            const data = (await res.json()) as { ok?: boolean; persistedToBlob?: boolean };
+            persistedToServer = Boolean(data.ok && data.persistedToBlob);
+          }
+        } catch {
+          // ignore network errors on secondary mirror
+        }
+      }
+
+      if (persistedToFirestore) {
+        removeLocalOverrideKey('comments');
+        removePendingSyncKey('comments');
+        setLastPersistTarget('firestore');
+      } else {
+        markPendingSyncKey('comments');
+        setLastPersistTarget(persistedToServer ? 'blob' : 'local');
+      }
+      refreshPendingCounter();
+
+      return { item, persistedToFirestore, persistedToServer, quotaExceeded, errorMessage };
+    },
+    [applySliceToLocalAndCache, refreshPendingCounter]
+  );
+
   const deleteItem = useCallback(
     async (
       collectionName: string,
@@ -2043,6 +2382,14 @@ export const PortalProvider: React.FC<{ children: React.ReactNode }> = ({ childr
 
       const nextTombstones = addDeletedTombstone(stateKey, id);
       const nextSeeded = addSeededSlices([stateKey]);
+
+      if (stateKey === 'news') {
+        serverSyncedNewsRef.current = serverSyncedNewsRef.current.filter((n) => n.id !== id);
+        serverTombstonesRef.current = {
+          ...serverTombstonesRef.current,
+          news: Array.from(new Set([...(serverTombstonesRef.current.news || []), id])),
+        };
+      }
 
       setState((prev) => ({ ...prev, [stateKey]: updated }));
       applySliceToLocalAndCache(stateKey, updated as unknown[], !auth.currentUser);
@@ -2397,6 +2744,7 @@ export const PortalProvider: React.FC<{ children: React.ReactNode }> = ({ childr
         firestoreSeeded,
         firestoreQuotaExceeded,
         lastFirestoreError,
+        lastPersistTarget,
         pendingSyncCount,
         setAdminSession,
         signInWithGoogleAdmin,
@@ -2404,6 +2752,7 @@ export const PortalProvider: React.FC<{ children: React.ReactNode }> = ({ childr
         refreshPublicData,
         refreshAdminData,
         syncPendingToCloudNow,
+        submitPublicComment,
         saveItem,
         deleteItem,
         saveSettings,

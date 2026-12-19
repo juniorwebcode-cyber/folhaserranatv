@@ -1,17 +1,32 @@
 import React from 'react';
 import {
+  Award,
+  BedDouble,
+  Briefcase,
   Camera,
+  CheckCircle2,
   Clock,
   ExternalLink,
   Instagram,
+  Laptop,
   MapPin,
   MessageCircle,
   Navigation,
   Phone,
+  Play,
+  Scissors,
+  ShoppingBag,
   Sparkles,
   Star,
+  Stethoscope,
   UtensilsCrossed,
+  Wrench,
 } from 'lucide-react';
+import {
+  parseSponsorVideoUrl,
+  resolveSponsorTemplate,
+  type SponsorNicheId,
+} from '../data/sponsorTemplates';
 import type { Company } from '../types/portal';
 
 interface CompanyCardProps {
@@ -27,6 +42,13 @@ export function getCompanyPhotos(company: Company): string[] {
   return Array.from(new Set(raw));
 }
 
+export function getCompanyVideos(company: Company): string[] {
+  const raw = (company.videoUrls || [])
+    .map((url) => (typeof url === 'string' ? url.trim() : ''))
+    .filter(Boolean);
+  return Array.from(new Set(raw));
+}
+
 export function formatCurrencyBRL(value: number): string {
   return value.toLocaleString('pt-BR', {
     style: 'currency',
@@ -34,12 +56,43 @@ export function formatCurrencyBRL(value: number): string {
   });
 }
 
+export function NicheIcon({
+  niche,
+  className = 'w-3.5 h-3.5',
+}: {
+  niche: SponsorNicheId;
+  className?: string;
+}) {
+  switch (niche) {
+    case 'restaurante':
+      return <UtensilsCrossed className={className} />;
+    case 'informatica':
+      return <Laptop className={className} />;
+    case 'oficina':
+      return <Wrench className={className} />;
+    case 'clinica':
+      return <Stethoscope className={className} />;
+    case 'pousada':
+      return <BedDouble className={className} />;
+    case 'beleza':
+      return <Scissors className={className} />;
+    case 'varejo':
+      return <ShoppingBag className={className} />;
+    default:
+      return <Briefcase className={className} />;
+  }
+}
+
 export const CompanyCard: React.FC<CompanyCardProps> = ({
   company,
   onSelect,
   onTrackAction,
 }) => {
+  const template = resolveSponsorTemplate(company);
   const photos = getCompanyPhotos(company);
+  const videos = getCompanyVideos(company)
+    .map((url) => parseSponsorVideoUrl(url))
+    .filter(Boolean);
   const heroPhoto = photos[0];
   const extraThumbPhotos = photos.slice(1, 5);
   const hiddenExtraPhotos = Math.max(0, photos.length - 5);
@@ -49,6 +102,7 @@ export const CompanyCard: React.FC<CompanyCardProps> = ({
   );
   const previewMenuItems = availableMenuItems.slice(0, 3);
   const hasMenuOrCatalog = availableMenuItems.length > 0 || Boolean(company.menuUrl?.trim());
+  const highlights = (company.highlights || []).map((h) => h.trim()).filter(Boolean).slice(0, 4);
 
   const routeHref =
     company.googleMapsUrl ||
@@ -64,14 +118,25 @@ export const CompanyCard: React.FC<CompanyCardProps> = ({
       : `@${company.instagram.trim()}`
     : '';
 
+  const isServiceTable =
+    template.id === 'informatica' ||
+    template.id === 'oficina' ||
+    template.id === 'clinica' ||
+    template.id === 'beleza' ||
+    template.id === 'geral';
+
   return (
     <article
       onClick={() => onSelect(company, 0)}
-      className="cursor-pointer bg-white border border-stone-200 hover:border-[#006a4f] transition-colors flex flex-col justify-between group"
+      className={`cursor-pointer bg-white border transition-all flex flex-col justify-between group ${
+        company.isSponsor
+          ? 'border-[#006a4f] ring-1 ring-[#006a4f]/20 hover:shadow-md'
+          : 'border-stone-200 hover:border-[#006a4f]'
+      }`}
     >
       <div>
         {/* 1. Hero Photographic Cover + Multi-Photo Mosaic Strip */}
-        <div className="relative h-48 bg-[#07110b] overflow-hidden border-b border-stone-200">
+        <div className="relative h-52 bg-[#07110b] overflow-hidden border-b border-stone-200">
           {heroPhoto ? (
             <img
               src={heroPhoto}
@@ -83,42 +148,60 @@ export const CompanyCard: React.FC<CompanyCardProps> = ({
             />
           ) : (
             <div className="w-full h-full bg-gradient-to-br from-[#07110b] via-[#0f2f1e] to-[#006a4f] flex items-center justify-center px-6">
-              <div className="text-center">
-                <span className="font-editorial text-4xl font-bold text-white/25 tracking-wider">
-                  {company.name.slice(0, 2).toUpperCase()}
-                </span>
-                <p className="text-[11px] font-bold uppercase tracking-widest text-emerald-200/80 mt-1">
+              <div className="text-center space-y-1.5">
+                <div className="w-12 h-12 mx-auto rounded-xl bg-white/10 border border-white/20 flex items-center justify-center text-emerald-200">
+                  <NicheIcon niche={template.id} className="w-6 h-6" />
+                </div>
+                <p className="text-[11px] font-bold uppercase tracking-widest text-emerald-100">
                   {company.category}
                 </p>
               </div>
             </div>
           )}
 
-          <div className="absolute inset-x-0 bottom-0 h-20 bg-gradient-to-t from-black/75 via-black/30 to-transparent pointer-events-none" />
+          <div className="absolute inset-x-0 bottom-0 h-24 bg-gradient-to-t from-black/80 via-black/35 to-transparent pointer-events-none" />
 
-          {company.featured && (
-            <span className="absolute top-3 left-3 inline-flex items-center gap-1 px-2.5 py-1 bg-[#ff5200] text-white text-[10px] font-bold uppercase tracking-wider shadow-sm">
-              <Star className="w-3 h-3 fill-white" />
-              Destaque
-            </span>
-          )}
+          {/* Top badges */}
+          <div className="absolute top-3 left-3 right-3 flex items-center justify-between gap-2 pointer-events-none">
+            <div className="flex flex-wrap items-center gap-1.5">
+              {company.isSponsor && (
+                <span className="inline-flex items-center gap-1 px-2.5 py-1 bg-[#07110b]/90 border border-emerald-400/50 text-emerald-200 text-[10px] font-bold uppercase tracking-wider shadow-sm">
+                  <Award className="w-3 h-3 text-[#ff5200]" />
+                  Patrocinador
+                </span>
+              )}
+              {company.featured && (
+                <span className="inline-flex items-center gap-1 px-2.5 py-1 bg-[#ff5200] text-white text-[10px] font-bold uppercase tracking-wider shadow-sm">
+                  <Star className="w-3 h-3 fill-white" />
+                  Destaque
+                </span>
+              )}
+            </div>
 
-          {/* Crisp bottom-right media & menu counts */}
+            {videos.length > 0 && (
+              <span className="inline-flex items-center gap-1 px-2 py-1 bg-black/75 border border-white/25 text-white text-[10px] font-bold uppercase tracking-wider shrink-0">
+                <Play className="w-2.5 h-2.5 fill-[#ff5200] text-[#ff5200]" />
+                {videos.length} {videos.length === 1 ? 'vídeo' : 'vídeos'}
+              </span>
+            )}
+          </div>
+
+          {/* Crisp bottom media & catalog counts */}
           <div className="absolute bottom-2.5 right-2.5 left-2.5 flex items-center justify-between gap-2 text-[11px] font-semibold text-white">
-            <span className="truncate text-white/90">
+            <span className="truncate text-white/95">
               {[company.neighborhood, company.city || 'Iracema — CE'].filter(Boolean).join(' · ')}
             </span>
-            <div className="flex items-center gap-2 shrink-0">
+            <div className="flex items-center gap-1.5 shrink-0">
               {photos.length > 0 && (
                 <span className="inline-flex items-center gap-1 bg-black/65 backdrop-blur-xs px-2 py-0.5 text-[10px] font-bold">
                   <Camera className="w-3 h-3 text-emerald-300" />
-                  {photos.length} {photos.length === 1 ? 'foto' : 'fotos'}
+                  {photos.length}
                 </span>
               )}
               {availableMenuItems.length > 0 && (
-                <span className="inline-flex items-center gap-1 bg-[#006a4f]/90 px-2 py-0.5 text-[10px] font-bold">
-                  <UtensilsCrossed className="w-3 h-3 text-amber-200" />
-                  {availableMenuItems.length} itens
+                <span className="inline-flex items-center gap-1 bg-[#006a4f]/95 px-2 py-0.5 text-[10px] font-bold">
+                  <NicheIcon niche={template.id} className="w-3 h-3 text-amber-200" />
+                  {availableMenuItems.length} {template.shortLabel}
                 </span>
               )}
             </div>
@@ -181,8 +264,9 @@ export const CompanyCard: React.FC<CompanyCardProps> = ({
             </div>
 
             <div className="min-w-0 flex-1">
-              <div className="text-[11px] font-bold uppercase tracking-wider text-[#006a4f] truncate">
-                {[company.category, company.neighborhood].filter(Boolean).join(' · ')}
+              <div className="inline-flex items-center gap-1.5 text-[11px] font-bold uppercase tracking-wider text-[#006a4f] max-w-full">
+                <NicheIcon niche={template.id} className="w-3.5 h-3.5 shrink-0 text-[#ff5200]" />
+                <span className="truncate">{company.category}</span>
               </div>
               <h3 className="font-editorial text-lg font-bold text-[#111111] group-hover:text-[#006a4f] leading-snug line-clamp-2 transition-colors mt-0.5">
                 {company.name}
@@ -191,9 +275,24 @@ export const CompanyCard: React.FC<CompanyCardProps> = ({
           </div>
 
           {company.description && (
-            <p className="text-[13px] text-[#1A1A1A] leading-relaxed line-clamp-3">
+            <p className="text-[13px] text-[#1A1A1A] leading-relaxed line-clamp-2">
               {company.description}
             </p>
+          )}
+
+          {/* Niche Trust Highlights */}
+          {highlights.length > 0 && (
+            <div className="flex flex-wrap gap-x-3 gap-y-1 pt-0.5">
+              {highlights.map((tag, i) => (
+                <span
+                  key={`${company.id || company.slug}-hl-${i}`}
+                  className="inline-flex items-center gap-1 text-[11px] font-semibold text-[#006a4f]"
+                >
+                  <CheckCircle2 className="w-3 h-3 shrink-0" />
+                  {tag}
+                </span>
+              ))}
+            </div>
           )}
 
           {/* Structured Contact & Hours */}
@@ -244,49 +343,61 @@ export const CompanyCard: React.FC<CompanyCardProps> = ({
             </div>
           )}
 
-          {/* 3. Digital Menu / Catalog Preview directly inside the card */}
+          {/* 3. Niche-Aware Preview: Restaurant Menu OR Service Table OR Product Catalog */}
           {hasMenuOrCatalog ? (
-            <div className="bg-stone-50 border border-stone-200 p-3 space-y-2">
+            <div className="bg-[#F9F9F8] border border-stone-200 p-3 space-y-2">
               <div className="flex items-center justify-between gap-2 border-b border-stone-200 pb-1.5">
-                <span className="inline-flex items-center gap-1.5 text-[11px] font-bold uppercase tracking-wider text-[#006a4f]">
-                  <UtensilsCrossed className="w-3.5 h-3.5" />
-                  {company.menuTitle?.trim() || 'Cardápio & Catálogo'}
+                <span className="inline-flex items-center gap-1.5 text-[11px] font-bold uppercase tracking-wider text-[#006a4f] truncate">
+                  <NicheIcon niche={template.id} className="w-3.5 h-3.5 shrink-0 text-[#ff5200]" />
+                  <span className="truncate">{company.menuTitle?.trim() || template.sectionTitle}</span>
                 </span>
                 {availableMenuItems.length > 0 && (
-                  <span className="text-[10px] font-mono-tabular font-bold text-zinc-700">
+                  <span className="text-[10px] font-mono-tabular font-bold text-zinc-700 shrink-0">
                     {availableMenuItems.length} {availableMenuItems.length === 1 ? 'item' : 'itens'}
                   </span>
                 )}
               </div>
 
               {previewMenuItems.length > 0 ? (
-                <div className="space-y-1.5">
+                <div className={isServiceTable ? 'divide-y divide-stone-200' : 'space-y-1.5'}>
                   {previewMenuItems.map((item) => (
                     <div
                       key={item.id || item.name}
-                      className="flex items-center justify-between gap-2 text-xs"
+                      className={`flex items-start justify-between gap-2 text-xs ${
+                        isServiceTable ? 'py-1.5 first:pt-0.5 last:pb-0.5' : ''
+                      }`}
                     >
-                      <span className="font-medium text-[#1A1A1A] truncate">{item.name}</span>
-                      <span className="font-mono-tabular font-bold text-[#006a4f] shrink-0">
+                      <div className="min-w-0">
+                        <p className="font-semibold text-[#111111] truncate">{item.name}</p>
+                        {item.durationOrUnit && (
+                          <p className="text-[10px] text-zinc-600 truncate">
+                            {item.durationOrUnit}
+                          </p>
+                        )}
+                      </div>
+                      <span className="font-mono-tabular font-bold text-[#006a4f] shrink-0 text-right">
                         {item.price > 0 ? formatCurrencyBRL(item.price) : 'Consulte'}
                       </span>
                     </div>
                   ))}
                   {availableMenuItems.length > previewMenuItems.length && (
-                    <p className="text-[11px] font-semibold text-[#c83e00] pt-0.5">
-                      + {availableMenuItems.length - previewMenuItems.length} opções no cardápio completo
+                    <p className="text-[11px] font-semibold text-[#c83e00] pt-1">
+                      + {availableMenuItems.length - previewMenuItems.length}{' '}
+                      {isServiceTable
+                        ? 'serviços na tabela completa'
+                        : 'opções no catálogo completo'}
                     </p>
                   )}
                 </div>
               ) : (
                 <p className="text-xs font-medium text-zinc-700 flex items-center gap-1.5">
                   <ExternalLink className="w-3.5 h-3.5 text-[#006a4f] shrink-0" />
-                  Catálogo / Cardápio digital disponível para consulta
+                  {template.sectionTitle} disponível para consulta
                 </p>
               )}
             </div>
           ) : company.services ? (
-            <div className="bg-stone-50 border border-stone-200 p-3 space-y-1">
+            <div className="bg-[#F9F9F8] border border-stone-200 p-3 space-y-1">
               <span className="block text-[10px] font-bold uppercase tracking-wider text-[#006a4f]">
                 Serviços & Diferenciais
               </span>
@@ -298,9 +409,9 @@ export const CompanyCard: React.FC<CompanyCardProps> = ({
 
       {/* 4. Robust Footer Action Bar */}
       <div className="px-5 py-3.5 border-t border-stone-200 bg-stone-50/90 flex items-center justify-between gap-2">
-        <span className="text-xs font-bold text-[#006a4f] group-hover:underline">
-          {hasMenuOrCatalog
-            ? 'Ver fotos e cardápio →'
+        <span className="text-xs font-bold text-[#006a4f] group-hover:underline truncate">
+          {hasMenuOrCatalog || videos.length > 0
+            ? template.viewCardCta
             : photos.length > 1
             ? 'Ver galeria e detalhes →'
             : 'Ver vitrine completa →'}

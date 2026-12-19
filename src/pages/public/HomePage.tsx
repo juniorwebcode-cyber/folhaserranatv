@@ -1,9 +1,11 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { motion } from 'motion/react';
+import { upload } from '@vercel/blob/client';
 import {
   ArrowRight,
   Briefcase,
   Building2,
+  CheckCircle2,
   ChevronDown,
   ChevronLeft,
   ChevronRight,
@@ -13,9 +15,14 @@ import {
   CloudSun,
   Droplets,
   ExternalLink,
+  FileText,
+  Film,
+  Image as ImageIcon,
+  Loader2,
   MapPin,
   MessageCircle,
   MessageSquare,
+  Music2,
   Newspaper,
   Paperclip,
   Pause,
@@ -23,6 +30,7 @@ import {
   Radio,
   Search,
   Send,
+  ShieldCheck,
   Sun,
   Tag,
   Tv,
@@ -43,6 +51,7 @@ import {
 } from '../../data/seedCatalog';
 import { CompanyCard } from '../../components/CompanyCard';
 import { CompanyDetailModal } from '../../components/CompanyDetailModal';
+import { detectVozMediaKind, VozMediaViewer } from '../../components/VozMediaViewer';
 import { sortNewsNewestFirst } from '../../utils/newsOrder';
 import type { CommentItem, Company, NewsArticle, VideoItem } from '../../types/portal';
 
@@ -87,24 +96,36 @@ function toMapsHref(query?: string): string {
 
 async function compressImageDataUrl(file: File): Promise<string | undefined> {
   if (!file.type.startsWith('image/')) return undefined;
+  const maxBytesLen = 45000;
+  const attempts = [
+    { maxSide: 640, quality: 0.65 },
+    { maxSide: 520, quality: 0.56 },
+    { maxSide: 420, quality: 0.48 },
+    { maxSide: 340, quality: 0.42 },
+  ];
   return new Promise((resolve) => {
     const reader = new FileReader();
     reader.onload = () => {
       const img = new Image();
       img.onload = () => {
-        const maxSide = 720;
-        const scale = Math.min(1, maxSide / Math.max(img.width, img.height));
-        const canvas = document.createElement('canvas');
-        canvas.width = Math.max(1, Math.round(img.width * scale));
-        canvas.height = Math.max(1, Math.round(img.height * scale));
-        const ctx = canvas.getContext('2d');
-        if (!ctx) {
-          resolve(undefined);
-          return;
+        for (const attempt of attempts) {
+          const scale = Math.min(1, attempt.maxSide / Math.max(img.width, img.height));
+          const canvas = document.createElement('canvas');
+          canvas.width = Math.max(1, Math.round(img.width * scale));
+          canvas.height = Math.max(1, Math.round(img.height * scale));
+          const ctx = canvas.getContext('2d');
+          if (!ctx) {
+            resolve(undefined);
+            return;
+          }
+          ctx.drawImage(img, 0, 0, canvas.width, canvas.height);
+          const dataUrl = canvas.toDataURL('image/jpeg', attempt.quality);
+          if (dataUrl.length <= maxBytesLen) {
+            resolve(dataUrl);
+            return;
+          }
         }
-        ctx.drawImage(img, 0, 0, canvas.width, canvas.height);
-        const dataUrl = canvas.toDataURL('image/jpeg', 0.68);
-        resolve(dataUrl.length <= 45000 ? dataUrl : undefined);
+        resolve(undefined);
       };
       img.onerror = () => resolve(undefined);
       img.src = String(reader.result || '');
@@ -128,7 +149,7 @@ function extractYoutubeId(v?: { youtubeId?: string; youtubeUrl?: string } | null
 }
 
 export const HomePage: React.FC<HomePageProps> = ({ onNavigate, onOpenArticle }) => {
-  const { state, trackEvent, saveItem } = usePortal();
+  const { state, trackEvent, submitPublicComment } = usePortal();
   const radio = useRadio();
   const { isInstalled: isPwaStandalone } = usePWAInstall();
   const [weather, setWeather] = useState<WeatherData | null>({
@@ -165,14 +186,28 @@ export const HomePage: React.FC<HomePageProps> = ({ onNavigate, onOpenArticle })
   const [vozMessage, setVozMessage] = useState('');
   const [vozMediaName, setVozMediaName] = useState('');
   const [vozMediaUrl, setVozMediaUrl] = useState<string | undefined>(undefined);
+  const [vozSelectedFile, setVozSelectedFile] = useState<File | null>(null);
+  const [vozPreviewUrl, setVozPreviewUrl] = useState<string | undefined>(undefined);
+  const [vozUploadingFile, setVozUploadingFile] = useState(false);
   const [vozSubmitting, setVozSubmitting] = useState(false);
   const [vozStatusMsg, setVozStatusMsg] = useState<string | null>(null);
+  const [vozStatusIsError, setVozStatusIsError] = useState(false);
   const [vozSlideIdx, setVozSlideIdx] = useState(0);
+  const [vozMuralFilter, setVozMuralFilter] = useState<string>('Todas');
+  const [vozShowAllCards, setVozShowAllCards] = useState(false);
   const vozFileInputRef = useRef<HTMLInputElement | null>(null);
   const vozFormInputRef = useRef<HTMLInputElement | null>(null);
   const carouselTrackRef = useRef<HTMLDivElement | null>(null);
   const carouselPausedRef = useRef(false);
   const carouselPauseUntilRef = useRef(0);
+
+  useEffect(() => {
+    return () => {
+      if (vozPreviewUrl && vozPreviewUrl.startsWith('blob:')) {
+        URL.revokeObjectURL(vozPreviewUrl);
+      }
+    };
+  }, [vozPreviewUrl]);
 
   useEffect(() => {
     const updateTime = () => {
@@ -368,9 +403,13 @@ export const HomePage: React.FC<HomePageProps> = ({ onNavigate, onOpenArticle })
   );
   const vozApprovedPosts = useMemo(
     () =>
-      state.comments.filter(
-        (c) => c.newsId === 'voz-do-povo' && c.status === 'approved'
-      ),
+      [...state.comments]
+        .filter((c) => c.newsId === 'voz-do-povo' && c.status === 'approved')
+        .sort((a, b) => {
+          const tb = Date.parse(b.createdAt || '') || 0;
+          const ta = Date.parse(a.createdAt || '') || 0;
+          return tb - ta;
+        }),
     [state.comments]
   );
 
@@ -1807,43 +1846,124 @@ export const HomePage: React.FC<HomePageProps> = ({ onNavigate, onOpenArticle })
           <form
             onSubmit={async (e) => {
               e.preventDefault();
-              if (!vozMessage.trim()) return;
+              const cleanMessage = vozMessage.trim();
+              if (cleanMessage.length < 2) {
+                setVozStatusIsError(true);
+                setVozStatusMsg('Escreva uma mensagem com pelo menos 2 caracteres.');
+                return;
+              }
               setVozSubmitting(true);
               setVozStatusMsg(null);
+              setVozStatusIsError(false);
+
+              let finalMediaUrl = vozMediaUrl;
+              let finalMediaName = vozMediaName;
+
               try {
-                await saveItem<CommentItem>('comments', 'comments', {
+                if (vozSelectedFile) {
+                  setVozUploadingFile(true);
+                  const safeFileName = vozSelectedFile.name
+                    .normalize('NFD')
+                    .replace(/[\u0300-\u036f]/g, '')
+                    .replace(/[^a-zA-Z0-9._-]+/g, '-')
+                    .replace(/-+/g, '-')
+                    .slice(0, 90);
+                  const targetPath = `folha-serrana/voz-do-povo/${Date.now()}-${safeFileName || 'anexo'}`;
+                  try {
+                    const blob = await upload(targetPath, vozSelectedFile, {
+                      access: 'public',
+                      handleUploadUrl: '/api/voz-do-povo/upload',
+                    });
+                    finalMediaUrl = blob.url;
+                    finalMediaName = vozSelectedFile.name.slice(0, 180);
+                  } catch {
+                    if (vozSelectedFile.type.startsWith('image/')) {
+                      finalMediaUrl = await compressImageDataUrl(vozSelectedFile);
+                      finalMediaName = vozSelectedFile.name.slice(0, 180);
+                      if (!finalMediaUrl) {
+                        setVozStatusIsError(true);
+                        setVozStatusMsg(
+                          'Não foi possível enviar a foto agora. Tente uma imagem menor ou envie pelo WhatsApp.'
+                        );
+                        setVozUploadingFile(false);
+                        setVozSubmitting(false);
+                        return;
+                      }
+                    } else {
+                      setVozStatusIsError(true);
+                      setVozStatusMsg(
+                        'Não foi possível enviar o vídeo/áudio/arquivo para a nuvem agora. Verifique sua conexão e tente novamente (máx. 25 MB) ou envie pelo WhatsApp.'
+                      );
+                      setVozUploadingFile(false);
+                      setVozSubmitting(false);
+                      return;
+                    }
+                  } finally {
+                    setVozUploadingFile(false);
+                  }
+                }
+
+                const result = await submitPublicComment({
                   newsId: 'voz-do-povo',
                   authorName: vozName.trim() || 'Morador(a) de Iracema',
                   messageType: vozType,
-                  content: vozMessage.trim(),
-                  ...(vozMediaName ? { mediaName: vozMediaName } : {}),
-                  ...(vozMediaUrl ? { mediaUrl: vozMediaUrl } : {}),
+                  content: cleanMessage,
+                  ...(finalMediaName ? { mediaName: finalMediaName } : {}),
+                  ...(finalMediaUrl ? { mediaUrl: finalMediaUrl } : {}),
                   status: 'pending',
                   createdAt: new Date().toISOString(),
                 });
+
+                if (vozPreviewUrl && vozPreviewUrl.startsWith('blob:')) {
+                  URL.revokeObjectURL(vozPreviewUrl);
+                }
                 setVozName('');
                 setVozMessage('');
                 setVozMediaName('');
                 setVozMediaUrl(undefined);
-                setVozStatusMsg(
-                  'Mensagem enviada com sucesso! Após conferência da redação, ela aparecerá no Mural da comunidade.'
-                );
+                setVozSelectedFile(null);
+                setVozPreviewUrl(undefined);
+                if (vozFileInputRef.current) vozFileInputRef.current.value = '';
+                setVozStatusIsError(false);
+
+                if (result.persistedToFirestore) {
+                  setVozStatusMsg(
+                    'Mensagem e anexo enviados com sucesso para análise da redação! Assim que aprovada pelo administrador, ela aparecerá completa no Mural da comunidade.'
+                  );
+                } else if (result.persistedToServer) {
+                  setVozStatusMsg(
+                    'Mensagem e anexo enviados para a fila de moderação no servidor! Assim que aprovada pelo administrador, ela aparecerá completa no Mural da comunidade.'
+                  );
+                } else if (result.quotaExceeded) {
+                  setVozStatusMsg(
+                    'Mensagem salva na fila local para análise. Como o limite diário gratuito do banco foi atingido temporariamente, envie também pelo WhatsApp da redação se for urgente.'
+                  );
+                } else {
+                  setVozStatusMsg(
+                    'Mensagem registrada na fila de análise e aguardando sincronização. Para atendimento imediato da redação, use também o WhatsApp.'
+                  );
+                }
               } catch {
+                setVozStatusIsError(true);
                 setVozStatusMsg(
                   'Não foi possível salvar no mural agora. Você pode enviar diretamente pelo WhatsApp da redação.'
                 );
               } finally {
+                setVozUploadingFile(false);
                 setVozSubmitting(false);
               }
             }}
-            className="lg:col-span-6 bg-white border border-stone-200 p-6 space-y-4"
+            className="lg:col-span-5 bg-white border-2 border-stone-200 border-t-4 border-t-[#006a4f] p-6 space-y-4 shadow-sm"
           >
             <div>
-              <h3 className="font-editorial text-xl font-bold text-[#111111]">
+              <p className="text-[10px] font-bold uppercase tracking-widest text-[#006a4f]">
+                Envie seu relato
+              </p>
+              <h3 className="font-editorial text-2xl font-bold text-[#111111] mt-0.5">
                 Deixe sua mensagem
               </h3>
-              <p className="text-xs text-zinc-700 mt-1">
-                A Folha Serrana TV é um canal a serviço do povo. Participe! Você pode anexar fotos e vídeos.
+              <p className="text-xs text-zinc-700 mt-1 leading-relaxed">
+                Envie texto, foto, vídeo, áudio ou documento PDF. Todo material passa pela aprovação da redação antes de ficar visível no mural público.
               </p>
             </div>
 
@@ -1855,7 +1975,7 @@ export const HomePage: React.FC<HomePageProps> = ({ onNavigate, onOpenArticle })
                 placeholder="Como quer ser identificado"
                 value={vozName}
                 onChange={(e) => setVozName(e.target.value)}
-                className="w-full px-3 py-2 text-sm border border-stone-300 bg-[#F9F9F8] focus:outline-none focus:border-[#006a4f]"
+                className="w-full px-3 py-2.5 text-sm border border-stone-300 bg-[#F9F9F8] focus:outline-none focus:border-[#006a4f]"
               />
             </div>
 
@@ -1870,7 +1990,7 @@ export const HomePage: React.FC<HomePageProps> = ({ onNavigate, onOpenArticle })
                     e.target.value as 'Elogio' | 'Denúncia' | 'Sugestão' | 'Flagrante' | 'Relato'
                   )
                 }
-                className="w-full px-3 py-2 text-sm border border-stone-300 bg-white focus:outline-none focus:border-[#006a4f]"
+                className="w-full px-3 py-2.5 text-sm border border-stone-300 bg-white focus:outline-none focus:border-[#006a4f]"
               >
                 {(['Elogio', 'Denúncia', 'Sugestão', 'Flagrante', 'Relato'] as const).map(
                   (t) => (
@@ -1887,46 +2007,101 @@ export const HomePage: React.FC<HomePageProps> = ({ onNavigate, onOpenArticle })
               <textarea
                 rows={4}
                 required
-                placeholder="Escreva sua mensagem..."
+                placeholder="Conte o que está acontecendo na sua rua, bairro ou comunidade..."
                 value={vozMessage}
                 onChange={(e) => setVozMessage(e.target.value)}
-                className="w-full px-3 py-2 text-sm border border-stone-300 bg-[#F9F9F8] focus:outline-none focus:border-[#006a4f]"
+                className="w-full px-3 py-2.5 text-sm border border-stone-300 bg-[#F9F9F8] focus:outline-none focus:border-[#006a4f]"
               />
             </div>
 
-            <div className="space-y-1.5">
+            <div className="space-y-2">
               <label className="block text-xs font-semibold text-stone-700">
-                Fotos ou vídeos (opcional)
+                Anexo (foto, vídeo, áudio ou PDF — opcional, até 25 MB)
               </label>
               <input
                 ref={vozFileInputRef}
                 type="file"
-                accept="image/*,video/*"
-                onChange={async (e) => {
+                accept="image/*,video/*,audio/*,application/pdf,.pdf"
+                onChange={(e) => {
                   const file = e.target.files?.[0];
                   if (!file) return;
+                  if (file.size > 25 * 1024 * 1024) {
+                    setVozStatusIsError(true);
+                    setVozStatusMsg('O arquivo deve ter no máximo 25 MB.');
+                    e.target.value = '';
+                    return;
+                  }
+                  if (vozPreviewUrl && vozPreviewUrl.startsWith('blob:')) {
+                    URL.revokeObjectURL(vozPreviewUrl);
+                  }
+                  setVozStatusMsg(null);
+                  setVozStatusIsError(false);
+                  setVozSelectedFile(file);
                   setVozMediaName(file.name);
-                  const compressed = await compressImageDataUrl(file);
-                  setVozMediaUrl(compressed);
+                  setVozMediaUrl(undefined);
+                  setVozPreviewUrl(URL.createObjectURL(file));
                 }}
                 className="hidden"
               />
               <button
                 type="button"
                 onClick={() => vozFileInputRef.current?.click()}
-                className="w-full py-2.5 px-3 border border-dashed border-stone-300 hover:border-[#006a4f] text-xs font-medium text-zinc-700 flex items-center justify-center gap-2 transition-colors"
+                className="w-full py-3 px-3 border-2 border-dashed border-stone-300 hover:border-[#006a4f] bg-[#F9F9F8] hover:bg-emerald-50/40 text-xs font-semibold text-zinc-800 flex items-center justify-center gap-2 transition-colors"
               >
-                <Paperclip className="w-3.5 h-3.5 text-[#006a4f]" />
-                <span>
-                  {vozMediaName
-                    ? `Arquivo selecionado: ${vozMediaName}`
-                    : 'Clique para selecionar foto ou vídeo do dispositivo'}
+                <Paperclip className="w-4 h-4 text-[#006a4f] shrink-0" />
+                <span className="truncate">
+                  {vozSelectedFile
+                    ? `Trocar arquivo: ${vozSelectedFile.name}`
+                    : 'Selecionar foto, vídeo, áudio ou PDF'}
                 </span>
               </button>
+
+              {vozSelectedFile && vozPreviewUrl && (
+                <div className="space-y-2 border border-stone-200 bg-stone-50 p-2.5">
+                  <div className="flex items-center justify-between gap-2 text-[11px]">
+                    <span className="font-bold text-[#006a4f] truncate">
+                      Prévia · {vozSelectedFile.name} (
+                      {(vozSelectedFile.size / (1024 * 1024) >= 1
+                        ? `${(vozSelectedFile.size / (1024 * 1024)).toFixed(1)} MB`
+                        : `${Math.max(1, Math.round(vozSelectedFile.size / 1024))} KB`)}
+                      )
+                    </span>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        if (vozPreviewUrl.startsWith('blob:')) {
+                          URL.revokeObjectURL(vozPreviewUrl);
+                        }
+                        setVozSelectedFile(null);
+                        setVozMediaName('');
+                        setVozMediaUrl(undefined);
+                        setVozPreviewUrl(undefined);
+                        if (vozFileInputRef.current) vozFileInputRef.current.value = '';
+                      }}
+                      className="inline-flex items-center gap-1 text-red-700 hover:underline font-bold shrink-0"
+                    >
+                      <X className="w-3 h-3" />
+                      Remover
+                    </button>
+                  </div>
+                  <VozMediaViewer
+                    mediaUrl={vozPreviewUrl}
+                    mediaName={vozSelectedFile.name}
+                    mimeType={vozSelectedFile.type}
+                    variant="admin"
+                  />
+                </div>
+              )}
             </div>
 
             {vozStatusMsg && (
-              <p className="text-xs font-semibold text-[#006a4f] bg-emerald-50 border border-emerald-200 p-3">
+              <p
+                className={`text-xs font-semibold p-3 border ${
+                  vozStatusIsError
+                    ? 'text-red-900 bg-red-50 border-red-200'
+                    : 'text-[#006a4f] bg-emerald-50 border-emerald-200'
+                }`}
+              >
                 {vozStatusMsg}
               </p>
             )}
@@ -1934,102 +2109,367 @@ export const HomePage: React.FC<HomePageProps> = ({ onNavigate, onOpenArticle })
             <button
               type="submit"
               disabled={vozSubmitting}
-              className="inline-flex items-center justify-center gap-2 w-full py-2.5 bg-[#006a4f] hover:bg-[#205d39] text-white text-xs font-bold uppercase tracking-wider disabled:opacity-60 transition-colors"
+              className="inline-flex items-center justify-center gap-2 w-full py-3 bg-[#006a4f] hover:bg-[#0d261d] text-white text-xs font-bold uppercase tracking-wider disabled:opacity-60 transition-colors"
             >
-              <Send className="w-3.5 h-3.5" />
-              {vozSubmitting ? 'Enviando...' : 'Enviar mensagem'}
+              {vozSubmitting ? (
+                <>
+                  <Loader2 className="w-4 h-4 animate-spin" />
+                  {vozUploadingFile ? 'Enviando anexo para a nuvem...' : 'Enviando mensagem...'}
+                </>
+              ) : (
+                <>
+                  <Send className="w-3.5 h-3.5" />
+                  Enviar para moderação
+                </>
+              )}
             </button>
           </form>
 
-          {/* Right: Mural da comunidade */}
-          <div className="lg:col-span-6 bg-white border border-stone-200 p-6 space-y-5">
-            <div className="flex items-center justify-between border-b border-stone-200 pb-3">
-              <h3 className="font-editorial text-xl font-bold text-[#111111] inline-flex items-center gap-2">
-                <MessageSquare className="w-4 h-4 text-[#006a4f]" />
-                Mural da comunidade
-              </h3>
-
-              <div className="flex items-center gap-1.5">
-                <button
-                  type="button"
-                  aria-label="Mensagem anterior"
-                  disabled={vozApprovedPosts.length <= 1}
-                  onClick={() =>
-                    setVozSlideIdx((prev) =>
-                      vozApprovedPosts.length > 0
-                        ? (prev - 1 + vozApprovedPosts.length) % vozApprovedPosts.length
-                        : 0
-                    )
-                  }
-                  className="w-8 h-8 inline-flex items-center justify-center border border-stone-200 hover:border-[#006a4f] disabled:opacity-40"
-                >
-                  <ChevronLeft className="w-4 h-4" />
-                </button>
-                <button
-                  type="button"
-                  aria-label="Próxima mensagem"
-                  disabled={vozApprovedPosts.length <= 1}
-                  onClick={() =>
-                    setVozSlideIdx((prev) =>
-                      vozApprovedPosts.length > 0 ? (prev + 1) % vozApprovedPosts.length : 0
-                    )
-                  }
-                  className="w-8 h-8 inline-flex items-center justify-center border border-stone-200 hover:border-[#006a4f] disabled:opacity-40"
-                >
-                  <ChevronRight className="w-4 h-4" />
-                </button>
+          {/* Right: Robust Editorial Mural da comunidade */}
+          <div className="lg:col-span-7 bg-white border-2 border-[#0d261d] shadow-md overflow-hidden">
+            {/* Mural Masthead */}
+            <div className="bg-[#0d261d] text-white px-5 py-4 border-b-4 border-[#ff5200] flex flex-wrap items-center justify-between gap-3">
+              <div className="space-y-0.5">
+                <div className="flex items-center gap-2">
+                  <MessageSquare className="w-4 h-4 text-[#00df72]" />
+                  <h3 className="font-editorial text-xl sm:text-2xl font-bold tracking-tight">
+                    Mural da comunidade
+                  </h3>
+                </div>
+                <p className="text-[11px] font-medium text-emerald-100 inline-flex items-center gap-1.5">
+                  <ShieldCheck className="w-3.5 h-3.5 text-[#00df72]" />
+                  Participações reais verificadas e aprovadas pela redação
+                </p>
+              </div>
+              <div className="flex items-center gap-3">
+                <div className="text-right">
+                  <p className="font-mono-tabular text-2xl font-extrabold leading-none text-white">
+                    {vozApprovedPosts.length}
+                  </p>
+                  <p className="text-[10px] font-bold uppercase tracking-wider text-emerald-200 mt-0.5">
+                    {vozApprovedPosts.length === 1 ? 'publicada' : 'publicadas'}
+                  </p>
+                </div>
               </div>
             </div>
 
-            {vozApprovedPosts.length === 0 ? (
-              <div className="py-16 text-center space-y-2 text-xs text-zinc-700">
-                <MessageSquare className="w-7 h-7 text-stone-400 mx-auto" />
-                <p className="font-medium">
-                  Nenhuma mensagem publicada ainda. Seja a primeira pessoa a participar da Voz do Povo!
-                </p>
-              </div>
-            ) : (
-              (() => {
-                const safeIdx = vozSlideIdx % vozApprovedPosts.length;
-                const post = vozApprovedPosts[safeIdx];
-                return (
-                  <div className="space-y-4">
-                    <div className="bg-[#F9F9F8] border border-stone-200 p-5 space-y-3">
-                      <div className="flex items-center justify-between gap-2 text-xs">
-                        <span className="font-bold text-[#006a4f] uppercase tracking-wider">
-                          {post.messageType || 'Comunidade'}
-                        </span>
-                        <span className="text-zinc-600 tabular-nums">
-                          {formatDate(post.createdAt)}
-                        </span>
-                      </div>
-                      <p className="text-sm text-[#111111] leading-relaxed font-medium">
-                        “{post.content}”
-                      </p>
-                      {post.mediaUrl && (
-                        <img
-                          src={post.mediaUrl}
-                          alt={post.mediaName || 'Registro enviado pela comunidade'}
-                          className="w-full max-h-56 object-cover border border-stone-200"
-                        />
-                      )}
-                      {!post.mediaUrl && post.mediaName && (
-                        <p className="text-xs text-zinc-600 inline-flex items-center gap-1.5">
-                          <Paperclip className="w-3.5 h-3.5" />
-                          Anexo: {post.mediaName}
-                        </p>
-                      )}
-                      <div className="pt-2 border-t border-stone-200 flex items-center justify-between text-xs">
-                        <span className="font-bold text-[#111111]">{post.authorName}</span>
-                        <span className="text-zinc-600 tabular-nums">
-                          {safeIdx + 1} de {vozApprovedPosts.length}
-                        </span>
-                      </div>
+            {(() => {
+              const typeStyle = (type?: string) => {
+                const t = (type || '').toLowerCase();
+                if (t.includes('den')) {
+                  return {
+                    border: 'border-l-red-600',
+                    badge: 'bg-red-700 text-white',
+                    avatar: 'bg-red-800 text-white',
+                  };
+                }
+                if (t.includes('flagr')) {
+                  return {
+                    border: 'border-l-[#ff5200]',
+                    badge: 'bg-[#ff5200] text-white',
+                    avatar: 'bg-[#c94000] text-white',
+                  };
+                }
+                if (t.includes('sugest')) {
+                  return {
+                    border: 'border-l-sky-600',
+                    badge: 'bg-sky-700 text-white',
+                    avatar: 'bg-sky-800 text-white',
+                  };
+                }
+                if (t.includes('relat')) {
+                  return {
+                    border: 'border-l-zinc-700',
+                    badge: 'bg-zinc-800 text-white',
+                    avatar: 'bg-zinc-800 text-white',
+                  };
+                }
+                return {
+                  border: 'border-l-[#006a4f]',
+                  badge: 'bg-[#006a4f] text-white',
+                  avatar: 'bg-[#0d261d] text-[#00df72]',
+                };
+              };
+
+              const getInitials = (name: string) =>
+                name
+                  .trim()
+                  .split(/\s+/)
+                  .slice(0, 2)
+                  .map((p) => p[0]?.toUpperCase() || '')
+                  .join('') || 'IR';
+
+              const mediaCount = vozApprovedPosts.filter((p) => Boolean(p.mediaUrl)).length;
+              const filterOptions = [
+                'Todas',
+                'Com mídia',
+                'Denúncia',
+                'Flagrante',
+                'Elogio',
+                'Sugestão',
+                'Relato',
+              ];
+
+              const filteredPosts = vozApprovedPosts.filter((post) => {
+                if (vozMuralFilter === 'Todas') return true;
+                if (vozMuralFilter === 'Com mídia') return Boolean(post.mediaUrl);
+                return (post.messageType || '').toLowerCase() === vozMuralFilter.toLowerCase();
+              });
+
+              const safeIdx =
+                filteredPosts.length > 0 ? vozSlideIdx % filteredPosts.length : 0;
+              const spotlightPost = filteredPosts[safeIdx] || null;
+              const remainingPosts = filteredPosts.filter((_, idx) => idx !== safeIdx);
+              const gridPosts = vozShowAllCards
+                ? remainingPosts
+                : remainingPosts.slice(0, 4);
+
+              return (
+                <div className="p-4 sm:p-5 space-y-5 bg-[#F4F3EF]">
+                  {/* Filter Strip */}
+                  {vozApprovedPosts.length > 0 && (
+                    <div className="flex flex-wrap items-center gap-1.5 border-b border-stone-300 pb-3">
+                      {filterOptions.map((opt) => {
+                        const count =
+                          opt === 'Todas'
+                            ? vozApprovedPosts.length
+                            : opt === 'Com mídia'
+                            ? mediaCount
+                            : vozApprovedPosts.filter(
+                                (p) => (p.messageType || '').toLowerCase() === opt.toLowerCase()
+                              ).length;
+                        if (opt !== 'Todas' && count === 0) return null;
+                        const active = vozMuralFilter === opt;
+                        return (
+                          <button
+                            key={opt}
+                            type="button"
+                            onClick={() => {
+                              setVozMuralFilter(opt);
+                              setVozSlideIdx(0);
+                            }}
+                            className={`px-2.5 py-1.5 text-[11px] font-bold uppercase tracking-wider border transition-colors ${
+                              active
+                                ? 'bg-[#006a4f] border-[#006a4f] text-white'
+                                : 'bg-white border-stone-300 text-stone-800 hover:border-[#006a4f]'
+                            }`}
+                          >
+                            {opt} <span className="opacity-80 tabular-nums">({count})</span>
+                          </button>
+                        );
+                      })}
                     </div>
-                  </div>
-                );
-              })()
-            )}
+                  )}
+
+                  {filteredPosts.length === 0 ? (
+                    <div className="bg-white border border-stone-300 py-14 px-6 text-center space-y-3">
+                      <div className="w-12 h-12 bg-[#0d261d] text-[#00df72] flex items-center justify-center mx-auto">
+                        <MessageSquare className="w-6 h-6" />
+                      </div>
+                      <p className="font-editorial text-lg font-bold text-[#111111]">
+                        {vozApprovedPosts.length === 0
+                          ? 'Mural pronto para a sua voz'
+                          : 'Nenhuma publicação nesta categoria'}
+                      </p>
+                      <p className="text-xs text-zinc-700 max-w-md mx-auto">
+                        {vozApprovedPosts.length === 0
+                          ? 'Envie sua mensagem, foto, vídeo ou áudio ao lado. Assim que aprovada pela redação, ela aparecerá em destaque aqui.'
+                          : 'Troque o filtro acima para visualizar as outras participações aprovadas da comunidade.'}
+                      </p>
+                    </div>
+                  ) : (
+                    <>
+                      {/* Featured Spotlight Card */}
+                      {spotlightPost && (() => {
+                        const style = typeStyle(spotlightPost.messageType);
+                        const mediaInfo = spotlightPost.mediaUrl
+                          ? detectVozMediaKind(spotlightPost.mediaUrl, spotlightPost.mediaName)
+                          : null;
+                        return (
+                          <article
+                            className={`bg-white border border-stone-300 border-l-[6px] ${style.border} shadow-sm`}
+                          >
+                            {/* Spotlight Top Meta */}
+                            <div className="px-4 sm:px-5 pt-4 pb-3 border-b border-stone-200 flex flex-wrap items-center justify-between gap-3">
+                              <div className="flex items-center gap-3 min-w-0">
+                                <div
+                                  className={`w-10 h-10 ${style.avatar} font-extrabold text-sm flex items-center justify-center shrink-0`}
+                                >
+                                  {getInitials(spotlightPost.authorName)}
+                                </div>
+                                <div className="min-w-0">
+                                  <div className="flex flex-wrap items-center gap-2">
+                                    <span className="text-sm font-extrabold text-[#111111] truncate">
+                                      {spotlightPost.authorName}
+                                    </span>
+                                    <span
+                                      className={`px-2 py-0.5 text-[10px] font-bold uppercase tracking-wider ${style.badge}`}
+                                    >
+                                      {spotlightPost.messageType || 'Comunidade'}
+                                    </span>
+                                  </div>
+                                  <div className="flex flex-wrap items-center gap-2 text-[11px] text-zinc-600 mt-0.5">
+                                    <span className="tabular-nums">
+                                      {formatDate(spotlightPost.createdAt)}
+                                    </span>
+                                    <span aria-hidden="true">·</span>
+                                    <span className="inline-flex items-center gap-1 font-semibold text-[#006a4f]">
+                                      <CheckCircle2 className="w-3 h-3" />
+                                      Aprovada pela redação
+                                    </span>
+                                  </div>
+                                </div>
+                              </div>
+
+                              {mediaInfo && (
+                                <span className="inline-flex items-center gap-1 px-2 py-1 bg-stone-900 text-white text-[10px] font-bold uppercase tracking-wider shrink-0">
+                                  {mediaInfo.kind === 'image' && <ImageIcon className="w-3 h-3 text-[#00df72]" />}
+                                  {mediaInfo.kind === 'video' && <Film className="w-3 h-3 text-[#ff5200]" />}
+                                  {mediaInfo.kind === 'audio' && <Music2 className="w-3 h-3 text-[#00df72]" />}
+                                  {mediaInfo.kind === 'file' && <FileText className="w-3 h-3 text-amber-300" />}
+                                  {mediaInfo.label}
+                                </span>
+                              )}
+                            </div>
+
+                            {/* Spotlight Message Body */}
+                            <div className="p-4 sm:p-5 space-y-4">
+                              <blockquote className="font-editorial text-lg sm:text-[21px] leading-snug text-[#111111] font-bold whitespace-pre-wrap">
+                                “{spotlightPost.content}”
+                              </blockquote>
+
+                              {(spotlightPost.mediaUrl || spotlightPost.mediaName) && (
+                                <VozMediaViewer
+                                  mediaUrl={spotlightPost.mediaUrl}
+                                  mediaName={spotlightPost.mediaName}
+                                  variant="spotlight"
+                                />
+                              )}
+                            </div>
+
+                            {/* Spotlight Footer Bar */}
+                            <div className="px-4 sm:px-5 py-3 bg-stone-50 border-t border-stone-200 flex flex-wrap items-center justify-between gap-3">
+                              <a
+                                href={toWhatsappHref(
+                                  state.settings.whatsapp,
+                                  `Olá Folha Serrana TV! Quero complementar / comentar sobre a participação de ${spotlightPost.authorName} no Mural Voz do Povo.`
+                                )}
+                                target="_blank"
+                                rel="noopener noreferrer"
+                                className="inline-flex items-center gap-1.5 text-[11px] font-bold uppercase tracking-wider text-[#006a4f] hover:underline"
+                              >
+                                <MessageCircle className="w-3.5 h-3.5" />
+                                Comentar na redação
+                              </a>
+
+                              <div className="flex items-center gap-2">
+                                <span className="text-[11px] font-bold text-zinc-700 tabular-nums">
+                                  {safeIdx + 1} / {filteredPosts.length}
+                                </span>
+                                <button
+                                  type="button"
+                                  aria-label="Mensagem anterior"
+                                  disabled={filteredPosts.length <= 1}
+                                  onClick={() =>
+                                    setVozSlideIdx((prev) =>
+                                      (prev - 1 + filteredPosts.length) % filteredPosts.length
+                                    )
+                                  }
+                                  className="w-8 h-8 inline-flex items-center justify-center bg-white border border-stone-300 hover:border-[#006a4f] hover:bg-emerald-50 disabled:opacity-40 transition-colors"
+                                >
+                                  <ChevronLeft className="w-4 h-4" />
+                                </button>
+                                <button
+                                  type="button"
+                                  aria-label="Próxima mensagem"
+                                  disabled={filteredPosts.length <= 1}
+                                  onClick={() =>
+                                    setVozSlideIdx((prev) => (prev + 1) % filteredPosts.length)
+                                  }
+                                  className="w-8 h-8 inline-flex items-center justify-center bg-white border border-stone-300 hover:border-[#006a4f] hover:bg-emerald-50 disabled:opacity-40 transition-colors"
+                                >
+                                  <ChevronRight className="w-4 h-4" />
+                                </button>
+                              </div>
+                            </div>
+                          </article>
+                        );
+                      })()}
+
+                      {/* Secondary Community Feed Grid */}
+                      {gridPosts.length > 0 && (
+                        <div className="space-y-3">
+                          <div className="flex items-center justify-between">
+                            <h4 className="text-[11px] font-bold uppercase tracking-widest text-stone-700">
+                              Outras participações aprovadas
+                            </h4>
+                            {remainingPosts.length > 4 && (
+                              <button
+                                type="button"
+                                onClick={() => setVozShowAllCards((v) => !v)}
+                                className="text-[11px] font-bold text-[#006a4f] hover:underline"
+                              >
+                                {vozShowAllCards
+                                  ? 'Mostrar menos'
+                                  : `Ver todas (${remainingPosts.length})`}
+                              </button>
+                            )}
+                          </div>
+
+                          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                            {gridPosts.map((post) => {
+                              const targetIdx = filteredPosts.findIndex(
+                                (item) => item.id === post.id
+                              );
+                              const style = typeStyle(post.messageType);
+                              return (
+                                <button
+                                  key={post.id}
+                                  type="button"
+                                  onClick={() => {
+                                    if (targetIdx >= 0) setVozSlideIdx(targetIdx);
+                                  }}
+                                  className={`text-left bg-white border border-stone-300 border-l-4 ${style.border} hover:border-[#006a4f] p-3.5 space-y-2.5 transition-colors flex flex-col`}
+                                >
+                                  <div className="flex items-center justify-between gap-2">
+                                    <span className="text-xs font-extrabold text-[#111111] truncate">
+                                      {post.authorName}
+                                    </span>
+                                    <span
+                                      className={`px-1.5 py-0.5 text-[9px] font-bold uppercase tracking-wider shrink-0 ${style.badge}`}
+                                    >
+                                      {post.messageType || 'Relato'}
+                                    </span>
+                                  </div>
+                                  <p className="text-xs text-zinc-800 leading-relaxed line-clamp-3 flex-1">
+                                    “{post.content}”
+                                  </p>
+                                  {(post.mediaUrl || post.mediaName) && (
+                                    <VozMediaViewer
+                                      mediaUrl={post.mediaUrl}
+                                      mediaName={post.mediaName}
+                                      variant="compact"
+                                    />
+                                  )}
+                                  <div className="pt-1.5 border-t border-stone-100 flex items-center justify-between text-[10px] text-zinc-500">
+                                    <span className="tabular-nums">
+                                      {formatDate(post.createdAt)}
+                                    </span>
+                                    <span className="font-bold text-[#006a4f] uppercase tracking-wider">
+                                      Ver destaque →
+                                    </span>
+                                  </div>
+                                </button>
+                              );
+                            })}
+                          </div>
+                        </div>
+                      )}
+                    </>
+                  )}
+                </div>
+              );
+            })()}
           </div>
         </div>
       </section>

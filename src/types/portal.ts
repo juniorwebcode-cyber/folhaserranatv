@@ -175,6 +175,8 @@ export interface CompanyMenuItem {
   category?: string;
   description?: string;
   price: number;
+  durationOrUnit?: string;
+  badge?: string;
   imageUrl?: string;
   available?: boolean;
 }
@@ -184,6 +186,7 @@ export interface Company {
   name: string;
   slug: string;
   category: string;
+  nicheTemplate?: string;
   description?: string;
   address?: string;
   city?: string;
@@ -200,6 +203,8 @@ export interface Company {
   logoUrl?: string;
   coverUrl?: string;
   galleryUrls?: string[];
+  videoUrls?: string[];
+  highlights?: string[];
   menuTitle?: string;
   menuUrl?: string;
   menuItems?: CompanyMenuItem[];
@@ -207,6 +212,7 @@ export interface Company {
   promotions?: string;
   planId?: string;
   ownerId?: string;
+  isSponsor?: boolean;
   status: 'active' | 'pending' | 'inactive';
   featured: boolean;
   createdAt: string;

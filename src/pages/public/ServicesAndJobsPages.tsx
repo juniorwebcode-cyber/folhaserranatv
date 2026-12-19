@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import {
   AlertTriangle,
   Briefcase,
@@ -34,6 +34,32 @@ function toWhatsappHref(phone?: string, text?: string): string {
   const digits = (phone || '').replace(/\D/g, '');
   const clean = digits.length >= 10 ? (digits.startsWith('55') ? digits : `55${digits}`) : '5588988222140';
   return `https://wa.me/${clean}${text ? `?text=${encodeURIComponent(text)}` : ''}`;
+}
+
+async function copyTextSafe(text: string): Promise<boolean> {
+  if (!text) return false;
+  try {
+    if (navigator.clipboard && window.isSecureContext) {
+      await navigator.clipboard.writeText(text);
+      return true;
+    }
+  } catch {
+    // fallback below
+  }
+  try {
+    const textarea = document.createElement('textarea');
+    textarea.value = text;
+    textarea.setAttribute('readonly', '');
+    textarea.style.position = 'fixed';
+    textarea.style.opacity = '0';
+    document.body.appendChild(textarea);
+    textarea.select();
+    const ok = document.execCommand('copy');
+    document.body.removeChild(textarea);
+    return ok;
+  } catch {
+    return false;
+  }
 }
 
 function toMapsHref(query?: string): string {
@@ -955,8 +981,11 @@ export const AdvertiseContactLegalPage: React.FC<{
     loading: false,
     msg: null,
   });
+  const pixCardRef = useRef<HTMLDivElement | null>(null);
   const [pixQrDataUrl, setPixQrDataUrl] = useState<string>('');
+  const [pixPayload, setPixPayload] = useState<string>('');
   const [pixCopied, setPixCopied] = useState(false);
+  const [pixCodeCopied, setPixCodeCopied] = useState(false);
 
   const [contactForm, setContactForm] = useState({
     name: '',
@@ -974,10 +1003,24 @@ export const AdvertiseContactLegalPage: React.FC<{
     state.plans[0];
   const pixKey = resolvePixKey(state.settings.pixKey);
   const pixHolder = resolvePixHolder(state.settings.pixHolder);
-  const claraWhatsappHref = toWhatsappHref(
-    state.settings.whatsapp,
-    `Olá Clara! Gostaria de confirmar meu anúncio no plano ${selectedPlanObj?.name || selectedPlan}.`
-  );
+  const selectedPriceLabel = selectedPlanObj
+    ? `R$ ${selectedPlanObj.price.toFixed(2).replace('.', ',')}`
+    : '';
+  const whatsappDisplay = state.settings.whatsapp || '(88) 9 8822-2140';
+
+  const receiptLines = [
+    'Olá, Clara! Realizei o pagamento via PIX para anunciar na Folha Serrana TV.',
+    `• Plano: ${selectedPlanObj?.name || selectedPlan}${selectedPriceLabel ? ` (${selectedPriceLabel})` : ''}`,
+    companyName.trim() ? `• Empresa: ${companyName.trim()}` : '',
+    personName.trim() || contactName.trim()
+      ? `• Responsável: ${(contactName || personName).trim()}`
+      : '',
+    phone.trim() ? `• WhatsApp: ${phone.trim()}` : '',
+    method !== 'pix' ? `• Forma escolhida: ${method.toUpperCase()}` : '',
+    'Segue o comprovante em anexo para ativação do meu anúncio!',
+  ].filter(Boolean);
+
+  const claraWhatsappHref = toWhatsappHref(state.settings.whatsapp, receiptLines.join('\n'));
 
   useEffect(() => {
     if (mode !== 'anuncie') return;
@@ -990,10 +1033,16 @@ export const AdvertiseContactLegalPage: React.FC<{
       txid: 'FOLHASERRANA',
     })
       .then((res) => {
-        if (active) setPixQrDataUrl(res.dataUrl);
+        if (active) {
+          setPixQrDataUrl(res.dataUrl);
+          setPixPayload(res.payload);
+        }
       })
       .catch(() => {
-        if (active) setPixQrDataUrl('');
+        if (active) {
+          setPixQrDataUrl('');
+          setPixPayload('');
+        }
       });
     return () => {
       active = false;
@@ -1210,25 +1259,38 @@ export const AdvertiseContactLegalPage: React.FC<{
         loading: false,
         msg:
           method === 'pix'
-            ? 'Solicitação registrada! Escaneie o QR Code PIX ao lado ou copie a chave e envie o comprovante para a Clara pelo WhatsApp.'
+            ? 'Solicitação registrada! Escaneie o QR Code PIX ou copie a chave e envie o comprovante para a Clara pelo WhatsApp.'
             : data.error ||
               'Solicitação comercial registrada! Envie o comprovante ou combine os detalhes com a Clara pelo WhatsApp.',
       });
+      if (method === 'pix' && pixCardRef.current) {
+        pixCardRef.current.scrollIntoView({ behavior: 'smooth', block: 'center' });
+      }
     } catch {
       setCheckoutState({
         loading: false,
-        msg: 'Solicitação registrada! Utilize o PIX ao lado ou fale com a Clara pelo WhatsApp (88) 9 8822-2140.',
+        msg: `Solicitação registrada! Utilize o PIX ao lado ou fale com a Clara pelo WhatsApp ${whatsappDisplay}.`,
       });
+      if (method === 'pix' && pixCardRef.current) {
+        pixCardRef.current.scrollIntoView({ behavior: 'smooth', block: 'center' });
+      }
     }
   };
 
   const handleCopyPixKey = async () => {
-    try {
-      await navigator.clipboard.writeText(pixKey);
+    const ok = await copyTextSafe(pixKey);
+    if (ok) {
       setPixCopied(true);
       setTimeout(() => setPixCopied(false), 2600);
-    } catch {
-      setPixCopied(false);
+    }
+  };
+
+  const handleCopyPixCode = async () => {
+    if (!pixPayload) return;
+    const ok = await copyTextSafe(pixPayload);
+    if (ok) {
+      setPixCodeCopied(true);
+      setTimeout(() => setPixCodeCopied(false), 2600);
     }
   };
 
@@ -1496,16 +1558,24 @@ export const AdvertiseContactLegalPage: React.FC<{
           </button>
         </form>
 
-        {/* Pague com PIX Card */}
-        <div className="lg:col-span-5 bg-white border border-stone-200 rounded-2xl p-6 space-y-4 text-center">
-          <div>
-            <h2 className="font-editorial text-xl font-bold text-[#222222]">Pague com PIX</h2>
-            <p className="text-xs text-zinc-600 mt-1">
+        {/* Pague com PIX Card (styled to match official Folha Serrana TV card + direct WhatsApp receipt flow) */}
+        <div
+          ref={pixCardRef}
+          className="lg:col-span-5 bg-white border border-stone-200 rounded-2xl p-6 space-y-4 text-center shadow-sm"
+        >
+          <div className="space-y-1">
+            <h2 className="font-editorial text-2xl font-bold text-[#0b3d2c]">Pague com PIX</h2>
+            <p className="text-xs text-zinc-600">
               Escaneie o QR Code ou copie a chave abaixo.
             </p>
+            {selectedPlanObj && (
+              <p className="text-xs font-semibold text-[#006a4f] pt-0.5 tabular-nums">
+                {selectedPlanObj.name} · {selectedPriceLabel}
+              </p>
+            )}
           </div>
 
-          <div className="mx-auto w-52 h-52 p-2.5 bg-white border border-stone-200 rounded-xl flex items-center justify-center">
+          <div className="mx-auto w-56 h-56 p-3 bg-white border border-stone-200 rounded-2xl shadow-xs flex items-center justify-center">
             {pixQrDataUrl ? (
               <img
                 src={pixQrDataUrl}
@@ -1513,22 +1583,65 @@ export const AdvertiseContactLegalPage: React.FC<{
                 className="w-full h-full object-contain"
               />
             ) : (
-              <QrCode className="w-16 h-16 text-[#006a4f]" />
+              <QrCode className="w-16 h-16 text-[#0b3d2c]" />
             )}
           </div>
 
-          <div className="border border-dashed border-[#006a4f]/40 bg-emerald-50/40 rounded-lg px-3 py-2.5 text-xs font-bold text-[#111111] break-all">
-            {pixKey} · {pixHolder}
+          <div className="border border-dashed border-[#0b3d2c]/40 bg-emerald-50/40 rounded-lg px-3 py-2.5 text-xs font-bold text-[#0b3d2c] break-all">
+            {pixKey} - {pixHolder}
           </div>
 
-          <button
-            type="button"
-            onClick={() => void handleCopyPixKey()}
-            className="w-full inline-flex items-center justify-center gap-2 py-2.5 bg-[#006a4f] hover:bg-[#205d39] text-white text-xs font-bold rounded-lg transition-colors"
-          >
-            {pixCopied ? <Check className="w-4 h-4" /> : <Copy className="w-4 h-4" />}
-            {pixCopied ? 'Chave PIX copiada!' : 'Copiar chave PIX'}
-          </button>
+          <div className="space-y-2">
+            <button
+              type="button"
+              onClick={() => void handleCopyPixKey()}
+              className="w-full inline-flex items-center justify-center gap-2 py-2.5 bg-[#0b3d2c] hover:bg-[#006a4f] text-white text-xs font-bold rounded-lg transition-colors"
+            >
+              {pixCopied ? <Check className="w-4 h-4" /> : <Copy className="w-4 h-4" />}
+              {pixCopied ? 'Chave PIX copiada!' : 'Copiar chave PIX'}
+            </button>
+
+            {pixPayload && (
+              <button
+                type="button"
+                onClick={() => void handleCopyPixCode()}
+                className="w-full inline-flex items-center justify-center gap-2 py-2 bg-white hover:bg-emerald-50 border border-[#0b3d2c]/30 text-[#0b3d2c] text-xs font-semibold rounded-lg transition-colors"
+              >
+                {pixCodeCopied ? <Check className="w-3.5 h-3.5" /> : <QrCode className="w-3.5 h-3.5" />}
+                {pixCodeCopied
+                  ? 'Código Copia e Cola copiado!'
+                  : `Copiar PIX Copia e Cola (${selectedPriceLabel})`}
+              </button>
+            )}
+          </div>
+
+          {/* 3-step receipt guide + direct WhatsApp button */}
+          <div className="border-t border-stone-200 pt-4 space-y-3 text-left">
+            <div className="grid grid-cols-3 gap-2 text-center text-[10px] font-semibold text-stone-700">
+              <div className="bg-stone-50 border border-stone-200 rounded-lg p-2">
+                <span className="block text-[#0b3d2c] font-extrabold text-xs">1</span>
+                Pague no app do banco
+              </div>
+              <div className="bg-stone-50 border border-stone-200 rounded-lg p-2">
+                <span className="block text-[#0b3d2c] font-extrabold text-xs">2</span>
+                Salve o comprovante
+              </div>
+              <div className="bg-stone-50 border border-stone-200 rounded-lg p-2">
+                <span className="block text-[#0b3d2c] font-extrabold text-xs">3</span>
+                Envie no WhatsApp
+              </div>
+            </div>
+
+            <a
+              href={claraWhatsappHref}
+              target="_blank"
+              rel="noopener noreferrer"
+              className="w-full inline-flex items-center justify-center gap-2 py-3 bg-[#15803d] hover:bg-[#166534] text-white text-xs font-bold rounded-lg transition-colors shadow-xs"
+            >
+              <MessageCircle className="w-4 h-4" />
+              Enviar comprovante no WhatsApp ({whatsappDisplay})
+            </a>
+          </div>
 
           <p className="text-[11px] text-zinc-600 leading-relaxed">
             Após o pagamento, envie o comprovante para a{' '}
@@ -1536,7 +1649,7 @@ export const AdvertiseContactLegalPage: React.FC<{
               href={claraWhatsappHref}
               target="_blank"
               rel="noopener noreferrer"
-              className="font-semibold text-[#006a4f] hover:underline"
+              className="font-semibold text-[#0b3d2c] hover:underline"
             >
               Clara pelo WhatsApp
             </a>

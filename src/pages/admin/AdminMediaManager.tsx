@@ -1,18 +1,42 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import {
   AlertTriangle,
+  CheckCircle2,
   Copy,
+  Database,
   ExternalLink,
   HardDrive,
+  Loader2,
+  Minimize2,
   RefreshCw,
   RotateCcw,
   Search,
+  ShieldCheck,
   Trash2,
 } from 'lucide-react';
 import { DeviceUploadField } from '../../components/DeviceUploadField';
 import { usePortal } from '../../context/PortalContext';
-import { formatBytes } from '../../lib/mediaProcessor';
-import type { MediaAsset, MediaCategory } from '../../types/portal';
+import {
+  calculateFirestoreUnits,
+  compressDataUrlForFirestore,
+  estimateUtf8Bytes,
+  formatBytes,
+  type ImageTargetSize,
+} from '../../lib/mediaProcessor';
+import type {
+  Banner,
+  CommentItem,
+  Company,
+  MediaAsset,
+  MediaCategory,
+  MenuItem,
+  NewsArticle,
+  Restaurant,
+  TourismSpot,
+} from '../../types/portal';
+
+const FIRESTORE_UPGRADE_URL =
+  'https://console.firebase.google.com/project/augmented-cedar-fbpf3/firestore/databases/ai-studio-remixremixremixf-acd47389-8c5a-4c50-8bea-b2c3a3246347/data?openUpgradeDialog=true';
 
 const CATEGORIES: MediaCategory[] = [
   'noticias',
@@ -30,8 +54,35 @@ const CATEGORIES: MediaCategory[] = [
   'curriculos',
 ];
 
+interface StorageStatsResponse {
+  blobConfigured: boolean;
+  storeId?: string | null;
+  blobTotalBytes: number;
+  blobFileCount: number;
+  blobPath: string;
+  portalSyncRawBytes: number;
+  portalSyncCompressedBytes: number;
+  compressionSavingsPct: number;
+  portalSyncUpdatedAt: string | null;
+}
+
+interface OptimizationSummary {
+  recordsOptimized: number;
+  duplicateMediaCleaned: number;
+  beforeBytes: number;
+  afterBytes: number;
+  savedBytes: number;
+  savedPct: number;
+  readUnitsSaved: number;
+  quotaHit: boolean;
+}
+
+function isInlineImage(val?: string): val is string {
+  return Boolean(val && val.startsWith('data:image/'));
+}
+
 export const AdminMediaManager: React.FC<{ storageOnly?: boolean }> = ({ storageOnly = false }) => {
-  const { state, adminSession, saveItem, deleteItem } = usePortal();
+  const { state, adminSession, saveItem, deleteItem, firestoreQuotaExceeded } = usePortal();
   const [search, setSearch] = useState('');
   const [catFilter, setCatFilter] = useState<string>('all');
   const [formatFilter, setFormatFilter] = useState<string>('all');
@@ -44,20 +95,31 @@ export const AdminMediaManager: React.FC<{ storageOnly?: boolean }> = ({ storage
     totalBytes: number;
     fileCount: number;
   } | null>(null);
+  const [storageStats, setStorageStats] = useState<StorageStatsResponse | null>(null);
+  const [optimizing, setOptimizing] = useState(false);
+  const [optProgress, setOptProgress] = useState<string>('');
+  const [optSummary, setOptSummary] = useState<OptimizationSummary | null>(null);
 
-  const loadBlobUsage = async () => {
+  const loadStorageStats = async () => {
+    const headers: Record<string, string> = adminSession?.token
+      ? { Authorization: `Bearer ${adminSession.token}` }
+      : {};
     try {
-      const res = await fetch('/api/blob/usage', {
-        credentials: 'include',
-        headers: adminSession?.token ? { Authorization: `Bearer ${adminSession.token}` } : {},
-      });
-      if (res.ok) {
-        const data = await res.json();
+      const [usageRes, statsRes] = await Promise.all([
+        fetch('/api/blob/usage', { credentials: 'include', headers }),
+        fetch('/api/storage/stats', { credentials: 'include', headers }),
+      ]);
+      if (usageRes.ok) {
+        const data = await usageRes.json();
         setBlobStats({
           configured: Boolean(data.configured),
           totalBytes: data.totalBytes || 0,
           fileCount: data.fileCount || 0,
         });
+      }
+      if (statsRes.ok) {
+        const data = (await statsRes.json()) as StorageStatsResponse;
+        setStorageStats(data);
       }
     } catch {
       // Ignore network error
@@ -65,7 +127,7 @@ export const AdminMediaManager: React.FC<{ storageOnly?: boolean }> = ({ storage
   };
 
   useEffect(() => {
-    void loadBlobUsage();
+    void loadStorageStats();
   }, [adminSession?.token]);
 
   const activeMedia = state.media.filter((m) => m.status === 'active');
@@ -74,13 +136,349 @@ export const AdminMediaManager: React.FC<{ storageOnly?: boolean }> = ({ storage
   const usedBytes = activeMedia.reduce((acc, m) => acc + (m.finalSize || 0), 0);
   const quotaMb = state.settings.blobQuotaMb || 1024;
   const quotaBytes = quotaMb * 1024 * 1024;
-  const usagePct = quotaBytes > 0 ? Math.min(100, Math.round((usedBytes / quotaBytes) * 100)) : 0;
+  const effectiveUsedBytes = blobStats?.configured ? blobStats.totalBytes : usedBytes;
+  const usagePct =
+    quotaBytes > 0 ? Math.min(100, Math.round((effectiveUsedBytes / quotaBytes) * 100)) : 0;
+
+  // Live audit of inline base64 images stored directly inside Firestore documents
+  const firestoreInlineAudit = useMemo(() => {
+    const embeddedUrls = new Set<string>();
+    const addUrl = (u?: string) => {
+      if (isInlineImage(u)) embeddedUrls.add(u);
+    };
+
+    let newsBytes = 0;
+    let newsHeavy = 0;
+    for (const n of state.news) {
+      if (isInlineImage(n.coverImageUrl)) {
+        const b = estimateUtf8Bytes(n.coverImageUrl);
+        newsBytes += b;
+        addUrl(n.coverImageUrl);
+        if (b > 58000) newsHeavy += 1;
+      }
+    }
+
+    let companyBytes = 0;
+    let companyHeavy = 0;
+    for (const c of state.companies) {
+      let rowHeavy = false;
+      if (isInlineImage(c.logoUrl)) {
+        const b = estimateUtf8Bytes(c.logoUrl);
+        companyBytes += b;
+        addUrl(c.logoUrl);
+        if (b > 24000) rowHeavy = true;
+      }
+      if (isInlineImage(c.coverUrl)) {
+        const b = estimateUtf8Bytes(c.coverUrl);
+        companyBytes += b;
+        addUrl(c.coverUrl);
+        if (b > 42000) rowHeavy = true;
+      }
+      for (const g of c.galleryUrls || []) {
+        if (isInlineImage(g)) {
+          const b = estimateUtf8Bytes(g);
+          companyBytes += b;
+          addUrl(g);
+          if (b > 42000) rowHeavy = true;
+        }
+      }
+      for (const mi of c.menuItems || []) {
+        if (isInlineImage(mi.imageUrl)) {
+          const b = estimateUtf8Bytes(mi.imageUrl);
+          companyBytes += b;
+          addUrl(mi.imageUrl);
+          if (b > 24000) rowHeavy = true;
+        }
+      }
+      if (rowHeavy) companyHeavy += 1;
+    }
+
+    let otherBytes = 0;
+    let otherHeavy = 0;
+    for (const b of state.banners) {
+      if (isInlineImage(b.imageUrl)) {
+        const sz = estimateUtf8Bytes(b.imageUrl);
+        otherBytes += sz;
+        addUrl(b.imageUrl);
+        if (sz > 72000) otherHeavy += 1;
+      }
+    }
+    for (const t of state.tourism) {
+      if (isInlineImage(t.imageUrl)) {
+        const sz = estimateUtf8Bytes(t.imageUrl);
+        otherBytes += sz;
+        addUrl(t.imageUrl);
+        if (sz > 42000) otherHeavy += 1;
+      }
+    }
+    for (const r of state.restaurants) {
+      if (isInlineImage(r.imageUrl)) {
+        const sz = estimateUtf8Bytes(r.imageUrl);
+        otherBytes += sz;
+        addUrl(r.imageUrl);
+        if (sz > 42000) otherHeavy += 1;
+      }
+    }
+    for (const m of state.menus) {
+      if (isInlineImage(m.imageUrl)) {
+        const sz = estimateUtf8Bytes(m.imageUrl);
+        otherBytes += sz;
+        addUrl(m.imageUrl);
+        if (sz > 24000) otherHeavy += 1;
+      }
+    }
+    for (const cm of state.comments) {
+      if (isInlineImage(cm.mediaUrl)) {
+        const sz = estimateUtf8Bytes(cm.mediaUrl);
+        otherBytes += sz;
+        addUrl(cm.mediaUrl);
+        if (sz > 32000) otherHeavy += 1;
+      }
+    }
+
+    const duplicateMediaDocs = state.media.filter(
+      (m) => m.id && isInlineImage(m.url) && embeddedUrls.has(m.url)
+    );
+    const duplicateMediaBytes = duplicateMediaDocs.reduce(
+      (acc, m) => acc + estimateUtf8Bytes(m.url),
+      0
+    );
+
+    const totalBytes = newsBytes + companyBytes + otherBytes + duplicateMediaBytes;
+    const units = calculateFirestoreUnits(totalBytes);
+
+    return {
+      newsBytes,
+      companyBytes,
+      otherBytes,
+      duplicateMediaDocs,
+      duplicateMediaBytes,
+      totalBytes,
+      readUnits: units.readUnits,
+      writeUnits: units.writeUnits,
+      heavyCount: newsHeavy + companyHeavy + otherHeavy,
+    };
+  }, [
+    state.banners,
+    state.comments,
+    state.companies,
+    state.media,
+    state.menus,
+    state.news,
+    state.restaurants,
+    state.tourism,
+  ]);
+
+  // One-click adaptive compression across all heavy inline Firestore images + duplicate cleanup
+  const handleOptimizeAll = async () => {
+    if (optimizing) return;
+    setOptimizing(true);
+    setOptSummary(null);
+    setOptProgress('Analisando imagens e registros...');
+
+    let recordsOptimized = 0;
+    let duplicateMediaCleaned = 0;
+    let beforeBytes = 0;
+    let afterBytes = 0;
+    let quotaHit = false;
+
+    const tryCompress = async (
+      url: string | undefined,
+      target: ImageTargetSize,
+      maxChars?: number
+    ): Promise<{ url: string; orig: number; next: number; improved: boolean }> => {
+      if (!isInlineImage(url)) return { url: url || '', orig: 0, next: 0, improved: false };
+      try {
+        const res = await compressDataUrlForFirestore(url, target, maxChars);
+        const improved = res.changed && res.percentSaved >= 10;
+        return {
+          url: improved ? res.dataUrl : url,
+          orig: res.originalBytes,
+          next: improved ? res.finalBytes : res.originalBytes,
+          improved,
+        };
+      } catch {
+        const orig = estimateUtf8Bytes(url);
+        return { url, orig, next: orig, improved: false };
+      }
+    };
+
+    try {
+      // 1. News articles
+      for (let i = 0; i < state.news.length; i += 1) {
+        const article = state.news[i];
+        if (!isInlineImage(article.coverImageUrl)) continue;
+        setOptProgress(`Otimizando notícia ${i + 1}/${state.news.length}: ${article.title.slice(0, 36)}...`);
+        const r = await tryCompress(article.coverImageUrl, 'noticia', 58000);
+        beforeBytes += r.orig;
+        afterBytes += r.next;
+        if (r.improved) {
+          await saveItem<NewsArticle>('news', 'news', { ...article, coverImageUrl: r.url });
+          recordsOptimized += 1;
+        }
+      }
+
+      // 2. Companies & Sponsors (logo, cover, gallery, menu/service items)
+      for (let i = 0; i < state.companies.length; i += 1) {
+        const comp = state.companies[i];
+        setOptProgress(`Otimizando anunciante ${i + 1}/${state.companies.length}: ${comp.name.slice(0, 32)}...`);
+        let changed = false;
+        let nextLogo = comp.logoUrl;
+        let nextCover = comp.coverUrl;
+        const nextGallery = [...(comp.galleryUrls || [])];
+        const nextMenuItems = (comp.menuItems || []).map((mi) => ({ ...mi }));
+
+        if (isInlineImage(comp.logoUrl)) {
+          const r = await tryCompress(comp.logoUrl, 'miniatura', 22000);
+          beforeBytes += r.orig;
+          afterBytes += r.next;
+          if (r.improved) {
+            nextLogo = r.url;
+            changed = true;
+          }
+        }
+        if (isInlineImage(comp.coverUrl)) {
+          const r = await tryCompress(comp.coverUrl, 'card', 40000);
+          beforeBytes += r.orig;
+          afterBytes += r.next;
+          if (r.improved) {
+            nextCover = r.url;
+            changed = true;
+          }
+        }
+        for (let g = 0; g < nextGallery.length; g += 1) {
+          if (isInlineImage(nextGallery[g])) {
+            const r = await tryCompress(nextGallery[g], 'card', 38000);
+            beforeBytes += r.orig;
+            afterBytes += r.next;
+            if (r.improved) {
+              nextGallery[g] = r.url;
+              changed = true;
+            }
+          }
+        }
+        for (let m = 0; m < nextMenuItems.length; m += 1) {
+          if (isInlineImage(nextMenuItems[m].imageUrl)) {
+            const r = await tryCompress(nextMenuItems[m].imageUrl, 'miniatura', 22000);
+            beforeBytes += r.orig;
+            afterBytes += r.next;
+            if (r.improved) {
+              nextMenuItems[m].imageUrl = r.url;
+              changed = true;
+            }
+          }
+        }
+        if (changed) {
+          await saveItem<Company>('companies', 'companies', {
+            ...comp,
+            logoUrl: nextLogo,
+            coverUrl: nextCover,
+            galleryUrls: nextGallery,
+            menuItems: nextMenuItems,
+          });
+          recordsOptimized += 1;
+        }
+      }
+
+      // 3. Banners, Tourism, Restaurants, Menus, Comments
+      for (const b of state.banners) {
+        if (!isInlineImage(b.imageUrl)) continue;
+        setOptProgress(`Otimizando banner: ${b.title.slice(0, 32)}...`);
+        const r = await tryCompress(b.imageUrl, 'capa', 70000);
+        beforeBytes += r.orig;
+        afterBytes += r.next;
+        if (r.improved) {
+          await saveItem<Banner>('banners', 'banners', { ...b, imageUrl: r.url });
+          recordsOptimized += 1;
+        }
+      }
+      for (const t of state.tourism) {
+        if (!isInlineImage(t.imageUrl)) continue;
+        const r = await tryCompress(t.imageUrl, 'card', 40000);
+        beforeBytes += r.orig;
+        afterBytes += r.next;
+        if (r.improved) {
+          await saveItem<TourismSpot>('tourism', 'tourism', { ...t, imageUrl: r.url });
+          recordsOptimized += 1;
+        }
+      }
+      for (const rest of state.restaurants) {
+        if (!isInlineImage(rest.imageUrl)) continue;
+        const r = await tryCompress(rest.imageUrl, 'card', 40000);
+        beforeBytes += r.orig;
+        afterBytes += r.next;
+        if (r.improved) {
+          await saveItem<Restaurant>('restaurants', 'restaurants', { ...rest, imageUrl: r.url });
+          recordsOptimized += 1;
+        }
+      }
+      for (const menu of state.menus) {
+        if (!isInlineImage(menu.imageUrl)) continue;
+        const r = await tryCompress(menu.imageUrl, 'miniatura', 22000);
+        beforeBytes += r.orig;
+        afterBytes += r.next;
+        if (r.improved) {
+          await saveItem<MenuItem>('menus', 'menus', { ...menu, imageUrl: r.url });
+          recordsOptimized += 1;
+        }
+      }
+      for (const cm of state.comments) {
+        if (!isInlineImage(cm.mediaUrl)) continue;
+        const r = await tryCompress(cm.mediaUrl, 'miniatura', 32000);
+        beforeBytes += r.orig;
+        afterBytes += r.next;
+        if (r.improved) {
+          await saveItem<CommentItem>('comments', 'comments', { ...cm, mediaUrl: r.url });
+          recordsOptimized += 1;
+        }
+      }
+
+      // 4. Clean redundant `media` docs that duplicate inline base64 already inside entities
+      for (const dup of firestoreInlineAudit.duplicateMediaDocs) {
+        if (!dup.id) continue;
+        setOptProgress(`Removendo duplicata de mídia: ${dup.originalName.slice(0, 28)}...`);
+        const dupBytes = estimateUtf8Bytes(dup.url);
+        beforeBytes += dupBytes;
+        await deleteItem('media', 'media', dup.id, 'Limpeza de duplicata inline');
+        duplicateMediaCleaned += 1;
+      }
+
+      await loadStorageStats();
+    } catch {
+      quotaHit = true;
+    } finally {
+      const savedBytes = Math.max(0, beforeBytes - afterBytes);
+      const savedPct = beforeBytes > 0 ? Math.round((savedBytes / beforeBytes) * 100) : 0;
+      const beforeUnits = calculateFirestoreUnits(beforeBytes).readUnits;
+      const afterUnits = calculateFirestoreUnits(afterBytes).readUnits;
+      setOptSummary({
+        recordsOptimized,
+        duplicateMediaCleaned,
+        beforeBytes,
+        afterBytes,
+        savedBytes,
+        savedPct,
+        readUnitsSaved: Math.max(0, beforeUnits - afterUnits),
+        quotaHit: quotaHit || firestoreQuotaExceeded,
+      });
+      setOptProgress('');
+      setOptimizing(false);
+    }
+  };
 
   // Check where a URL is actively used across the portal
   const findAssetUsages = (url: string): string[] => {
     const usages: string[] = [];
     if (state.news.some((n) => n.coverImageUrl === url)) usages.push('Notícias');
-    if (state.companies.some((c) => c.logoUrl === url || c.coverUrl === url))
+    if (
+      state.companies.some(
+        (c) =>
+          c.logoUrl === url ||
+          c.coverUrl === url ||
+          (c.galleryUrls || []).includes(url) ||
+          (c.menuItems || []).some((mi) => mi.imageUrl === url)
+      )
+    )
       usages.push('Empresas');
     if (state.banners.some((b) => b.imageUrl === url)) usages.push('Banners');
     if (state.advertisements.some((a) => a.imageUrl === url)) usages.push('Anúncios');
@@ -145,21 +543,192 @@ export const AdminMediaManager: React.FC<{ storageOnly?: boolean }> = ({ storage
       <div className="bg-white border border-stone-200 rounded-xl p-5 flex flex-wrap items-center justify-between gap-4">
         <div>
           <h1 className="font-editorial text-2xl font-bold text-[#222222]">
-            {storageOnly ? 'Armazenamento Vercel Blob' : 'GERENCIADOR DE ARQUIVOS E MÍDIA'}
+            {storageOnly ? 'Armazenamento & Compressão' : 'GERENCIADOR DE ARQUIVOS E MÍDIA'}
           </h1>
           <p className="text-xs text-stone-500">
-            Envio direto do dispositivo com compressão automática WebP e monitoramento de cota
+            Compressão adaptativa WebP/JPEG para Firestore e Gzip nível 9 para Vercel Blob
           </p>
         </div>
 
         <button
           type="button"
-          onClick={() => void loadBlobUsage()}
+          onClick={() => void loadStorageStats()}
           className="inline-flex items-center gap-1.5 px-3 py-2 border border-stone-200 text-xs font-semibold rounded-lg hover:bg-stone-50"
         >
           <RefreshCw className="w-3.5 h-3.5" />
-          Atualizar Consumo Blob
+          Atualizar Métricas
         </button>
+      </div>
+
+      {/* Central de Economia & Compressão (Vercel Blob + Firestore) */}
+      <div className="bg-white border border-stone-200 rounded-xl p-5 space-y-4">
+        <div className="flex flex-wrap items-start justify-between gap-4">
+          <div className="space-y-1">
+            <div className="flex items-center gap-2">
+              <ShieldCheck className="w-5 h-5 text-[#205d39]" />
+              <h2 className="text-sm font-bold text-[#222222]">
+                Central de Compressão & Proteção de Cota (Vercel + Firestore)
+              </h2>
+            </div>
+            <p className="text-xs text-stone-600 max-w-2xl">
+              Reduz automaticamente imagens, backups JSON e leituras/gravações repetidas para evitar
+              estourar o limite diário gratuito mantendo 100% de compatibilidade com Vercel e Firestore.
+            </p>
+          </div>
+
+          <button
+            type="button"
+            disabled={optimizing}
+            onClick={() => void handleOptimizeAll()}
+            className="inline-flex items-center gap-2 px-4 py-2.5 bg-[#006a4f] text-white text-xs font-bold rounded-lg hover:bg-[#205d39] disabled:opacity-60 transition-colors shrink-0"
+          >
+            {optimizing ? (
+              <>
+                <Loader2 className="w-4 h-4 animate-spin" />
+                Otimizando...
+              </>
+            ) : (
+              <>
+                <Minimize2 className="w-4 h-4" />
+                Comprimir & Otimizar Tudo Agora
+              </>
+            )}
+          </button>
+        </div>
+
+        <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
+          {/* Firestore Inline Audit */}
+          <div className="border border-stone-200 rounded-lg p-3.5 bg-stone-50/70 space-y-1.5">
+            <div className="flex items-center gap-1.5 text-xs font-bold text-[#222222]">
+              <Database className="w-4 h-4 text-[#205d39]" />
+              Imagens Inline no Firestore
+            </div>
+            <p className="text-lg font-extrabold text-[#222222] tabular-nums">
+              {formatBytes(firestoreInlineAudit.totalBytes)}
+            </p>
+            <p className="text-[11px] text-stone-600 tabular-nums">
+              ~{firestoreInlineAudit.readUnits} unid. leitura · ~{firestoreInlineAudit.writeUnits} unid. gravação por carga
+            </p>
+            <p className="text-[11px] text-stone-500">
+              Notícias: {formatBytes(firestoreInlineAudit.newsBytes)} · Anunciantes:{' '}
+              {formatBytes(firestoreInlineAudit.companyBytes)} · Outros:{' '}
+              {formatBytes(firestoreInlineAudit.otherBytes)}
+            </p>
+            {(firestoreInlineAudit.heavyCount > 0 ||
+              firestoreInlineAudit.duplicateMediaDocs.length > 0) && (
+              <p className="text-[11px] font-semibold text-amber-700">
+                {firestoreInlineAudit.heavyCount} registro(s) pesado(s)
+                {firestoreInlineAudit.duplicateMediaDocs.length > 0
+                  ? ` + ${firestoreInlineAudit.duplicateMediaDocs.length} duplicata(s) de mídia`
+                  : ''}{' '}
+                pronto(s) para comprimir.
+              </p>
+            )}
+          </div>
+
+          {/* Vercel Blob Gzip Compression */}
+          <div className="border border-stone-200 rounded-lg p-3.5 bg-stone-50/70 space-y-1.5">
+            <div className="flex items-center gap-1.5 text-xs font-bold text-[#222222]">
+              <HardDrive className="w-4 h-4 text-[#006a4f]" />
+              Backup Compactado Vercel (Gzip)
+            </div>
+            <p className="text-lg font-extrabold text-[#222222] tabular-nums">
+              {storageStats && storageStats.portalSyncCompressedBytes > 0
+                ? formatBytes(storageStats.portalSyncCompressedBytes)
+                : '0 KB'}
+              {storageStats && storageStats.compressionSavingsPct > 0 && (
+                <span className="ml-2 text-xs font-bold text-[#205d39]">
+                  -{storageStats.compressionSavingsPct}%
+                </span>
+              )}
+            </p>
+            <p className="text-[11px] text-stone-600 tabular-nums">
+              Original JSON:{' '}
+              {storageStats ? formatBytes(storageStats.portalSyncRawBytes) : '0 KB'} → Arquivo{' '}
+              <code className="font-mono">.json.gz</code>
+            </p>
+            <p className="text-[11px] text-stone-500">
+              {storageStats?.blobConfigured
+                ? `Vercel Blob ativo${storageStats.storeId ? ` (${storageStats.storeId})` : ''} · ${storageStats.blobFileCount} arquivo(s) · ${formatBytes(storageStats.blobTotalBytes)}`
+                : 'Configure BLOB_READ_WRITE_TOKEN na Vercel para tirar imagens pesadas do Firestore.'}
+            </p>
+          </div>
+
+          {/* Active Protections */}
+          <div className="border border-stone-200 rounded-lg p-3.5 bg-stone-50/70 space-y-1.5">
+            <div className="flex items-center gap-1.5 text-xs font-bold text-[#222222]">
+              <CheckCircle2 className="w-4 h-4 text-[#205d39]" />
+              Proteções Ativas
+            </div>
+            <ul className="text-[11px] text-stone-700 space-y-1">
+              <li>• Imagens em WebP/JPEG com teto adaptativo (EXIF removido)</li>
+              <li>• Deduplicação SHA-256 (reutiliza URL se já existir)</li>
+              <li>• Snapshot Gzip nível 9 + ETag / HTTP 304 na Vercel</li>
+              <li>• Cache Edge 24h em fotos compartilhadas (WhatsApp/OG)</li>
+              <li>• Métricas de visita locais (zero gasto no Firestore)</li>
+            </ul>
+          </div>
+        </div>
+
+        {optProgress && (
+          <div className="text-xs text-[#205d39] bg-emerald-50 border border-emerald-200 rounded-lg px-3 py-2 flex items-center gap-2">
+            <Loader2 className="w-3.5 h-3.5 animate-spin shrink-0" />
+            <span>{optProgress}</span>
+          </div>
+        )}
+
+        {optSummary && (
+          <div className="text-xs bg-emerald-50 border border-emerald-200 text-emerald-900 rounded-lg px-4 py-3 space-y-1">
+            <p className="font-bold">
+              Otimização concluída: {optSummary.recordsOptimized} registro(s) comprimido(s)
+              {optSummary.duplicateMediaCleaned > 0
+                ? ` e ${optSummary.duplicateMediaCleaned} duplicata(s) removida(s)`
+                : ''}
+              .
+            </p>
+            {optSummary.savedBytes > 0 ? (
+              <p className="tabular-nums">
+                Antes: {formatBytes(optSummary.beforeBytes)} → Depois:{' '}
+                {formatBytes(optSummary.afterBytes)} · Economia total de{' '}
+                <strong>{formatBytes(optSummary.savedBytes)} (-{optSummary.savedPct}%)</strong> · ~
+                {optSummary.readUnitsSaved} unidade(s) de leitura economizada(s) por visita.
+              </p>
+            ) : (
+              <p>Todos os arquivos verificados já estavam no tamanho mínimo recomendado.</p>
+            )}
+            {optSummary.quotaHit && (
+              <p className="text-amber-800 pt-1">
+                Atenção: a cota diária do Firestore está esgotada hoje (reseta à meia-noite no horário
+                do Pacífico). As alterações ficaram salvas no cache local e no backup Gzip.{' '}
+                <a
+                  href={FIRESTORE_UPGRADE_URL}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="underline font-semibold"
+                >
+                  Aumentar cota no Firebase
+                </a>
+                .
+              </p>
+            )}
+          </div>
+        )}
+
+        {firestoreQuotaExceeded && !optSummary?.quotaHit && (
+          <div className="text-xs text-amber-900 bg-amber-50 border border-amber-200 rounded-lg px-3 py-2 flex flex-wrap items-center justify-between gap-2">
+            <span>
+              Cota diária gratuita do Firestore atingida hoje. O portal segue salvando no backup local/Gzip.
+            </span>
+            <a
+              href={FIRESTORE_UPGRADE_URL}
+              target="_blank"
+              rel="noopener noreferrer"
+              className="underline font-semibold whitespace-nowrap"
+            >
+              Ver plano no Firebase
+            </a>
+          </div>
+        )}
       </div>
 
       {/* Storage Quota Monitor (70% / 85% / 95% Alerts) */}
@@ -172,9 +741,8 @@ export const AdminMediaManager: React.FC<{ storageOnly?: boolean }> = ({ storage
             </span>
           </div>
           <span className="text-xs text-stone-600 tabular-nums">
-            {formatBytes(blobStats?.configured ? blobStats.totalBytes : usedBytes)} utilizados de{' '}
-            {quotaMb} MB configurados ({blobStats?.configured ? blobStats.fileCount : activeMedia.length}{' '}
-            arquivos)
+            {formatBytes(effectiveUsedBytes)} utilizados de {quotaMb} MB configurados (
+            {blobStats?.configured ? blobStats.fileCount : activeMedia.length} arquivos)
           </span>
         </div>
 
@@ -204,7 +772,8 @@ export const AdminMediaManager: React.FC<{ storageOnly?: boolean }> = ({ storage
 
         {blobStats && !blobStats.configured && (
           <p className="text-xs text-stone-500">
-            Configure a variável <code className="font-mono">BLOB_READ_WRITE_TOKEN</code> na Vercel para ativar uploads e medição ao vivo do Vercel Blob.
+            Configure a variável <code className="font-mono">BLOB_READ_WRITE_TOKEN</code> na Vercel
+            para ativar uploads comprimidos via CDN (evita gravar qualquer imagem dentro do Firestore).
           </p>
         )}
       </div>
@@ -231,7 +800,7 @@ export const AdminMediaManager: React.FC<{ storageOnly?: boolean }> = ({ storage
               label="Selecionar fotos, vídeos ou documentos"
               category={uploadCat}
               multiple
-              onUploaded={() => void loadBlobUsage()}
+              onUploaded={() => void loadStorageStats()}
             />
           </div>
 

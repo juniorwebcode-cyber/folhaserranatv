@@ -5,6 +5,7 @@ import crypto from 'crypto';
 import express, { type NextFunction, type Request, type Response } from 'express';
 import fs from 'fs';
 import path from 'path';
+import zlib from 'zlib';
 
 export const apiRouter = express.Router();
 apiRouter.use(express.json({ limit: '16mb' }));
@@ -40,7 +41,9 @@ const SECRET_FILE_PATH = '/tmp/fstv_session_secret.key';
 const CLAIMED_ADMIN_FILE_PATH = '/tmp/fstv_claimed_admin.json';
 const ADMIN_COOKIE_NAME = 'fstv_admin_token';
 const PORTAL_SYNC_BLOB_PATH = 'folha-serrana/portal-sync.json';
+const PORTAL_SYNC_GZ_BLOB_PATH = 'folha-serrana/portal-sync.json.gz';
 const PORTAL_SYNC_FILE_PATH = '/tmp/fstv_portal_sync.json';
+const PORTAL_SYNC_GZ_FILE_PATH = '/tmp/fstv_portal_sync.json.gz';
 const DEFAULT_PORTAL_OG_IMAGE = 'https://i.postimg.cc/VNvw9Fcn/IMG-20261217-WA0051.jpg';
 
 function getSessionSecret(): string {
@@ -84,19 +87,98 @@ interface ClaimedAdminStore {
   updatedAt: string;
 }
 
-let claimedAdminMemory: ClaimedAdminStore | null = null;
-let portalSyncMemory: { updatedAt: string; slices: Record<string, unknown> } | null = null;
+interface PortalSyncPayload {
+  updatedAt: string;
+  slices: Record<string, unknown>;
+}
 
-function readPortalSyncFile(): { updatedAt: string; slices: Record<string, unknown> } | null {
+let claimedAdminMemory: ClaimedAdminStore | null = null;
+let portalSyncMemory: PortalSyncPayload | null = null;
+let portalSyncLoadedAt = 0;
+let lastPortalSyncHash = '';
+let lastPortalSyncRawBytes = 0;
+let lastPortalSyncGzBytes = 0;
+let cachedPortalSyncJsonBuf: Buffer | null = null;
+let cachedPortalSyncGzBuf: Buffer | null = null;
+let cachedPortalSyncEtag = '';
+let cachedPortalSyncCacheKey = '';
+
+function isGzipBuffer(buf: Buffer): boolean {
+  return buf.length >= 2 && buf[0] === 0x1f && buf[1] === 0x8b;
+}
+
+function compactSlicesForSync(slices: Record<string, unknown>): Record<string, unknown> {
+  const next: Record<string, unknown> = { ...slices };
+  // Never duplicate large inline base64 images inside the media catalog snapshot
+  if (Array.isArray(next.media)) {
+    next.media = (next.media as Array<Record<string, unknown>>)
+      .filter((m) => m && typeof m === 'object')
+      .map((m) => {
+        const url = typeof m.url === 'string' ? m.url : '';
+        if (url.startsWith('data:')) {
+          return null;
+        }
+        return m;
+      })
+      .filter(Boolean);
+  }
+  return next;
+}
+
+function refreshPortalSyncCaches(payload: PortalSyncPayload, precomputedRaw?: Buffer, precomputedGz?: Buffer): void {
+  const rawBuf = precomputedRaw || Buffer.from(JSON.stringify(payload), 'utf8');
+  const slicesBuf = Buffer.from(JSON.stringify(payload.slices || {}), 'utf8');
+  const hash = crypto.createHash('sha256').update(slicesBuf).digest('hex');
+  lastPortalSyncHash = hash;
+  lastPortalSyncRawBytes = rawBuf.length;
+
+  // Public cached payload exposes only approved comments; admins receive full queue on /portal-sync
+  const publicSlices: Record<string, unknown> = { ...(payload.slices || {}) };
+  if (Array.isArray(publicSlices.comments)) {
+    publicSlices.comments = (publicSlices.comments as Array<Record<string, unknown>>).filter(
+      (c) => c && c.status === 'approved'
+    );
+  }
+  const responseBuf = Buffer.from(
+    JSON.stringify({
+      configured: Boolean(process.env.BLOB_READ_WRITE_TOKEN),
+      updatedAt: payload.updatedAt,
+      slices: publicSlices,
+    }),
+    'utf8'
+  );
+  cachedPortalSyncJsonBuf = responseBuf;
+  cachedPortalSyncGzBuf = responseBuf.length > 1024 ? zlib.gzipSync(responseBuf, { level: 6 }) : null;
+  lastPortalSyncGzBytes = precomputedGz ? precomputedGz.length : zlib.gzipSync(rawBuf, { level: 9 }).length;
+  cachedPortalSyncEtag = `"fstv-${hash.slice(0, 16)}"`;
+  cachedPortalSyncCacheKey = `${Boolean(process.env.BLOB_READ_WRITE_TOKEN)}:${payload.updatedAt}`;
+}
+
+function parsePortalSyncBuffer(buf: Buffer): PortalSyncPayload | null {
+  try {
+    const jsonBuf = isGzipBuffer(buf) ? zlib.gunzipSync(buf) : buf;
+    const parsed = JSON.parse(jsonBuf.toString('utf8')) as PortalSyncPayload;
+    if (parsed && typeof parsed.slices === 'object') {
+      portalSyncMemory = parsed;
+      refreshPortalSyncCaches(parsed, jsonBuf, isGzipBuffer(buf) ? buf : undefined);
+      return parsed;
+    }
+  } catch {
+    // ignore corrupt snapshot
+  }
+  return null;
+}
+
+function readPortalSyncFile(): PortalSyncPayload | null {
   if (portalSyncMemory) return portalSyncMemory;
   try {
+    if (fs.existsSync(PORTAL_SYNC_GZ_FILE_PATH)) {
+      const parsed = parsePortalSyncBuffer(fs.readFileSync(PORTAL_SYNC_GZ_FILE_PATH));
+      if (parsed) return parsed;
+    }
     if (fs.existsSync(PORTAL_SYNC_FILE_PATH)) {
-      const raw = fs.readFileSync(PORTAL_SYNC_FILE_PATH, 'utf8');
-      const parsed = JSON.parse(raw) as { updatedAt: string; slices: Record<string, unknown> };
-      if (parsed && typeof parsed.slices === 'object') {
-        portalSyncMemory = parsed;
-        return parsed;
-      }
+      const parsed = parsePortalSyncBuffer(fs.readFileSync(PORTAL_SYNC_FILE_PATH));
+      if (parsed) return parsed;
     }
   } catch {
     // ignore read error on ephemeral fs
@@ -104,13 +186,27 @@ function readPortalSyncFile(): { updatedAt: string; slices: Record<string, unkno
   return null;
 }
 
-function writePortalSyncFile(payload: { updatedAt: string; slices: Record<string, unknown> }): void {
+function writePortalSyncFile(payload: PortalSyncPayload, rawBuf?: Buffer, gzBuf?: Buffer): {
+  rawBytes: number;
+  compressedBytes: number;
+  hash: string;
+} {
   portalSyncMemory = payload;
+  portalSyncLoadedAt = Date.now();
+  const actualRaw = rawBuf || Buffer.from(JSON.stringify(payload), 'utf8');
+  const actualGz = gzBuf || zlib.gzipSync(actualRaw, { level: 9 });
+  const hash = crypto.createHash('sha256').update(actualRaw).digest('hex');
+  refreshPortalSyncCaches(payload, actualRaw, actualGz);
   try {
-    fs.writeFileSync(PORTAL_SYNC_FILE_PATH, JSON.stringify(payload), { mode: 0o600 });
+    fs.writeFileSync(PORTAL_SYNC_GZ_FILE_PATH, actualGz, { mode: 0o600 });
+    // Remove legacy uncompressed snapshot file to reclaim ephemeral /tmp space
+    if (fs.existsSync(PORTAL_SYNC_FILE_PATH)) {
+      fs.unlinkSync(PORTAL_SYNC_FILE_PATH);
+    }
   } catch {
     // fallback safely to memory if fs is read-only
   }
+  return { rawBytes: actualRaw.length, compressedBytes: actualGz.length, hash };
 }
 
 function readClaimedAdmin(): ClaimedAdminStore | null {
@@ -496,6 +592,7 @@ apiRouter.get('/health', (_req: Request, res: Response) => {
     portal: 'Folha Serrana TV',
     aiMode: getGeminiClient() ? 'gemini_with_public_free_failover' : 'public_free_ai_zero_key',
     youtubeMode: process.env.YOUTUBE_API_KEY ? 'youtube_api_with_rss_fallback' : 'youtube_rss_zero_key',
+    blobConfigured: Boolean(process.env.BLOB_READ_WRITE_TOKEN),
     timestamp: new Date().toISOString(),
   });
 });
@@ -681,76 +778,224 @@ apiRouter.post('/admin/auth/change-password', requireAdminAuth, (req: Authentica
 // SERVER PORTAL SYNC (WORKS WITH VERCEL BLOB WHEN CONFIGURED + MEMORY CACHE)
 // ============================================================================
 
-async function getPortalSyncSnapshot(): Promise<{
-  updatedAt: string | null;
-  slices: Record<string, unknown>;
-} | null> {
-  const cached = readPortalSyncFile();
-  if (cached) return cached;
-  if (process.env.BLOB_READ_WRITE_TOKEN) {
+async function getPortalSyncSnapshot(options?: {
+  forceFresh?: boolean;
+  maxAgeMs?: number;
+}): Promise<PortalSyncPayload | null> {
+  const forceFresh = Boolean(options?.forceFresh);
+  const maxAgeMs = options?.maxAgeMs ?? 10_000;
+  const hasBlobToken = Boolean(process.env.BLOB_READ_WRITE_TOKEN);
+
+  if (
+    !forceFresh &&
+    portalSyncMemory &&
+    (!hasBlobToken || Date.now() - portalSyncLoadedAt < maxAgeMs)
+  ) {
+    return portalSyncMemory;
+  }
+
+  if (hasBlobToken) {
+    const token = process.env.BLOB_READ_WRITE_TOKEN!;
     try {
-      const listing = await list({ prefix: PORTAL_SYNC_BLOB_PATH, limit: 5 });
-      const exact =
-        listing.blobs.find((b) => b.pathname === PORTAL_SYNC_BLOB_PATH) || listing.blobs[0];
-      if (exact?.url) {
-        const blobRes = await fetch(exact.url, { signal: AbortSignal.timeout(5000) });
+      // Try gzipped snapshot first (70-85% smaller bandwidth & Blob storage)
+      const gzListing = await list({
+        prefix: PORTAL_SYNC_GZ_BLOB_PATH,
+        limit: 5,
+        token,
+      });
+      const gzBlob =
+        gzListing.blobs.find((b) => b.pathname === PORTAL_SYNC_GZ_BLOB_PATH) || gzListing.blobs[0];
+      if (gzBlob?.url) {
+        const uploadedStamp = gzBlob.uploadedAt ? new Date(gzBlob.uploadedAt).getTime() : 0;
+        const bustUrl = `${gzBlob.url}${gzBlob.url.includes('?') ? '&' : '?'}u=${uploadedStamp}&t=${Date.now()}`;
+        const blobRes = await fetch(bustUrl, {
+          cache: 'no-store',
+          headers: { 'Cache-Control': 'no-cache' },
+          signal: AbortSignal.timeout(8000),
+        });
         if (blobRes.ok) {
-          const parsed = (await blobRes.json()) as {
-            updatedAt: string;
-            slices: Record<string, unknown>;
-          };
-          if (parsed && typeof parsed.slices === 'object') {
+          const buf = Buffer.from(await blobRes.arrayBuffer());
+          const parsed = parsePortalSyncBuffer(buf);
+          if (parsed) {
+            portalSyncLoadedAt = Date.now();
+            try {
+              fs.writeFileSync(
+                PORTAL_SYNC_GZ_FILE_PATH,
+                isGzipBuffer(buf) ? buf : zlib.gzipSync(buf, { level: 9 }),
+                { mode: 0o600 }
+              );
+            } catch {
+              // ignore /tmp write failure
+            }
+            return parsed;
+          }
+        }
+      }
+
+      // Backward-compatible fallback for legacy uncompressed portal-sync.json
+      const legacyListing = await list({
+        prefix: PORTAL_SYNC_BLOB_PATH,
+        limit: 5,
+        token,
+      });
+      const legacyBlob =
+        legacyListing.blobs.find((b) => b.pathname === PORTAL_SYNC_BLOB_PATH) || legacyListing.blobs[0];
+      if (legacyBlob?.url) {
+        const uploadedStamp = legacyBlob.uploadedAt ? new Date(legacyBlob.uploadedAt).getTime() : 0;
+        const bustUrl = `${legacyBlob.url}${legacyBlob.url.includes('?') ? '&' : '?'}u=${uploadedStamp}&t=${Date.now()}`;
+        const blobRes = await fetch(bustUrl, {
+          cache: 'no-store',
+          headers: { 'Cache-Control': 'no-cache' },
+          signal: AbortSignal.timeout(8000),
+        });
+        if (blobRes.ok) {
+          const buf = Buffer.from(await blobRes.arrayBuffer());
+          const parsed = parsePortalSyncBuffer(buf);
+          if (parsed) {
             writePortalSyncFile(parsed);
             return parsed;
           }
         }
       }
     } catch {
-      // ignore blob read errors
+      // fall through to memory/local fallback only on transient network failure
     }
   }
-  return null;
+
+  return readPortalSyncFile();
 }
 
 async function savePortalSyncSnapshot(slices: Record<string, unknown>): Promise<{
   persistedToBlob: boolean;
+  blobError?: string;
   updatedAt: string;
+  rawBytes: number;
+  compressedBytes: number;
+  ratioPct: number;
+  skippedUnchanged: boolean;
 }> {
-  const nextPayload = {
+  const compacted = compactSlicesForSync(slices);
+  const contentOnlyBuf = Buffer.from(JSON.stringify(compacted), 'utf8');
+  const contentHash = crypto.createHash('sha256').update(contentOnlyBuf).digest('hex');
+
+  // Skip redundant writes when content did not change (saves Vercel Blob Class A writes!)
+  if (portalSyncMemory && lastPortalSyncHash && contentHash === lastPortalSyncHash) {
+    const ratioPct =
+      lastPortalSyncRawBytes > 0
+        ? Math.max(0, Math.round((1 - lastPortalSyncGzBytes / lastPortalSyncRawBytes) * 100))
+        : 0;
+    return {
+      persistedToBlob: Boolean(process.env.BLOB_READ_WRITE_TOKEN),
+      updatedAt: portalSyncMemory.updatedAt,
+      rawBytes: lastPortalSyncRawBytes,
+      compressedBytes: lastPortalSyncGzBytes,
+      ratioPct,
+      skippedUnchanged: true,
+    };
+  }
+
+  const nextPayload: PortalSyncPayload = {
     updatedAt: new Date().toISOString(),
-    slices,
+    slices: compacted,
   };
-  writePortalSyncFile(nextPayload);
+  const rawBuf = Buffer.from(JSON.stringify(nextPayload), 'utf8');
+  const gzBuf = zlib.gzipSync(rawBuf, { level: 9 });
+  writePortalSyncFile(nextPayload, rawBuf, gzBuf);
+  lastPortalSyncHash = contentHash;
 
   let persistedToBlob = false;
+  let blobError: string | undefined;
   if (process.env.BLOB_READ_WRITE_TOKEN) {
     try {
-      await put(PORTAL_SYNC_BLOB_PATH, JSON.stringify(nextPayload), {
+      await put(PORTAL_SYNC_GZ_BLOB_PATH, gzBuf, {
+        token: process.env.BLOB_READ_WRITE_TOKEN,
         access: 'public',
         addRandomSuffix: false,
         allowOverwrite: true,
-        contentType: 'application/json',
+        contentType: 'application/gzip',
+        cacheControlMaxAge: 0,
       });
       persistedToBlob = true;
-    } catch {
+      portalSyncLoadedAt = Date.now();
+    } catch (err) {
       persistedToBlob = false;
+      blobError = err instanceof Error ? err.message : 'Falha ao gravar no Vercel Blob.';
     }
+  } else {
+    blobError = 'BLOB_READ_WRITE_TOKEN não está configurado neste ambiente.';
   }
-  return { persistedToBlob, updatedAt: nextPayload.updatedAt };
+  const ratioPct =
+    rawBuf.length > 0 ? Math.max(0, Math.round((1 - gzBuf.length / rawBuf.length) * 100)) : 0;
+  return {
+    persistedToBlob,
+    ...(blobError ? { blobError } : {}),
+    updatedAt: nextPayload.updatedAt,
+    rawBytes: rawBuf.length,
+    compressedBytes: gzBuf.length,
+    ratioPct,
+    skippedUnchanged: false,
+  };
 }
 
-apiRouter.get('/portal-sync', async (_req: Request, res: Response) => {
-  res.setHeader('Cache-Control', 'no-store');
-  const snapshot = await getPortalSyncSnapshot();
-  if (snapshot) {
-    res.json({ configured: Boolean(process.env.BLOB_READ_WRITE_TOKEN), ...snapshot });
+apiRouter.get('/portal-sync', async (req: Request, res: Response) => {
+  const forceFresh = req.query.fresh === '1';
+  const snapshot = await getPortalSyncSnapshot({ forceFresh, maxAgeMs: 10_000 });
+  if (!snapshot) {
+    res.setHeader('Cache-Control', 'no-cache, no-store, must-revalidate');
+    res.json({
+      configured: Boolean(process.env.BLOB_READ_WRITE_TOKEN),
+      updatedAt: null,
+      slices: {},
+    });
     return;
   }
-  res.json({
-    configured: Boolean(process.env.BLOB_READ_WRITE_TOKEN),
-    updatedAt: null,
-    slices: {},
-  });
+
+  // Authenticated admins receive the complete moderation queue (pending/approved/rejected)
+  const authHeader = req.headers.authorization;
+  const bearerToken = authHeader?.startsWith('Bearer ') ? authHeader.slice(7).trim() : '';
+  const cookieToken = !bearerToken
+    ? parseCookieHeader(req.headers.cookie, ADMIN_COOKIE_NAME) || ''
+    : '';
+  const token = bearerToken || cookieToken;
+  const isAdminSession = token ? Boolean(await verifyAnyAdminBearer(token)) : false;
+
+  if (isAdminSession) {
+    res.setHeader('Cache-Control', 'no-store');
+    res.setHeader('Vary', 'Authorization, Cookie');
+    res.json({
+      configured: Boolean(process.env.BLOB_READ_WRITE_TOKEN),
+      ...snapshot,
+    });
+    return;
+  }
+
+  const expectedKey = `${Boolean(process.env.BLOB_READ_WRITE_TOKEN)}:${snapshot.updatedAt}`;
+  if (!cachedPortalSyncJsonBuf || cachedPortalSyncCacheKey !== expectedKey) {
+    refreshPortalSyncCaches(snapshot);
+  }
+
+  res.setHeader('Cache-Control', 'no-cache, must-revalidate');
+  res.setHeader('Vary', 'Accept-Encoding, Authorization, Cookie');
+  if (cachedPortalSyncEtag) {
+    res.setHeader('ETag', cachedPortalSyncEtag);
+    if (req.headers['if-none-match'] === cachedPortalSyncEtag) {
+      res.status(304).end();
+      return;
+    }
+  }
+
+  const acceptEncoding = String(req.headers['accept-encoding'] || '');
+  if (cachedPortalSyncGzBuf && acceptEncoding.includes('gzip')) {
+    res.setHeader('Content-Type', 'application/json; charset=utf-8');
+    res.setHeader('Content-Encoding', 'gzip');
+    res.setHeader('Content-Length', String(cachedPortalSyncGzBuf.length));
+    res.status(200).send(cachedPortalSyncGzBuf);
+    return;
+  }
+
+  res.setHeader('Content-Type', 'application/json; charset=utf-8');
+  res.setHeader('Content-Length', String(cachedPortalSyncJsonBuf!.length));
+  res.status(200).send(cachedPortalSyncJsonBuf);
 });
 
 apiRouter.post('/portal-sync', requireAdminAuth, async (req: AuthenticatedRequest, res: Response) => {
@@ -760,13 +1005,17 @@ apiRouter.post('/portal-sync', requireAdminAuth, async (req: AuthenticatedReques
     return;
   }
 
-  const existing = await getPortalSyncSnapshot();
+  const existing = await getPortalSyncSnapshot({ forceFresh: true });
   const mergedSlices = {
     ...(existing?.slices || {}),
     ...(slices as Record<string, unknown>),
   };
-  const { persistedToBlob, updatedAt } = await savePortalSyncSnapshot(mergedSlices);
-  res.json({ ok: true, persistedToBlob, updatedAt });
+  const { persistedToBlob, blobError, updatedAt } = await savePortalSyncSnapshot(mergedSlices);
+  if ('news' in (slices as Record<string, unknown>)) {
+    articleShareCache.clear();
+    sitemapSlugsCache = null;
+  }
+  res.json({ ok: true, persistedToBlob, ...(blobError ? { blobError } : {}), updatedAt });
 });
 
 apiRouter.post(
@@ -783,7 +1032,8 @@ apiRouter.post(
       return;
     }
 
-    const existing = await getPortalSyncSnapshot();
+    // ALWAYS read the latest authoritative snapshot directly from Vercel Blob before merging
+    const existing = await getPortalSyncSnapshot({ forceFresh: true });
     const existingSlices = { ...(existing?.slices || {}) };
     const currentList = Array.isArray(existingSlices[stateKey])
       ? ([...(existingSlices[stateKey] as Array<Record<string, unknown>>)])
@@ -813,17 +1063,223 @@ apiRouter.post(
     }
 
     existingSlices[stateKey] = nextList;
+
+    // Maintain durable merged tombstones across all devices and Vercel Lambdas
+    const prevTombstones =
+      existingSlices.__tombstones && typeof existingSlices.__tombstones === 'object'
+        ? ({ ...(existingSlices.__tombstones as Record<string, string[]>) })
+        : {};
     if (tombstones && typeof tombstones === 'object') {
-      existingSlices.__tombstones = tombstones;
+      for (const [k, ids] of Object.entries(tombstones as Record<string, unknown>)) {
+        if (Array.isArray(ids)) {
+          prevTombstones[k] = Array.from(new Set([...(prevTombstones[k] || []), ...ids.map(String)]));
+        }
+      }
     }
+    if (action === 'upsert' && Array.isArray(prevTombstones[stateKey])) {
+      prevTombstones[stateKey] = prevTombstones[stateKey].filter((t) => t !== targetId);
+    } else if (action === 'delete') {
+      prevTombstones[stateKey] = Array.from(new Set([...(prevTombstones[stateKey] || []), targetId]));
+    }
+    existingSlices.__tombstones = prevTombstones;
+
     if (Array.isArray(seededSlices)) {
-      existingSlices.__seededSlices = seededSlices;
+      const prevSeeded = Array.isArray(existingSlices.__seededSlices)
+        ? (existingSlices.__seededSlices as string[])
+        : [];
+      existingSlices.__seededSlices = Array.from(new Set([...prevSeeded, ...seededSlices.map(String)]));
     }
 
-    const { persistedToBlob, updatedAt } = await savePortalSyncSnapshot(existingSlices);
-    res.json({ ok: true, persistedToBlob, updatedAt });
+    const { persistedToBlob, blobError, updatedAt } = await savePortalSyncSnapshot(existingSlices);
+    if (stateKey === 'news') {
+      articleShareCache.clear();
+      sitemapSlugsCache = null;
+    }
+    res.json({ ok: true, persistedToBlob, ...(blobError ? { blobError } : {}), updatedAt });
   }
 );
+
+// Public rate-limited Voz do Povo backup mirror (stores pending messages in portal-sync / Vercel Blob)
+const vozSubmitHits = new Map<string, { count: number; resetAt: number }>();
+
+apiRouter.post('/voz-do-povo', async (req: Request, res: Response) => {
+  const ip = getClientIp(req);
+  const now = Date.now();
+  const hit = vozSubmitHits.get(ip);
+  if (hit && now < hit.resetAt && hit.count >= 20) {
+    res.status(429).json({ error: 'Muitas mensagens enviadas em sequência. Aguarde alguns minutos.' });
+    return;
+  }
+  if (!hit || now >= hit.resetAt) {
+    vozSubmitHits.set(ip, { count: 1, resetAt: now + 10 * 60 * 1000 });
+  } else {
+    hit.count += 1;
+  }
+
+  const body = (req.body || {}) as Record<string, unknown>;
+  const rawId = typeof body.id === 'string' ? body.id.trim() : '';
+  const safeId = /^[a-zA-Z0-9_-]{1,128}$/.test(rawId)
+    ? rawId
+    : `voz-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`;
+  const authorName = String(body.authorName || 'Morador(a) de Iracema').trim().slice(0, 100);
+  const content = String(body.content || '').trim().slice(0, 1000);
+  const allowedTypes = new Set(['Comentário', 'Elogio', 'Denúncia', 'Sugestão', 'Flagrante', 'Relato']);
+  const messageType = allowedTypes.has(String(body.messageType || ''))
+    ? String(body.messageType)
+    : 'Relato';
+  const mediaName =
+    typeof body.mediaName === 'string' && body.mediaName.trim()
+      ? body.mediaName.trim().slice(0, 180)
+      : undefined;
+  const mediaUrl =
+    typeof body.mediaUrl === 'string' &&
+    body.mediaUrl.length > 0 &&
+    body.mediaUrl.length <= 50000 &&
+    (/^(https?:\/\/|data:image\/)/i.test(body.mediaUrl.trim()))
+      ? body.mediaUrl.trim()
+      : undefined;
+
+  if (authorName.length < 2 || content.length < 2) {
+    res.status(400).json({ error: 'Escreva uma mensagem válida (mínimo 2 caracteres).' });
+    return;
+  }
+
+  const createdAt =
+    typeof body.createdAt === 'string' && body.createdAt.length >= 4 && body.createdAt.length <= 40
+      ? body.createdAt
+      : new Date().toISOString();
+
+  const entry: Record<string, unknown> = {
+    id: safeId,
+    newsId: 'voz-do-povo',
+    authorName,
+    messageType,
+    content,
+    ...(mediaName ? { mediaName } : {}),
+    ...(mediaUrl ? { mediaUrl } : {}),
+    status: 'pending',
+    createdAt,
+  };
+
+  const existing = await getPortalSyncSnapshot({ forceFresh: true });
+  const existingSlices = { ...(existing?.slices || {}) };
+  const currentComments = Array.isArray(existingSlices.comments)
+    ? ([...(existingSlices.comments as Array<Record<string, unknown>>)])
+    : [];
+  const filtered = currentComments.filter((c) => String(c?.id || '') !== safeId);
+  existingSlices.comments = [entry, ...filtered].slice(0, 500);
+
+  const { persistedToBlob, blobError, updatedAt } = await savePortalSyncSnapshot(existingSlices);
+  res.json({ ok: true, item: entry, persistedToBlob, ...(blobError ? { blobError } : {}), updatedAt });
+});
+
+// Public rate-limited Vercel Blob client upload for A Voz do Povo (photos, videos, audio, PDFs)
+const VOZ_UPLOAD_MIME_TYPES = [
+  'image/jpeg',
+  'image/png',
+  'image/webp',
+  'image/avif',
+  'image/gif',
+  'video/mp4',
+  'video/webm',
+  'video/quicktime',
+  'audio/mpeg',
+  'audio/mp4',
+  'audio/x-m4a',
+  'audio/ogg',
+  'audio/wav',
+  'audio/webm',
+  'audio/aac',
+  'application/pdf',
+];
+
+const VOZ_BLOCKED_EXTENSIONS = new Set([
+  'html',
+  'htm',
+  'svg',
+  'js',
+  'mjs',
+  'cjs',
+  'ts',
+  'tsx',
+  'php',
+  'py',
+  'sh',
+  'exe',
+  'bat',
+  'cmd',
+  'ps1',
+  'msi',
+  'jar',
+]);
+
+const vozUploadHits = new Map<string, { count: number; resetAt: number }>();
+
+apiRouter.post('/voz-do-povo/upload', async (req: Request, res: Response) => {
+  if (!process.env.BLOB_READ_WRITE_TOKEN) {
+    res.status(503).json({
+      code: 'BLOB_TOKEN_MISSING',
+      error: 'Armazenamento de anexos em nuvem não configurado no servidor.',
+    });
+    return;
+  }
+
+  const ip = getClientIp(req);
+  const now = Date.now();
+  const hit = vozUploadHits.get(ip);
+  if (hit && now < hit.resetAt && hit.count >= 25) {
+    res.status(429).json({
+      error: 'Muitos anexos enviados em sequência. Aguarde alguns minutos e tente novamente.',
+    });
+    return;
+  }
+  if (!hit || now >= hit.resetAt) {
+    vozUploadHits.set(ip, { count: 1, resetAt: now + 15 * 60 * 1000 });
+  } else {
+    hit.count += 1;
+  }
+
+  const body = req.body as HandleUploadBody;
+
+  try {
+    const jsonResponse = await handleUpload({
+      token: process.env.BLOB_READ_WRITE_TOKEN,
+      body,
+      request: req,
+      onBeforeGenerateToken: async (pathname) => {
+        const safePath = pathname.replace(/[^a-zA-Z0-9._\-/]/g, '-');
+        if (!safePath.startsWith('folha-serrana/voz-do-povo/')) {
+          throw new Error('Pasta de envio inválida para A Voz do Povo.');
+        }
+        const dotIdx = safePath.lastIndexOf('.');
+        const ext = dotIdx >= 0 ? safePath.slice(dotIdx + 1).toLowerCase() : '';
+        if (ext && VOZ_BLOCKED_EXTENSIONS.has(ext)) {
+          throw new Error('Tipo de arquivo não permitido por segurança.');
+        }
+
+        return {
+          allowedContentTypes: VOZ_UPLOAD_MIME_TYPES,
+          maximumSizeInBytes: 25 * 1024 * 1024,
+          addRandomSuffix: true,
+          cacheControlMaxAge: 31536000,
+          tokenPayload: JSON.stringify({
+            source: 'voz-do-povo',
+            uploadedAt: new Date().toISOString(),
+          }),
+        };
+      },
+      onUploadCompleted: async () => {
+        // Record metadata is submitted to /api/voz-do-povo and Firestore with status: 'pending'
+      },
+    });
+
+    res.json(jsonResponse);
+  } catch (error) {
+    res.status(400).json({
+      error: error instanceof Error ? error.message : 'Falha ao autorizar o envio do anexo.',
+    });
+  }
+});
 
 // ============================================================================
 // PUBLIC ZERO-KEY AI & GEMINI EDITORIAL / RESUME ASSISTANT
@@ -1043,6 +1499,7 @@ apiRouter.post('/blob/upload', async (req: Request, res: Response) => {
 
   try {
     const jsonResponse = await handleUpload({
+      token: process.env.BLOB_READ_WRITE_TOKEN,
       body,
       request: req,
       onBeforeGenerateToken: async (pathname, clientPayload) => {
@@ -1062,7 +1519,10 @@ apiRouter.post('/blob/upload', async (req: Request, res: Response) => {
 
         return {
           allowedContentTypes: ALLOWED_BLOB_MIME_TYPES,
-          maximumSizeInBytes: 50 * 1024 * 1024,
+          maximumSizeInBytes: 25 * 1024 * 1024,
+          addRandomSuffix: false,
+          allowOverwrite: true,
+          cacheControlMaxAge: 31536000,
           tokenPayload: JSON.stringify({
             uploadedBy: session.email,
             clientPayload: clientPayload || '',
@@ -1098,6 +1558,7 @@ apiRouter.get('/blob/usage', requireAdminAuth, async (_req: AuthenticatedRequest
     const totalBytes = result.blobs.reduce((acc, item) => acc + item.size, 0);
     res.json({
       configured: true,
+      storeId: process.env.BLOB_STORE_ID || null,
       totalBytes,
       fileCount: result.blobs.length,
       blobs: result.blobs.map((b) => ({
@@ -1114,14 +1575,60 @@ apiRouter.get('/blob/usage', requireAdminAuth, async (_req: AuthenticatedRequest
   }
 });
 
+apiRouter.get('/storage/stats', requireAdminAuth, async (_req: AuthenticatedRequest, res: Response) => {
+  const snapshot = await getPortalSyncSnapshot();
+  if (snapshot && lastPortalSyncRawBytes === 0) {
+    refreshPortalSyncCaches(snapshot);
+  }
+
+  let blobTotalBytes = 0;
+  let blobFileCount = 0;
+  const blobConfigured = Boolean(process.env.BLOB_READ_WRITE_TOKEN);
+  if (blobConfigured) {
+    try {
+      const result = await list({ prefix: 'folha-serrana/', limit: 500 });
+      blobTotalBytes = result.blobs.reduce((acc, item) => acc + item.size, 0);
+      blobFileCount = result.blobs.length;
+    } catch {
+      // keep zeroed live blob stats on transient API failure
+    }
+  }
+
+  const ratioPct =
+    lastPortalSyncRawBytes > 0
+      ? Math.max(0, Math.round((1 - lastPortalSyncGzBytes / lastPortalSyncRawBytes) * 100))
+      : 0;
+
+  res.json({
+    blobConfigured,
+    storeId: process.env.BLOB_STORE_ID || null,
+    blobTotalBytes,
+    blobFileCount,
+    blobPath: PORTAL_SYNC_GZ_BLOB_PATH,
+    portalSyncRawBytes: lastPortalSyncRawBytes,
+    portalSyncCompressedBytes: lastPortalSyncGzBytes,
+    compressionSavingsPct: ratioPct,
+    portalSyncUpdatedAt: snapshot?.updatedAt || null,
+  });
+});
+
 apiRouter.post('/blob/delete', requireAdminAuth, async (req: AuthenticatedRequest, res: Response) => {
   if (!process.env.BLOB_READ_WRITE_TOKEN) {
     res.status(503).json({ error: 'BLOB_READ_WRITE_TOKEN não configurado.' });
     return;
   }
   const { url } = req.body || {};
-  if (typeof url !== 'string' || !url.startsWith('https://')) {
-    res.status(400).json({ error: 'URL do arquivo inválida.' });
+  let validBlobUrl = false;
+  if (typeof url === 'string' && url.startsWith('https://')) {
+    try {
+      const parsed = new URL(url);
+      validBlobUrl = parsed.hostname.endsWith('.blob.vercel-storage.com');
+    } catch {
+      validBlobUrl = false;
+    }
+  }
+  if (!validBlobUrl) {
+    res.status(400).json({ error: 'URL do arquivo Vercel Blob inválida.' });
     return;
   }
   try {
@@ -1581,9 +2088,19 @@ function toMsSafe(iso?: string): number {
   return Number.isFinite(ms) ? ms : 0;
 }
 
+const articleShareCache = new Map<string, { article: ShareableArticle | null; expiresAt: number }>();
+let sitemapSlugsCache: { items: Array<{ slug: string; updatedAt?: string }>; expiresAt: number } | null = null;
+const ARTICLE_SHARE_CACHE_TTL_MS = 5 * 60 * 1000;
+const SITEMAP_CACHE_TTL_MS = 15 * 60 * 1000;
+
 async function findPublishedArticleBySlug(slug: string): Promise<ShareableArticle | null> {
   const cleanSlug = decodeURIComponent(slug || '').trim();
   if (!cleanSlug) return null;
+
+  const cached = articleShareCache.get(cleanSlug);
+  if (cached && Date.now() < cached.expiresAt) {
+    return cached.article;
+  }
 
   let firestoreArticle: ShareableArticle | null = null;
   try {
@@ -1679,15 +2196,28 @@ async function findPublishedArticleBySlug(slug: string): Promise<ShareableArticl
     // ignore sync read error
   }
 
-  if (firestoreArticle && syncArticle) {
-    const fsTime = toMsSafe(firestoreArticle.updatedAt) || toMsSafe(firestoreArticle.publishedAt);
-    const syncTime = toMsSafe(syncArticle.updatedAt) || toMsSafe(syncArticle.publishedAt);
-    return syncTime > fsTime ? syncArticle : firestoreArticle;
+  const resolved =
+    firestoreArticle && syncArticle
+      ? (toMsSafe(syncArticle.updatedAt) || toMsSafe(syncArticle.publishedAt)) >
+        (toMsSafe(firestoreArticle.updatedAt) || toMsSafe(firestoreArticle.publishedAt))
+        ? syncArticle
+        : firestoreArticle
+      : firestoreArticle || syncArticle;
+
+  if (resolved) {
+    if (articleShareCache.size > 150) articleShareCache.clear();
+    articleShareCache.set(cleanSlug, {
+      article: resolved,
+      expiresAt: Date.now() + ARTICLE_SHARE_CACHE_TTL_MS,
+    });
   }
-  return firestoreArticle || syncArticle;
+  return resolved;
 }
 
 async function fetchPublishedArticleSlugs(): Promise<Array<{ slug: string; updatedAt?: string }>> {
+  if (sitemapSlugsCache && Date.now() < sitemapSlugsCache.expiresAt) {
+    return sitemapSlugsCache.items;
+  }
   const map = new Map<string, { slug: string; updatedAt?: string }>();
   try {
     const queryUrl = `https://firestore.googleapis.com/v1/projects/${FIREBASE_PROJECT_ID}/databases/${FIRESTORE_DATABASE_ID}/documents:runQuery`;
@@ -1729,7 +2259,11 @@ async function fetchPublishedArticleSlugs(): Promise<Array<{ slug: string; updat
   } catch {
     // fallback safely to static routes
   }
-  return Array.from(map.values());
+  const items = Array.from(map.values());
+  if (items.length > 0) {
+    sitemapSlugsCache = { items, expiresAt: Date.now() + SITEMAP_CACHE_TTL_MS };
+  }
+  return items;
 }
 
 function resolveArticleShareImageUrl(
@@ -1899,7 +2433,7 @@ apiRouter.get('/share/noticia-image/:slug', async (req: Request, res: Response) 
         const buf = Buffer.from(match[2], 'base64');
         res.setHeader('Content-Type', mime);
         res.setHeader('Content-Length', String(buf.length));
-        res.setHeader('Cache-Control', 'public, max-age=300, s-maxage=300');
+        res.setHeader('Cache-Control', 'public, max-age=86400, s-maxage=86400, stale-while-revalidate=604800');
         res.setHeader('Access-Control-Allow-Origin', '*');
         res.status(200).send(buf);
         return;
