@@ -303,7 +303,7 @@ export const AdminNewsEditor: React.FC = () => {
               type="button"
               disabled={saving}
               onClick={() => void handleSave('draft')}
-              className="px-3 py-2 bg-stone-100 hover:bg-stone-200 text-xs font-semibold rounded-lg"
+              className="px-3 py-2 bg-stone-100 hover:bg-stone-200 disabled:opacity-60 disabled:cursor-not-allowed text-xs font-semibold rounded-lg"
             >
               Salvar Rascunho
             </button>
@@ -311,10 +311,14 @@ export const AdminNewsEditor: React.FC = () => {
               type="button"
               disabled={saving}
               onClick={() => void handleSave('published')}
-              className="inline-flex items-center gap-1.5 px-4 py-2 bg-[#006a4f] hover:bg-[#205d39] text-white text-xs font-semibold rounded-lg"
+              className="inline-flex items-center gap-1.5 px-4 py-2 bg-[#006a4f] hover:bg-[#205d39] disabled:opacity-60 disabled:cursor-not-allowed text-white text-xs font-semibold rounded-lg"
             >
-              <Check className="w-3.5 h-3.5" />
-              Publicar Agora
+              {saving ? (
+                <Loader2 className="w-3.5 h-3.5 animate-spin" />
+              ) : (
+                <Check className="w-3.5 h-3.5" />
+              )}
+              {saving ? 'Publicando...' : 'Publicar Agora'}
             </button>
             <button
               type="button"

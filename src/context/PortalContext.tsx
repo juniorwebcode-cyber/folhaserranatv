@@ -6,6 +6,7 @@ import {
   doc,
   getDocs,
   limit,
+  onSnapshot,
   query,
   setDoc,
   where,
@@ -321,8 +322,59 @@ function mergeNewsLists(primary: NewsArticle[], secondary: NewsArticle[]): NewsA
   return sortNewsNewestFirst(merged);
 }
 
+const FSTV_LAST_WRITE_TS_KEY = 'fstv_last_write_ts';
+
+function markPortalJustWrote(): void {
+  try {
+    if (typeof window !== 'undefined') {
+      window.localStorage.setItem(FSTV_LAST_WRITE_TS_KEY, String(Date.now()));
+    }
+  } catch {
+    // ignore storage restrictions
+  }
+}
+
+function shouldForceFreshSync(windowMs = 120_000): boolean {
+  try {
+    if (typeof window === 'undefined') return false;
+    const raw = Number(window.localStorage.getItem(FSTV_LAST_WRITE_TS_KEY) || 0);
+    return raw > 0 && Date.now() - raw < windowMs;
+  } catch {
+    return false;
+  }
+}
+
+function mergeRecordListsByUpdatedAt<T extends { id?: string; updatedAt?: string; createdAt?: string }>(
+  firestoreList: T[],
+  serverBlobList: T[]
+): T[] {
+  const byId = new Map<string, T>();
+  const readTs = (entry: T): number =>
+    parseNewsDateMs(entry.updatedAt) || parseNewsDateMs(entry.createdAt) || 0;
+
+  const upsert = (entry: T, preferOnTie: boolean) => {
+    const id = entry?.id;
+    if (!id) return;
+    const prev = byId.get(id);
+    if (!prev) {
+      byId.set(id, entry);
+      return;
+    }
+    const prevTs = readTs(prev);
+    const nextTs = readTs(entry);
+    if (nextTs > prevTs || (nextTs === prevTs && preferOnTie)) {
+      byId.set(id, entry);
+    }
+  };
+
+  firestoreList.forEach((e) => upsert(e, false));
+  serverBlobList.forEach((e) => upsert(e, true));
+  return Array.from(byId.values());
+}
+
 function mergeCommentLists(primary: CommentItem[], secondary: CommentItem[]): CommentItem[] {
   const byId = new Map<string, CommentItem>();
+  const statusRank = (s?: string) => (s === 'approved' || s === 'rejected' ? 2 : 1);
   const upsert = (item: CommentItem) => {
     const id = item.id || `${item.newsId}-${item.createdAt}-${item.authorName}`;
     if (!id) return;
@@ -331,9 +383,15 @@ function mergeCommentLists(primary: CommentItem[], secondary: CommentItem[]): Co
       return;
     }
     const prev = byId.get(id)!;
-    const prevMs = parseNewsDateMs(prev.createdAt);
-    const nextMs = parseNewsDateMs(item.createdAt);
-    if (nextMs >= prevMs) {
+    const prevMs =
+      parseNewsDateMs((prev as unknown as { updatedAt?: string }).updatedAt) ||
+      parseNewsDateMs(prev.createdAt);
+    const nextMs =
+      parseNewsDateMs((item as unknown as { updatedAt?: string }).updatedAt) ||
+      parseNewsDateMs(item.createdAt);
+    if (nextMs > prevMs) {
+      byId.set(id, item);
+    } else if (nextMs === prevMs && statusRank(item.status) >= statusRank(prev.status)) {
       byId.set(id, item);
     }
   };
@@ -905,35 +963,64 @@ export const PortalProvider: React.FC<{ children: React.ReactNode }> = ({ childr
     []
   );
 
-  const pushServerSyncSlices = useCallback(async (slices: Record<string, unknown>) => {
-    try {
-      const headers: Record<string, string> = { 'Content-Type': 'application/json' };
-      let token = adminTokenRef.current;
-      if (auth.currentUser) {
-        try {
-          token = await auth.currentUser.getIdToken();
-          adminTokenRef.current = token;
-        } catch {
-          // fallback to existing token or cookie
+  const pushServerSyncSlices = useCallback(
+    async (
+      slices: Record<string, unknown>
+    ): Promise<{ ok: boolean; persistedToBlob: boolean; blobError?: string }> => {
+      try {
+        const headers: Record<string, string> = { 'Content-Type': 'application/json' };
+        let token = adminTokenRef.current;
+        if (auth.currentUser) {
+          try {
+            token = await auth.currentUser.getIdToken();
+            adminTokenRef.current = token;
+          } catch {
+            // fallback to existing token or cookie
+          }
         }
+        if (token) {
+          headers.Authorization = `Bearer ${token}`;
+        }
+        const res = await fetch('/api/portal-sync', {
+          method: 'POST',
+          credentials: 'include',
+          headers,
+          body: JSON.stringify({ slices }),
+        });
+        if (!res.ok) {
+          return {
+            ok: false,
+            persistedToBlob: false,
+            blobError: `Servidor respondeu HTTP ${res.status} ao sincronizar.`,
+          };
+        }
+        const data = (await res.json()) as {
+          ok?: boolean;
+          persistedToBlob?: boolean;
+          blobError?: string;
+        };
+        return {
+          ok: Boolean(data.ok),
+          persistedToBlob: Boolean(data.persistedToBlob),
+          ...(data.blobError ? { blobError: data.blobError } : {}),
+        };
+      } catch (err) {
+        return {
+          ok: false,
+          persistedToBlob: false,
+          blobError: err instanceof Error ? err.message : 'Erro de rede ao sincronizar.',
+        };
       }
-      if (token) {
-        headers.Authorization = `Bearer ${token}`;
-      }
-      await fetch('/api/portal-sync', {
-        method: 'POST',
-        credentials: 'include',
-        headers,
-        body: JSON.stringify({ slices }),
-      });
-    } catch {
-      // ignore network errors during background sync
-    }
-  }, []);
+    },
+    []
+  );
 
   const pushServerSyncSlice = useCallback(
-    async (key: keyof PortalState, value: unknown) => {
-      await pushServerSyncSlices({
+    async (
+      key: keyof PortalState,
+      value: unknown
+    ): Promise<{ ok: boolean; persistedToBlob: boolean; blobError?: string }> => {
+      return pushServerSyncSlices({
         [key]: value,
         __tombstones: readDeletedTombstones(),
         __seededSlices: Array.from(readSeededSlices()),
@@ -948,7 +1035,7 @@ export const PortalProvider: React.FC<{ children: React.ReactNode }> = ({ childr
       stateKey: keyof PortalState;
       item?: unknown;
       id?: string;
-    }): Promise<{ ok: boolean; persistedToBlob: boolean; blobError?: string }> => {
+    }): Promise<{ ok: boolean; persistedToBlob: boolean; blobError?: string; item?: unknown }> => {
       try {
         const headers: Record<string, string> = { 'Content-Type': 'application/json' };
         let token = adminTokenRef.current;
@@ -984,11 +1071,13 @@ export const PortalProvider: React.FC<{ children: React.ReactNode }> = ({ childr
           ok?: boolean;
           persistedToBlob?: boolean;
           blobError?: string;
+          item?: unknown;
         };
         return {
           ok: Boolean(data.ok),
           persistedToBlob: Boolean(data.persistedToBlob),
           ...(data.blobError ? { blobError: data.blobError } : {}),
+          ...(data.item !== undefined ? { item: data.item } : {}),
         };
       } catch (err) {
         return {
@@ -1004,6 +1093,7 @@ export const PortalProvider: React.FC<{ children: React.ReactNode }> = ({ childr
   const lastSyncMetaHashRef = useRef<string>('');
   const lastAuditKeyRef = useRef<{ key: string; at: number }>({ key: '', at: 0 });
   const serverSyncedNewsRef = useRef<NewsArticle[]>([]);
+  const serverSyncedSlicesRef = useRef<Record<string, unknown>>({});
   const serverTombstonesRef = useRef<Record<string, string[]>>({});
 
   const persistSyncMetaToFirestore = useCallback(
@@ -1487,9 +1577,35 @@ export const PortalProvider: React.FC<{ children: React.ReactNode }> = ({ childr
           const wasReadOk = catalogFresh || Boolean(sliceReadOk[key]);
           if (!wasReadOk) return current;
 
-          const filtered = filterOutTombstones(docs, key, mergedTombstones);
-          if (filtered.length > 0 || isManagedSlice(key)) {
-            const finalArr = post ? post(filtered) : filtered;
+          const serverSliceRaw = serverSyncedSlicesRef.current[String(key)];
+          const serverSliceTombstones = serverTombstonesRef.current[String(key)] || [];
+          const combinedSliceTombstones: Record<string, string[]> = {
+            ...mergedTombstones,
+            ...(serverSliceTombstones.length
+              ? {
+                  [String(key)]: Array.from(
+                    new Set([...(mergedTombstones[String(key)] || []), ...serverSliceTombstones])
+                  ),
+                }
+              : {}),
+          };
+          const filtered = filterOutTombstones(docs, key, combinedSliceTombstones);
+          const serverList = Array.isArray(serverSliceRaw)
+            ? filterOutTombstones(
+                serverSliceRaw as unknown as T[],
+                key,
+                combinedSliceTombstones
+              )
+            : [];
+          const mergedList =
+            serverList.length > 0
+              ? (mergeRecordListsByUpdatedAt(
+                  filtered as Array<{ id?: string; updatedAt?: string; createdAt?: string }>,
+                  serverList as Array<{ id?: string; updatedAt?: string; createdAt?: string }>
+                ) as unknown as T[])
+              : filtered;
+          if (mergedList.length > 0 || isManagedSlice(key)) {
+            const finalArr = post ? post(mergedList) : mergedList;
             cacheUpdate[key] = finalArr as never;
             return finalArr;
           }
@@ -1792,12 +1908,16 @@ export const PortalProvider: React.FC<{ children: React.ReactNode }> = ({ childr
       })
       .catch(() => {});
 
-    // Pull fresh server/Vercel-Blob sync snapshot (never cached) so published news stay permanently visible online
-    fetch('/api/portal-sync', { credentials: 'include', cache: 'no-store' })
+    // Pull fresh server/Vercel-Blob sync snapshot; immediately use ?fresh=1 for 2 min after any write
+    const syncUrl = shouldForceFreshSync()
+      ? `/api/portal-sync?fresh=1&_=${Date.now()}`
+      : `/api/portal-sync?_=${Date.now()}`;
+    fetch(syncUrl, { credentials: 'include', cache: 'no-store' })
       .then((r) => (r.ok ? r.json() : null))
       .then((data) => {
         if (!active || !data?.slices || typeof data.slices !== 'object') return;
         const rawSlices = data.slices as Record<string, unknown>;
+        serverSyncedSlicesRef.current = { ...rawSlices };
         const serverTombstones =
           rawSlices.__tombstones && typeof rawSlices.__tombstones === 'object'
             ? (rawSlices.__tombstones as Record<string, string[]>)
@@ -1859,15 +1979,38 @@ export const PortalProvider: React.FC<{ children: React.ReactNode }> = ({ childr
                   nextUpdates.comments = mergeCommentLists(incomingComments, prev.comments);
                 }
               } else if (key === 'companies') {
-                nextUpdates.companies = hydrateCompanyDefaults(cleaned as Company[]);
+                const prevCompanies = Array.isArray(prev.companies) ? prev.companies : [];
+                const mergedCompanies = mergeRecordListsByUpdatedAt(
+                  prevCompanies as Array<{ id?: string; updatedAt?: string; createdAt?: string }>,
+                  cleaned as Array<{ id?: string; updatedAt?: string; createdAt?: string }>
+                );
+                nextUpdates.companies = hydrateCompanyDefaults(mergedCompanies as Company[]);
               } else {
-                nextUpdates[key] = cleaned as never;
+                const prevArr = Array.isArray(prev[key])
+                  ? (prev[key] as Array<{ id?: string; updatedAt?: string; createdAt?: string }>)
+                  : [];
+                const mergedArr =
+                  prevArr.length > 0
+                    ? mergeRecordListsByUpdatedAt(
+                        prevArr,
+                        cleaned as Array<{ id?: string; updatedAt?: string; createdAt?: string }>
+                      )
+                    : cleaned;
+                nextUpdates[key] = mergedArr as never;
               }
             } else if (val && typeof val === 'object') {
               if (key === 'settings') {
-                nextUpdates.settings = normalizeSettingsDoc(val as Partial<PortalSettings>);
+                const prevTs = parseNewsDateMs(prev.settings?.updatedAt);
+                const nextTs = parseNewsDateMs((val as Partial<PortalSettings>)?.updatedAt);
+                if (nextTs >= prevTs) {
+                  nextUpdates.settings = normalizeSettingsDoc(val as Partial<PortalSettings>);
+                }
               } else if (key === 'radioSettings') {
-                nextUpdates.radioSettings = val as RadioSettings;
+                const prevTs = parseNewsDateMs(prev.radioSettings?.updatedAt);
+                const nextTs = parseNewsDateMs((val as RadioSettings)?.updatedAt);
+                if (nextTs >= prevTs) {
+                  nextUpdates.radioSettings = val as RadioSettings;
+                }
               }
             }
           }
@@ -1888,6 +2031,71 @@ export const PortalProvider: React.FC<{ children: React.ReactNode }> = ({ childr
       active = false;
     };
   }, [setRadioContextSettings]);
+
+  // Single lightweight real-time Firestore listener for published news (auto-stops on 429 quota exceeded)
+  useEffect(() => {
+    if (quotaExceededRef.current) return;
+    let unsub: (() => void) | null = null;
+    try {
+      const q = query(
+        collection(db, 'news'),
+        where('status', '==', 'published'),
+        limit(100)
+      );
+      unsub = onSnapshot(
+        q,
+        (snapshot) => {
+          const liveDocs = snapshot.docs.map((d) =>
+            normalizeNewsArticle({ id: d.id, ...(d.data() as Record<string, unknown>) })
+          );
+          if (liveDocs.length === 0) return;
+          const localTombstones = readDeletedTombstones();
+          const mergedTombstones: Record<string, string[]> = { ...localTombstones };
+          if (serverTombstonesRef.current.news?.length) {
+            mergedTombstones.news = Array.from(
+              new Set([...(mergedTombstones.news || []), ...serverTombstonesRef.current.news])
+            );
+          }
+          const cleanLive = filterOutTombstones(liveDocs, 'news', mergedTombstones);
+          const cleanBlob = filterOutTombstones(
+            serverSyncedNewsRef.current.map((n) =>
+              normalizeNewsArticle(n as unknown as Record<string, unknown>)
+            ),
+            'news',
+            mergedTombstones
+          );
+          let combined = mergeNewsLists(cleanLive, cleanBlob);
+          if (hasCustomRealNews(combined)) {
+            combined = combined.filter((n) => !n.id || !DEFAULT_SEED_NEWS_IDS.has(n.id));
+          }
+          const sorted = sortNewsNewestFirst(combined);
+          if (sorted.length > 0) {
+            firestoreLiveLoadedRef.current.add('news');
+            setState((prev) => ({ ...prev, news: sorted }));
+            writeFirestoreCacheSlices({ news: sorted }, { newsFetchedAt: Date.now() });
+          }
+        },
+        (err) => {
+          if (isQuotaExceededError(err)) {
+            quotaExceededRef.current = true;
+            setFirestoreQuotaExceeded(true);
+            setLastFirestoreError(
+              'Cota diária gratuita do Firestore atingida no Google Cloud. Notícias carregadas via Vercel Blob.'
+            );
+            if (unsub) {
+              unsub();
+              unsub = null;
+            }
+          }
+        }
+      );
+    } catch {
+      // ignore listener initialization error
+    }
+    return () => {
+      if (unsub) unsub();
+    };
+  }, []);
 
   // Real-time cross-tab sync (BroadcastChannel + localStorage event)
   useEffect(() => {
@@ -2159,20 +2367,26 @@ export const PortalProvider: React.FC<{ children: React.ReactNode }> = ({ childr
     ): Promise<T> => {
       const id =
         item.id || `${collectionName}-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`;
-      const withId = { ...item, id };
-
       const prevState = stateRef.current;
       const prevSlice = prevState[stateKey];
       const list = Array.isArray(prevSlice) ? prevSlice : [];
       const existingItem = list.find((x: any) => x.id === id);
 
+      const candidateWithId = { ...item, id };
       // No-op write guard: skip Firestore & Vercel Blob writes when record did not change
       if (
         existingItem &&
-        stableComparablePayload(existingItem) === stableComparablePayload(withId)
+        stableComparablePayload(existingItem) === stableComparablePayload(candidateWithId)
       ) {
         return existingItem as unknown as T;
       }
+
+      // Always stamp updatedAt so edits deterministically beat older cached copies across devices/Lambdas
+      const withId = {
+        ...item,
+        id,
+        updatedAt: new Date().toISOString(),
+      } as T;
 
       const exists = Boolean(existingItem);
       const rawUpdated = exists
@@ -2190,6 +2404,11 @@ export const PortalProvider: React.FC<{ children: React.ReactNode }> = ({ childr
       const nextTombstones = removeDeletedTombstone(stateKey, id);
       removePendingDelete(collectionName, id);
       const nextSeeded = addSeededSlices([stateKey]);
+
+      const prevServerNews =
+        stateKey === 'news' ? [...serverSyncedNewsRef.current] : [];
+      const prevServerNewsTombstones =
+        stateKey === 'news' ? [...(serverTombstonesRef.current.news || [])] : [];
 
       if (stateKey === 'news') {
         const normalizedSaved = normalizeNewsArticle(withId as unknown as Record<string, unknown>);
@@ -2246,28 +2465,75 @@ export const PortalProvider: React.FC<{ children: React.ReactNode }> = ({ childr
         refreshPendingCounter();
       }
 
-      if (adminTokenRef.current || auth.currentUser) {
+      let finalSavedItem: T = withId;
+      let persistedToBlob = false;
+      let syncErrorMsg: string | undefined;
+      if (adminSession?.email || adminTokenRef.current || auth.currentUser) {
         const syncRes = await pushServerSyncMutation({
           action: 'upsert',
           stateKey,
           item: withId,
         });
+        persistedToBlob = syncRes.persistedToBlob;
+        syncErrorMsg = syncRes.blobError;
         if (syncRes.persistedToBlob) {
+          if (syncRes.item && typeof syncRes.item === 'object') {
+            finalSavedItem = syncRes.item as T;
+            const optimizedList = (
+              Array.isArray(updated)
+                ? (updated as Array<{ id?: string }>).map((x) =>
+                    x?.id === id ? (finalSavedItem as unknown as { id?: string }) : x
+                  )
+                : updated
+            ) as PortalState[typeof stateKey];
+            if (stateKey === 'news') {
+              const normOpt = normalizeNewsArticle(
+                finalSavedItem as unknown as Record<string, unknown>
+              );
+              serverSyncedNewsRef.current = mergeNewsLists([normOpt], serverSyncedNewsRef.current);
+            }
+            setState((prev) => ({ ...prev, [stateKey]: optimizedList }));
+            applySliceToLocalAndCache(stateKey, optimizedList as unknown[], false);
+          }
+          removePendingSyncKey(stateKey);
+          removeLocalOverrideKey(stateKey);
+          markPortalJustWrote();
           if (!persistedToFirestore) {
             setLastPersistTarget('blob');
           }
+          refreshPendingCounter();
         } else if (!persistedToFirestore && syncRes.blobError) {
           setLastFirestoreError(syncRes.blobError);
           setLastPersistTarget('local');
         }
       }
 
+      // CRITICAL: Never silently claim a news article is published when BOTH cloud backends failed!
+      if (stateKey === 'news' && !persistedToFirestore && !persistedToBlob) {
+        serverSyncedNewsRef.current = prevServerNews;
+        serverTombstonesRef.current = {
+          ...serverTombstonesRef.current,
+          news: prevServerNewsTombstones,
+        };
+        setState((prev) => ({ ...prev, news: prevSlice as NewsArticle[] }));
+        applySliceToLocalAndCache<unknown>(
+          stateKey,
+          Array.isArray(prevSlice) ? (prevSlice as unknown[]) : [],
+          false
+        );
+        const detail =
+          syncErrorMsg ||
+          'Nenhuma gravação confirmada no Firestore nem no Vercel Blob. Verifique sua sessão administrativa e tente novamente.';
+        throw new Error(detail);
+      }
+
       if (auditAction) {
         void logAudit(auditAction, collectionName, `Registro ${id} salvo.`);
       }
-      return withId;
+      return finalSavedItem;
     },
     [
+      adminSession?.email,
       applySliceToLocalAndCache,
       ensureSliceMaterializedInFirestore,
       logAudit,
@@ -2383,6 +2649,11 @@ export const PortalProvider: React.FC<{ children: React.ReactNode }> = ({ childr
       const nextTombstones = addDeletedTombstone(stateKey, id);
       const nextSeeded = addSeededSlices([stateKey]);
 
+      const prevServerNews =
+        stateKey === 'news' ? [...serverSyncedNewsRef.current] : [];
+      const prevServerNewsTombstones =
+        stateKey === 'news' ? [...(serverTombstonesRef.current.news || [])] : [];
+
       if (stateKey === 'news') {
         serverSyncedNewsRef.current = serverSyncedNewsRef.current.filter((n) => n.id !== id);
         serverTombstonesRef.current = {
@@ -2394,6 +2665,7 @@ export const PortalProvider: React.FC<{ children: React.ReactNode }> = ({ childr
       setState((prev) => ({ ...prev, [stateKey]: updated }));
       applySliceToLocalAndCache(stateKey, updated as unknown[], !auth.currentUser);
 
+      let persistedToFirestore = false;
       if (auth.currentUser) {
         try {
           await ensureSliceMaterializedInFirestore(stateKey, updated as unknown as Array<{ id?: string }>);
@@ -2404,6 +2676,7 @@ export const PortalProvider: React.FC<{ children: React.ReactNode }> = ({ childr
           setFirestoreSeeded(true);
           setFirestoreQuotaExceeded(false);
           setLastFirestoreError(null);
+          persistedToFirestore = true;
           refreshPendingCounter();
         } catch (err) {
           if (isQuotaExceededError(err)) {
@@ -2412,6 +2685,13 @@ export const PortalProvider: React.FC<{ children: React.ReactNode }> = ({ childr
             setFirestoreQuotaExceeded(true);
             refreshPendingCounter();
           } else {
+            if (stateKey === 'news') {
+              serverSyncedNewsRef.current = prevServerNews;
+              serverTombstonesRef.current = {
+                ...serverTombstonesRef.current,
+                news: prevServerNewsTombstones,
+              };
+            }
             setState((prev) => ({ ...prev, [stateKey]: prevSlice }));
             removeDeletedTombstone(stateKey, id);
             applySliceToLocalAndCache<unknown>(
@@ -2430,12 +2710,48 @@ export const PortalProvider: React.FC<{ children: React.ReactNode }> = ({ childr
         refreshPendingCounter();
       }
 
-      if (adminTokenRef.current || auth.currentUser) {
-        void pushServerSyncMutation({
+      let persistedToBlob = false;
+      let syncErrorMsg: string | undefined;
+      if (adminSession?.email || adminTokenRef.current || auth.currentUser) {
+        const syncRes = await pushServerSyncMutation({
           action: 'delete',
           stateKey,
           id,
         });
+        persistedToBlob = syncRes.persistedToBlob;
+        syncErrorMsg = syncRes.blobError;
+        if (syncRes.persistedToBlob) {
+          removePendingDelete(collectionName, id);
+          removeLocalOverrideKey(stateKey);
+          markPortalJustWrote();
+          if (!persistedToFirestore) {
+            setLastPersistTarget('blob');
+          }
+          refreshPendingCounter();
+        } else if (!persistedToFirestore && syncRes.blobError) {
+          setLastFirestoreError(syncRes.blobError);
+          setLastPersistTarget('local');
+        }
+      }
+
+      if (stateKey === 'news' && !persistedToFirestore && !persistedToBlob) {
+        serverSyncedNewsRef.current = prevServerNews;
+        serverTombstonesRef.current = {
+          ...serverTombstonesRef.current,
+          news: prevServerNewsTombstones,
+        };
+        removePendingDelete(collectionName, id);
+        removeDeletedTombstone(stateKey, id);
+        setState((prev) => ({ ...prev, news: prevSlice as NewsArticle[] }));
+        applySliceToLocalAndCache<unknown>(
+          stateKey,
+          Array.isArray(prevSlice) ? (prevSlice as unknown[]) : [],
+          false
+        );
+        const detail =
+          syncErrorMsg ||
+          'Nenhuma exclusão confirmada no Firestore nem no Vercel Blob. Verifique sua sessão administrativa e tente novamente.';
+        throw new Error(detail);
       }
 
       if (auditAction) {
@@ -2443,6 +2759,7 @@ export const PortalProvider: React.FC<{ children: React.ReactNode }> = ({ childr
       }
     },
     [
+      adminSession?.email,
       applySliceToLocalAndCache,
       ensureSliceMaterializedInFirestore,
       logAudit,
@@ -2480,6 +2797,7 @@ export const PortalProvider: React.FC<{ children: React.ReactNode }> = ({ childr
       setState((prev) => ({ ...prev, news: mergedForSync }));
       applySliceToLocalAndCache('news', mergedForSync, !auth.currentUser);
 
+      let persistedToFirestore = false;
       if (auth.currentUser) {
         try {
           for (let i = 0; i < normalized.length; i += 400) {
@@ -2495,6 +2813,7 @@ export const PortalProvider: React.FC<{ children: React.ReactNode }> = ({ childr
           removePendingSyncKey('news');
           firestoreLiveLoadedRef.current.add('news');
           setFirestoreSeeded(true);
+          persistedToFirestore = true;
           refreshPendingCounter();
         } catch (err) {
           if (isQuotaExceededError(err)) {
@@ -2511,8 +2830,28 @@ export const PortalProvider: React.FC<{ children: React.ReactNode }> = ({ childr
         refreshPendingCounter();
       }
 
-      if (adminTokenRef.current || auth.currentUser) {
-        void pushServerSyncSlice('news', mergedForSync);
+      let persistedToBlob = false;
+      let syncErrorMsg: string | undefined;
+      if (adminSession?.email || adminTokenRef.current || auth.currentUser) {
+        const syncRes = await pushServerSyncSlice('news', mergedForSync);
+        persistedToBlob = syncRes.persistedToBlob;
+        syncErrorMsg = syncRes.blobError;
+        if (syncRes.persistedToBlob) {
+          removePendingSyncKey('news');
+          removeLocalOverrideKey('news');
+          markPortalJustWrote();
+          if (!persistedToFirestore) setLastPersistTarget('blob');
+          refreshPendingCounter();
+        }
+      }
+
+      if (!persistedToFirestore && !persistedToBlob) {
+        setState((prev) => ({ ...prev, news: prevNews }));
+        applySliceToLocalAndCache('news', prevNews, false);
+        throw new Error(
+          syncErrorMsg ||
+            'Nenhuma gravação em lote confirmada no Vercel Blob nem no Firestore.'
+        );
       }
 
       void logAudit(
@@ -2523,6 +2862,7 @@ export const PortalProvider: React.FC<{ children: React.ReactNode }> = ({ childr
       return { imported: normalized.length };
     },
     [
+      adminSession?.email,
       applySliceToLocalAndCache,
       logAudit,
       persistSyncMetaToFirestore,
@@ -2545,6 +2885,7 @@ export const PortalProvider: React.FC<{ children: React.ReactNode }> = ({ childr
       writeFirestoreCacheSlices({ settings: updated }, { catalogFetchedAt: now, adminFetchedAt: now });
       broadcastSliceUpdate('settings', updated);
 
+      let persistedToFirestore = false;
       if (auth.currentUser) {
         try {
           const payload = sanitizeFirestorePayload(updated as unknown as Record<string, unknown>);
@@ -2555,6 +2896,7 @@ export const PortalProvider: React.FC<{ children: React.ReactNode }> = ({ childr
           setFirestoreSeeded(true);
           setFirestoreQuotaExceeded(false);
           setLastFirestoreError(null);
+          persistedToFirestore = true;
           refreshPendingCounter();
         } catch (err) {
           if (isQuotaExceededError(err)) {
@@ -2574,10 +2916,30 @@ export const PortalProvider: React.FC<{ children: React.ReactNode }> = ({ childr
         refreshPendingCounter();
       }
 
-      void pushServerSyncSlice('settings', updated);
+      let persistedToBlob = false;
+      let syncErrorMsg: string | undefined;
+      if (adminSession?.email || adminTokenRef.current || auth.currentUser) {
+        const syncRes = await pushServerSyncSlice('settings', updated);
+        persistedToBlob = syncRes.persistedToBlob;
+        syncErrorMsg = syncRes.blobError;
+        if (syncRes.persistedToBlob) {
+          removeLocalOverrideKey('settings');
+          removePendingSyncKey('settings');
+          markPortalJustWrote();
+          if (!persistedToFirestore) setLastPersistTarget('blob');
+          refreshPendingCounter();
+        }
+      }
+      if (!persistedToFirestore && !persistedToBlob) {
+        setState((prev) => ({ ...prev, settings: prevSettings }));
+        throw new Error(
+          syncErrorMsg ||
+            'Não foi possível salvar as configurações no Vercel Blob nem no Firestore.'
+        );
+      }
       void logAudit('Atualizar configurações gerais', 'settings', 'Configurações do portal atualizadas.');
     },
-    [logAudit, pushServerSyncSlice, refreshPendingCounter]
+    [adminSession?.email, logAudit, pushServerSyncSlice, refreshPendingCounter]
   );
 
   const saveRadioSettings = useCallback(
@@ -2594,6 +2956,7 @@ export const PortalProvider: React.FC<{ children: React.ReactNode }> = ({ childr
       );
       broadcastSliceUpdate('radioSettings', updated);
 
+      let persistedToFirestore = false;
       if (auth.currentUser) {
         try {
           const payload = sanitizeFirestorePayload(updated as unknown as Record<string, unknown>);
@@ -2604,6 +2967,7 @@ export const PortalProvider: React.FC<{ children: React.ReactNode }> = ({ childr
           setFirestoreSeeded(true);
           setFirestoreQuotaExceeded(false);
           setLastFirestoreError(null);
+          persistedToFirestore = true;
           refreshPendingCounter();
         } catch (err) {
           if (isQuotaExceededError(err)) {
@@ -2624,10 +2988,31 @@ export const PortalProvider: React.FC<{ children: React.ReactNode }> = ({ childr
         refreshPendingCounter();
       }
 
-      void pushServerSyncSlice('radioSettings', updated);
+      let persistedToBlob = false;
+      let syncErrorMsg: string | undefined;
+      if (adminSession?.email || adminTokenRef.current || auth.currentUser) {
+        const syncRes = await pushServerSyncSlice('radioSettings', updated);
+        persistedToBlob = syncRes.persistedToBlob;
+        syncErrorMsg = syncRes.blobError;
+        if (syncRes.persistedToBlob) {
+          removeLocalOverrideKey('radioSettings');
+          removePendingSyncKey('radioSettings');
+          markPortalJustWrote();
+          if (!persistedToFirestore) setLastPersistTarget('blob');
+          refreshPendingCounter();
+        }
+      }
+      if (!persistedToFirestore && !persistedToBlob) {
+        setState((prev) => ({ ...prev, radioSettings: prevRadio }));
+        setRadioContextSettings(prevRadio);
+        throw new Error(
+          syncErrorMsg ||
+            'Não foi possível salvar as configurações da Rádio no Vercel Blob nem no Firestore.'
+        );
+      }
       void logAudit('Atualizar Rádio Web', 'radio_settings', `Streaming: ${updated.streamUrl}`);
     },
-    [logAudit, pushServerSyncSlice, refreshPendingCounter, setRadioContextSettings]
+    [adminSession?.email, logAudit, pushServerSyncSlice, refreshPendingCounter, setRadioContextSettings]
   );
 
   const syncPendingToCloudNow = useCallback(async () => {

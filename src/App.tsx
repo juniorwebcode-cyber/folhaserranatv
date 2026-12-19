@@ -53,6 +53,8 @@ const PortalRouter: React.FC = () => {
     typeof window !== 'undefined' ? normalizePath(window.location.pathname) : '/'
   );
   const [selectedArticle, setSelectedArticle] = useState<NewsArticle | null>(null);
+  const [remoteArticle, setRemoteArticle] = useState<NewsArticle | null>(null);
+  const [articleLoading, setArticleLoading] = useState(false);
   const [gmpQuotaExceeded, setGmpQuotaExceeded] = useState(false);
 
   useEffect(() => {
@@ -128,17 +130,52 @@ const PortalRouter: React.FC = () => {
 
   // Resolve Article by URL slug on direct load/refresh
   const slugMatch = currentPath.startsWith('/noticia/')
-    ? currentPath.replace('/noticia/', '').trim()
+    ? decodeURIComponent(currentPath.replace('/noticia/', '').trim())
+    : null;
+  const articleFromState = slugMatch
+    ? state.news.find((n) => (n.slug === slugMatch || n.id === slugMatch) && n.status === 'published') || null
     : null;
   const resolvedArticle =
-    (slugMatch
-      ? state.news.find((n) => n.slug === slugMatch && n.status === 'published') || null
-      : null) ||
+    articleFromState ||
     (selectedArticle &&
     selectedArticle.status === 'published' &&
-    (!slugMatch || selectedArticle.slug === slugMatch)
+    (!slugMatch || selectedArticle.slug === slugMatch || selectedArticle.id === slugMatch)
       ? selectedArticle
+      : null) ||
+    (remoteArticle &&
+    remoteArticle.status === 'published' &&
+    slugMatch &&
+    (remoteArticle.slug === slugMatch || remoteArticle.id === slugMatch)
+      ? remoteArticle
       : null);
+
+  useEffect(() => {
+    if (!slugMatch || articleFromState) {
+      setArticleLoading(false);
+      return;
+    }
+    let active = true;
+    setArticleLoading(true);
+    fetch(`/api/news/${encodeURIComponent(slugMatch)}`, { cache: 'no-store' })
+      .then((r) => (r.ok ? r.json() : null))
+      .then((data) => {
+        if (!active) return;
+        if (data?.ok && data.article) {
+          setRemoteArticle(data.article as NewsArticle);
+        } else {
+          setRemoteArticle(null);
+        }
+      })
+      .catch(() => {
+        if (active) setRemoteArticle(null);
+      })
+      .finally(() => {
+        if (active) setArticleLoading(false);
+      });
+    return () => {
+      active = false;
+    };
+  }, [slugMatch, articleFromState]);
 
   const renderPublicView = () => {
     if (slugMatch) {
@@ -149,6 +186,14 @@ const PortalRouter: React.FC = () => {
             onBack={() => navigate('/noticias')}
             onOpenArticle={openArticle}
           />
+        );
+      }
+      if (articleLoading) {
+        return (
+          <div className="max-w-3xl mx-auto px-4 py-20 text-center space-y-3">
+            <span className="inline-block w-6 h-6 rounded-full border-2 border-[#006a4f] border-t-transparent animate-spin" />
+            <p className="text-sm font-medium text-stone-700">Carregando reportagem...</p>
+          </div>
         );
       }
       return (
